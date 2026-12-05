@@ -8,11 +8,14 @@ describe('headless cli', () => {
 
 	it('parses flags', () => {
 		expect(parseArgs(['--preset', 'large', '--ticks', '10'])).toEqual({ preset: 'large', ticks: 10 });
+		expect(parseArgs(['--ticks', '0']).ticks).toBe(0);
 	});
 
 	it('rejects bad input', () => {
 		expect(() => parseArgs(['--preset', 'huge'])).toThrow(/Unknown preset/);
 		expect(() => parseArgs(['--ticks', '-3'])).toThrow(/non-negative/);
+		expect(() => parseArgs(['--ticks', ''])).toThrow(/non-negative/);
+		expect(() => parseArgs(['--ticks', '  '])).toThrow(/non-negative/);
 		expect(() => parseArgs(['--wat'])).toThrow(/Unexpected argument/);
 	});
 

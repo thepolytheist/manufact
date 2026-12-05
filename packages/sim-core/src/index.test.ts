@@ -16,6 +16,8 @@ describe('createSim', () => {
 
 	it('rejects bad arguments', () => {
 		expect(() => createSim(0)).toThrow(RangeError);
+		expect(() => createSim(Number.POSITIVE_INFINITY)).toThrow(RangeError);
+		expect(() => createSim(Number.NaN)).toThrow(RangeError);
 		expect(() => createSim().step(-1)).toThrow(RangeError);
 		expect(() => createSim().step(1.5)).toThrow(RangeError);
 	});

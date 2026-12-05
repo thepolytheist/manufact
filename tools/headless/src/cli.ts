@@ -19,7 +19,8 @@ export function parseArgs(argv: readonly string[]): Options {
 			opts.preset = value as LayoutPreset;
 			i++;
 		} else if (flag === '--ticks' && value !== undefined) {
-			const ticks = Number(value);
+			// Number('') and Number('  ') are 0, so reject blank operands before converting.
+			const ticks = value.trim() === '' ? Number.NaN : Number(value);
 			if (!Number.isInteger(ticks) || ticks < 0) throw new Error(`--ticks must be a non-negative integer.\n${USAGE}`);
 			opts.ticks = ticks;
 			i++;

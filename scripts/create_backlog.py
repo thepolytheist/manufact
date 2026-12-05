@@ -262,14 +262,31 @@ MILESTONES = [
     ]),
 ]
 
+def fail(created):
+    """Stop at the first failure. A rerun would duplicate what exists, so say what was made."""
+    print("\nStopped: a request failed (see ERR above). Created so far:", file=sys.stderr)
+    for kind, number, title in created:
+        print(f"  {kind} #{number}: {title}", file=sys.stderr)
+    print("Create the remaining items by hand or trim the script's data first; rerunning it as is duplicates them.", file=sys.stderr)
+    sys.exit(1)
+
+
 if __name__ == "__main__":
+    created = []
     for name, (color, desc) in LABELS.items():
+        # Labels may already exist (422); a missing label only drops it from issues, so carry on.
         api("POST", f"{REPO}/labels", {"name": name, "color": color, "description": desc})
     for title, desc, issues in MILESTONES:
         m = api("POST", f"{REPO}/milestones", {"title": title, "description": desc})
+        if m is None:
+            fail(created)
         num = m["number"]
+        created.append(("milestone", num, title))
         for it_title, body, ac, labels in issues:
             text = body + "\n\n**Acceptance criteria**\n" + "\n".join(f"- [ ] {a}" for a in ac)
             text += "\n\nSee `docs/architecture.md` for context." + FOOTER
             i = api("POST", f"{REPO}/issues", {"title": it_title, "body": text, "labels": labels, "milestone": num})
-            print(num, i and i["number"], it_title)
+            if i is None:
+                fail(created)
+            created.append(("issue", i["number"], it_title))
+            print(num, i["number"], it_title)

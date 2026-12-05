@@ -2,16 +2,18 @@ import { gridSize } from '@manufact/layouts';
 import { ENGINE_VERSION } from '@manufact/sim-core';
 import { Grid, OrbitControls } from '@react-three/drei';
 import { Canvas } from '@react-three/fiber';
+import { useState } from 'react';
 import { sceneConfig } from './scene';
 
-const config = sceneConfig(gridSize('small'));
+const grid = gridSize('small');
 
 /** Placeholder scene: an empty warehouse floor. Robots and pods arrive in M4. */
 export function App() {
-	const { floor, cellSize, camera } = config;
+	// Framed once for the viewport at load; users can orbit and zoom from there.
+	const [{ floor, cellSize, camera, fov }] = useState(() => sceneConfig(grid, window.innerWidth / Math.max(window.innerHeight, 1)));
 	return (
 		<>
-			<Canvas camera={{ position: camera, fov: 50 }} shadows>
+			<Canvas camera={{ position: camera, fov }} shadows>
 				<color attach="background" args={['#0f1115']} />
 				<ambientLight intensity={0.5} />
 				<directionalLight position={[20, 30, 10]} intensity={1.2} castShadow />

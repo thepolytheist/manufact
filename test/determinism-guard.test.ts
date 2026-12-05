@@ -3,16 +3,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { findViolations } from './determinism-guard';
 
 const ROOT = join(import.meta.dirname, '..');
 const SIM_CORE_SRC = join(ROOT, 'packages/sim-core/src');
-const BANNED: [RegExp, string][] = [
-	[/\bMath\.random\b/, 'Math.random (use the seeded PRNG)'],
-	[/\bDate\b/, 'Date (use the sim clock)'],
-	[/\bperformance\.now\b/, 'performance.now (use the sim clock)'],
-	[/\bsetTimeout\b|\bsetInterval\b/, 'timers (the sim is stepped, not scheduled)'],
-	[/from ['"]node:/, 'Node built-ins (sim-core runs in a browser worker)']
-];
 
 function sourceFiles(dir: string): string[] {
 	return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -24,14 +18,32 @@ function sourceFiles(dir: string): string[] {
 
 describe('sim-core determinism guard', () => {
 	it('uses no wall-clock, randomness or platform APIs', () => {
-		const violations: string[] = [];
-		for (const file of sourceFiles(SIM_CORE_SRC)) {
-			const lines = readFileSync(file, 'utf8').split('\n');
-			lines.forEach((line, i) => {
-				if (/^\s*(\/\/|\*)/.test(line)) return;
-				for (const [re, what] of BANNED) if (re.test(line)) violations.push(`${relative(ROOT, file)}:${i + 1} uses ${what}`);
-			});
-		}
+		const violations = sourceFiles(SIM_CORE_SRC).flatMap((file) =>
+			findViolations(readFileSync(file, 'utf8')).map((v) => `${relative(ROOT, file)}: ${v}`)
+		);
 		expect(violations).toEqual([]);
+	});
+});
+
+describe('findViolations', () => {
+	it.each([
+		['Math.random', 'const r = Math.random();'],
+		['Date', 'const t = Date.now();'],
+		['timers', 'setTimeout(tick, 10);'],
+		['a from import of a Node built-in', "import { readFileSync } from 'node:fs';"],
+		['a side-effect import of a Node built-in', "import 'node:fs';"],
+		['a dynamic import of a Node built-in', "const { randomUUID } = await import('node:crypto');"],
+		['a require of a Node built-in', "const fs = require('node:fs');"]
+	])('flags %s', (_what, line) => {
+		expect(findViolations(line)).toHaveLength(1);
+	});
+
+	it.each([
+		['relative imports', "import { createSim } from './index';"],
+		['side-effect relative imports', "import './setup';"],
+		['comments', '// Never call Math.random or import node:fs here.'],
+		['identifiers that merely contain a banned word', 'const lastDate = tick;']
+	])('allows %s', (_what, line) => {
+		expect(findViolations(line)).toEqual([]);
 	});
 });

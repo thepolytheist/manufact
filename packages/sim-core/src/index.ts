@@ -24,7 +24,7 @@ export interface Sim {
 
 /** Creates an empty simulation. Systems arrive in M1/M2; for now it only counts ticks. */
 export function createSim(tickMs: number = DEFAULT_TICK_MS): Sim {
-	if (!(tickMs > 0)) throw new RangeError(`tickMs must be positive, got ${tickMs}`);
+	if (!Number.isFinite(tickMs) || tickMs <= 0) throw new RangeError(`tickMs must be a finite positive number, got ${tickMs}`);
 	const state: SimState = { tick: 0 };
 	return {
 		state,
