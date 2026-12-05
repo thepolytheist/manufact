@@ -15,12 +15,21 @@ export const BANNED: readonly (readonly [RegExp, string])[] = [
 	]
 ];
 
-/** Returns one "line N uses X" message per banned API found, skipping comment lines. */
+/**
+ * Blanks out comments so only code is scanned: block comments (kept line count, so line numbers
+ * stay right) and line comments. A `//` right after `:` is left alone so URLs in strings survive.
+ */
+export function stripComments(source: string): string {
+	return source.replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, ' ')).replace(/(^|[^:])\/\/.*$/gm, '$1');
+}
+
+/** Returns one "line N uses X" message per banned API found in code (comments are ignored). */
 export function findViolations(source: string): string[] {
 	const out: string[] = [];
-	source.split('\n').forEach((line, i) => {
-		if (/^\s*(\/\/|\*|\/\*)/.test(line)) return;
-		for (const [re, what] of BANNED) if (re.test(line)) out.push(`line ${i + 1} uses ${what}`);
-	});
+	stripComments(source)
+		.split('\n')
+		.forEach((line, i) => {
+			for (const [re, what] of BANNED) if (re.test(line)) out.push(`line ${i + 1} uses ${what}`);
+		});
 	return out;
 }

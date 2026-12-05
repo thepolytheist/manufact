@@ -33,7 +33,9 @@ describe('findViolations', () => {
 		['a from import of a Node built-in', "import { readFileSync } from 'node:fs';"],
 		['a side-effect import of a Node built-in', "import 'node:fs';"],
 		['a dynamic import of a Node built-in', "const { randomUUID } = await import('node:crypto');"],
-		['a require of a Node built-in', "const fs = require('node:fs');"]
+		['a require of a Node built-in', "const fs = require('node:fs');"],
+		['code after a block comment', '/* Sample draw. */ const r = Math.random();'],
+		['code after a multi-line block comment', '/**\n * Docs.\n */ const r = Math.random();']
 	])('flags %s', (_what, line) => {
 		expect(findViolations(line)).toHaveLength(1);
 	});
@@ -41,7 +43,10 @@ describe('findViolations', () => {
 	it.each([
 		['relative imports', "import { createSim } from './index';"],
 		['side-effect relative imports', "import './setup';"],
-		['comments', '// Never call Math.random or import node:fs here.'],
+		['line comments', '// Never call Math.random or import node:fs here.'],
+		['trailing line comments', 'const x = 1; // not Math.random'],
+		['block comments', '/* Math.random */ const x = 1;'],
+		['multi-line block comments', '/**\n * Math.random and Date are banned.\n */'],
 		['identifiers that merely contain a banned word', 'const lastDate = tick;']
 	])('allows %s', (_what, line) => {
 		expect(findViolations(line)).toEqual([]);
