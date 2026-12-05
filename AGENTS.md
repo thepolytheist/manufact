@@ -23,11 +23,15 @@ pnpm typecheck        # tsc -b across every workspace
 pnpm lint             # Biome lint + format check
 pnpm format           # Biome auto-fix and format
 pnpm build            # production build of apps/web
-pnpm headless --preset small --ticks 600   # run the sim without a browser
+pnpm headless --preset small --hours 1 --seed 42   # run the sim without a browser
 pnpm verify           # everything CI runs: typecheck, lint, test, build, agent-ready grade
 ```
 
 Run a single package's tests with `pnpm vitest run packages/sim-core`.
+
+The headless runner prints a one-line JSON summary ending in `stateHash`. Two runs with the same
+`--seed` (and the same `--commands` log, one `{tick, seq, command}` record per line) must print the
+same hash; `test/determinism.test.ts` checks this over a simulated hour.
 Run `pnpm verify` before you call a change done.
 
 ## Repo map
@@ -39,7 +43,7 @@ Run `pnpm verify` before you call a change done.
 | `packages/layouts`  | Facility layout presets and generators.                                  |
 | `apps/web`          | Vite + React + React Three Fiber app (the 3D view and panels).           |
 | `tools/headless`    | Node CLI that runs the sim without a browser (benchmarks, CI).           |
-| `test/`             | Repo-level tests: workspace wiring and the sim-core determinism rules.   |
+| `test/`             | Repo-level tests: workspace wiring, determinism rules and replay checks. |
 | `biome/`            | Custom Biome (GritQL) lint plugins.                                      |
 | `docs/`             | Architecture and roadmap.                                                |
 | `scripts/`          | One-off maintenance scripts (the GitHub backlog was created with these). |

@@ -23,6 +23,8 @@
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.10",
+		"@manufact/layouts": "workspace:*",
+		"@manufact/sim-core": "workspace:*",
 		"@types/node": "^22.0.0",
 		"typescript": "7.0.2",
 		"vitest": "5.1.2"

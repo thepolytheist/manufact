@@ -49,7 +49,7 @@ jobs:
         run: pnpm build
 
       - name: Headless smoke run
-        run: pnpm headless --preset small --ticks 600
+        run: pnpm headless --preset small --hours 1
 
       - name: Grade this repo (must be A or better)
         run: pnpm selfcheck

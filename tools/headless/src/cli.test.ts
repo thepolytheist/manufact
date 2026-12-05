@@ -1,14 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { parseArgs, run } from './cli';
+import { parseArgs, parseCommandLog, run } from './cli';
 
-describe('headless cli', () => {
+describe('parseArgs', () => {
 	it('has defaults', () => {
-		expect(parseArgs([])).toEqual({ preset: 'small', ticks: 600 });
+		expect(parseArgs([])).toEqual({ preset: 'small', seed: 1, ticks: 600 });
 	});
 
 	it('parses flags', () => {
-		expect(parseArgs(['--preset', 'large', '--ticks', '10'])).toEqual({ preset: 'large', ticks: 10 });
+		expect(parseArgs(['--preset', 'large', '--ticks', '10', '--seed', '-7'])).toEqual({ preset: 'large', seed: -7, ticks: 10 });
 		expect(parseArgs(['--ticks', '0']).ticks).toBe(0);
+		expect(parseArgs(['--commands', 'log.jsonl']).commands).toBe('log.jsonl');
+	});
+
+	it('converts hours to ticks', () => {
+		expect(parseArgs(['--hours', '1']).ticks).toBe(36_000);
+		expect(parseArgs(['--hours', '0.5']).ticks).toBe(18_000);
 	});
 
 	it('rejects bad input', () => {
@@ -16,10 +22,39 @@ describe('headless cli', () => {
 		expect(() => parseArgs(['--ticks', '-3'])).toThrow(/non-negative/);
 		expect(() => parseArgs(['--ticks', ''])).toThrow(/non-negative/);
 		expect(() => parseArgs(['--ticks', '  '])).toThrow(/non-negative/);
-		expect(() => parseArgs(['--wat'])).toThrow(/Unexpected argument/);
+		expect(() => parseArgs(['--hours', 'x'])).toThrow(/non-negative/);
+		expect(() => parseArgs(['--seed', '1.5'])).toThrow(/integer/);
+		expect(() => parseArgs(['--ticks', '5', '--hours', '1'])).toThrow(/not both/);
+		expect(() => parseArgs(['--ticks'])).toThrow(/Unexpected argument/);
+		expect(() => parseArgs(['--wat', '1'])).toThrow(/Unexpected argument/);
+	});
+});
+
+describe('parseCommandLog', () => {
+	it('reads one record per line, skipping blank lines', () => {
+		const text = '{"tick":0,"seq":0,"command":{"type":"pause"}}\n\n{"tick":4,"seq":1,"command":{"type":"setSpeed","speed":2}}\n';
+		expect(parseCommandLog(text)).toEqual([
+			{ tick: 0, seq: 0, command: { type: 'pause' } },
+			{ tick: 4, seq: 1, command: { type: 'setSpeed', speed: 2 } }
+		]);
 	});
 
-	it('reports the simulated time', () => {
-		expect(run({ preset: 'small', ticks: 50 })).toContain('simTime=5s');
+	it('names the first bad line', () => {
+		expect(() => parseCommandLog('{"tick":0,"seq":0,"command":{"type":"pause"}}\nnope')).toThrow(/line 2 is not JSON/);
+		expect(() => parseCommandLog('{"tick":0,"seq":0,"command":{"type":"boom"}}')).toThrow(/line 1 is not a/);
+	});
+});
+
+describe('run', () => {
+	it('summarises the run', () => {
+		const summary = run({ preset: 'small', seed: 3, ticks: 50 });
+		expect(summary).toMatchObject({ preset: 'small', seed: 3, ticks: 50, simSeconds: 5, commands: 0, events: 1 });
+		expect(summary.entities.robot).toBe(10);
+		expect(summary.stateHash).toMatch(/^[0-9a-f]{14}$/);
+	});
+
+	it('replays a command log', () => {
+		const summary = run({ preset: 'small', seed: 3, ticks: 10 }, [{ tick: 2, seq: 0, command: { type: 'pause' } }]);
+		expect(summary.commands).toBe(1);
 	});
 });
