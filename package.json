@@ -18,7 +18,8 @@
 		"test:watch": "vitest",
 		"headless": "pnpm --filter @manufact/headless start",
 		"selfcheck": "pnpm dlx https://github.com/thepolytheist/agent-ready/releases/download/v0.1.0/agent-ready-0.1.0.tgz --min-grade A",
-		"verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm selfcheck",
+		"eli5:check": "bash scripts/eli5-check.sh --eli5-only .",
+		"verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm eli5:check && pnpm selfcheck",
 		"prepare": "git config core.hooksPath .githooks || true"
 	},
 	"devDependencies": {

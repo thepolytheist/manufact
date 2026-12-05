@@ -51,6 +51,9 @@ jobs:
       - name: Headless smoke run
         run: pnpm headless --preset small --hours 1
 
+      - name: Check ELI5 guides
+        run: pnpm eli5:check
+
       - name: Grade this repo (must be A or better)
         run: pnpm selfcheck
 

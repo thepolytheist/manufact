@@ -24,7 +24,7 @@ pnpm lint             # Biome lint + format check
 pnpm format           # Biome auto-fix and format
 pnpm build            # production build of apps/web
 pnpm headless --preset small --hours 1 --seed 42   # run the sim without a browser
-pnpm verify           # everything CI runs: typecheck, lint, test, build, agent-ready grade
+pnpm verify           # everything CI runs: typecheck, lint, test, build, ELI5 check, agent-ready grade
 ```
 
 Run a single package's tests with `pnpm vitest run packages/sim-core`.
@@ -46,7 +46,7 @@ Run `pnpm verify` before you call a change done.
 | `test/`             | Repo-level tests: workspace wiring, determinism rules and replay checks. |
 | `biome/`            | Custom Biome (GritQL) lint plugins.                                      |
 | `docs/`             | Architecture and roadmap.                                                |
-| `scripts/`          | One-off maintenance scripts (the GitHub backlog was created with these). |
+| `scripts/`          | Maintenance scripts: the backlog creator and the vendored ELI5 checker.  |
 
 Workspace packages export their TypeScript source directly (`"exports": "./src/index.ts"`);
 there is no per-package build step. Import them by name, e.g. `@manufact/sim-core`.
@@ -75,3 +75,21 @@ Runs must be reproducible: the same seed and command log must give the same stat
 - Don't commit build output, `node_modules` or `.env` files. No environment variables are needed;
   see `.env.example`.
 - The pre-commit hook (`.githooks/pre-commit`) runs Biome on staged files and the type check.
+
+<!-- eli5:begin -->
+## ELI5 guides
+
+This repository has generated `ELI5.md` files that explain, in plain language, how its parts
+fit together. Each starts with an `<!-- eli5:generated commit=... -->` marker line.
+
+When your work changes what a folder with an ELI5.md does, who uses it, or what it relies
+on, update the guides before you finish:
+
+1. Commit your code changes first. The eli5 skill won't run with uncommitted changes.
+2. Run the eli5 skill in refresh mode: `/eli5 refresh`, or `/eli5:eli5 refresh` if it is
+   installed as a plugin. If the skill isn't available, edit the affected ELI5.md by hand,
+   keeping its structure and its marker line.
+3. If you added a new subsystem, say so to the user; a full eli5 run may be worth it.
+
+Never edit an ELI5.md that has no marker line unless asked: a person wrote it.
+<!-- eli5:end -->
