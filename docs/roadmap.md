@@ -1,7 +1,7 @@
 # Roadmap
 
-Milestones and issues for Manufact. The same backlog can be created on GitHub with
-`python3 scripts/create_backlog.py` (needs an authenticated `gh` CLI). Architecture: [architecture.md](architecture.md).
+Milestones and issues for Manufact, tracked on GitHub as milestones and issues #1–#56.
+`scripts/create_backlog.py` created them; don't rerun it on this repository, because it would make duplicates. Architecture: [architecture.md](architecture.md).
 
 ## M0: Foundation & agent readiness
 

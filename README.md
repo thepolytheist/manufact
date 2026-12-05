@@ -12,4 +12,4 @@ Manufact simulates a tote-based goods-to-person fulfillment center in 3D in the 
 Status: planning. No code has landed yet.
 
 - [Architecture](docs/architecture.md)
-- [Roadmap](docs/roadmap.md): milestones M0–M9 and their issues. To create them on GitHub, run `python3 scripts/create_backlog.py` with an authenticated `gh` CLI.
+- [Roadmap](docs/roadmap.md): milestones M0–M9. They are tracked as [GitHub milestones](https://github.com/thepolytheist/manufact/milestones) and [issues](https://github.com/thepolytheist/manufact/issues).
