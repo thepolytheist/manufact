@@ -1,1 +1,10 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
 __pycache__/
+src-tauri/target/
+.DS_Store

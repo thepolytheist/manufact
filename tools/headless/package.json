@@ -1,0 +1,17 @@
+{
+	"name": "@manufact/headless",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"description": "Runs the simulation without a browser, for benchmarks and CI.",
+	"scripts": {
+		"start": "tsx src/main.ts"
+	},
+	"dependencies": {
+		"@manufact/layouts": "workspace:*",
+		"@manufact/sim-core": "workspace:*"
+	},
+	"devDependencies": {
+		"tsx": "4.23.15"
+	}
+}

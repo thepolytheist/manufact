@@ -1,0 +1,23 @@
+{
+	"files": [],
+	"references": [
+		{
+			"path": "packages/sim-core"
+		},
+		{
+			"path": "packages/protocol"
+		},
+		{
+			"path": "packages/layouts"
+		},
+		{
+			"path": "apps/web"
+		},
+		{
+			"path": "tools/headless"
+		},
+		{
+			"path": "test"
+		}
+	]
+}

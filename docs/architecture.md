@@ -14,6 +14,7 @@ Manufact is a 3D emulator of an automated warehouse. It generates orders from us
 The milestone plan is in [roadmap.md](roadmap.md).
 
 ### Repo layout (pnpm workspaces)
+
 ```
 packages/
   sim-core/     pure TS, deterministic, no DOM: domain model, systems, event log
@@ -27,6 +28,7 @@ tools/
 ```
 
 ### Simulation core (`packages/sim-core`)
+
 - **Clock:** fixed timestep (e.g. 100 ms of sim time per tick) that is separate from wall time. A speed multiplier sets how many ticks run per real second. Supports pause and single-step.
 - **Determinism:** a seeded PRNG (e.g. `pcg32`), an ordered entity iteration, and no `Date`/`Math.random` calls. A lint rule or test bans those calls in sim-core. Same seed plus the same command log gives the same state hash.
 - **State:** an ECS-lite store, i.e. typed maps keyed by entity ID, holding the core entity types:
@@ -70,12 +72,14 @@ tools/
 - **Snapshots:** the full state is serializable (structured clone or JSON) every N ticks for replay seeking and save/load.
 
 ### Worker ⇄ UI bridge (`packages/protocol`)
+
 - **UI → worker:** a typed command channel (`setSpeed`, `pause`, `updateSettings`, `injectFault`, `queryEntity`, `seek`, `loadScenario`).
 - **Worker → UI, high frequency:** at about 20–30 Hz, a transferable `Float32Array` frame with robot and pod poses and state codes.
 - **Worker → UI, low frequency:** diffs of orders, stations, and faults, plus a metrics summary.
 - The UI interpolates poses between frames so rendering stays at 60 fps regardless of sim tick rate.
 
 ### Web app (`apps/web`)
+
 - **3D scene (R3F):**
   - Floor grid, with zones color-coded (storage, highways, stations, chargers)
   - `InstancedMesh` for robots and pods, so the scene scales to hundreds of robots
@@ -91,15 +95,19 @@ tools/
 - **State:** Zustand stores fed by worker messages. The 3D layer reads pose buffers directly through refs, not React state, to avoid re-renders.
 
 ### Replay
+
 The replay log is the command log plus the seed, with a snapshot every K sim-minutes. To seek, the worker loads the nearest earlier snapshot and re-simulates forward. Exported replays are `scenario.json` + `commands.jsonl` (+ optional snapshots).
 
 ### Desktop (stretch)
+
 Tauri wraps the static build. Optional later work: run sim-core in a Node/Bun sidecar for larger fleets, using the same protocol.
 
 ### Extensibility for the pallet center
+
 Facility type is a `FacilityModule` interface. It provides the layout generator, entity types, systems to register, and render components. The tote G2P module is the first implementation. The pallet/shipping module (inbound docks, depalletize, conveyors, palletize, forklifts/AGVs) comes later.
 
 ### Quality and tooling
+
 - Vitest for unit, determinism (state hash), and property tests on the planner (no collisions or deadlocks over random seeds)
 - Headless benchmark in CI
 - Playwright smoke test (app loads, sim runs, selecting a robot opens the inspector)
@@ -107,7 +115,9 @@ Facility type is a `FacilityModule` interface. It provides the layout generator,
 - GitHub Actions CI, with the web build deployed to GitHub Pages
 
 ### Agent readiness (per `thepolytheist/agent-ready`)
+
 agent-ready grades the repo deterministically across six categories:
+
 - agent instructions
 - tests
 - type and lint checks
@@ -116,6 +126,7 @@ agent-ready grades the repo deterministically across six categories:
 - guardrails
 
 Target: **grade A or better**, enforced in CI by running the agent-ready release tarball with `--min-grade A`. M0 delivers:
+
 - `AGENTS.md` (canonical, >300 chars, under 40 KB) with exact install, dev, test, typecheck, and lint commands, the repo map, determinism rules for sim-core, and branch/PR conventions. A short `CLAUDE.md` points to it.
 - One-command checks:
   - `pnpm test` (Vitest, with tests from day one)
@@ -134,6 +145,7 @@ Target: **grade A or better**, enforced in CI by running the agent-ready release
 - PR and issue templates plus `dependabot.yml`, mirroring agent-ready's `.github/` layout.
 
 ### ELI5 guides (per `thepolytheist/eli5`)
+
 - The eli5 skill writes generated `ELI5.md` files (with an `<!-- eli5:generated commit=… -->` marker) next to the most complex folders. Expected targets are root, `packages/sim-core`, its `systems/`, the planner, `packages/protocol` (a Bridges section for the worker boundary), and `apps/web` scene/inspector.
 - The **upkeep block** goes into `AGENTS.md` between `<!-- eli5:begin -->`/`<!-- eli5:end -->` and tells future agents to run `/eli5 refresh` after changing described code.
 - Cadence:

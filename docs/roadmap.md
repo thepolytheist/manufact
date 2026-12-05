@@ -67,7 +67,7 @@ Robots move pods around the grid without collisions.
 - **Grid graph with one-way highways** (orchestration): Build the navigation graph from the layout: storage cells, highway lanes with direction, station queue lanes, charger cells.
   - [ ] Graph respects lane directions
   - [ ] Unit tests on small hand-built layouts
-- **Cooperative A* with reservation table** (orchestration): Space-time A* over the grid graph with a reservation table (cells and edges over time), behind a `PathPlanner` interface. Includes deadlock detection and replanning.
+- _*Cooperative A* with reservation table_* (orchestration): Space-time A* over the grid graph with a reservation table (cells and edges over time), behind a `PathPlanner` interface. Includes deadlock detection and replanning.
   - [ ] No two robots occupy the same cell or swap across an edge in the same tick
   - [ ] Deadlocks detected and resolved by replanning/yielding
 - **Robot kinematics and battery model** (sim-core): Per-robot params: max speed, acceleration, turn time, lift/lower time. Battery drain per distance/lift; idle drain.
