@@ -15,9 +15,9 @@ describe('createSim', () => {
 	});
 
 	it('rejects bad arguments', () => {
-		expect(() => createSim(0)).toThrow(RangeError);
-		expect(() => createSim(Number.POSITIVE_INFINITY)).toThrow(RangeError);
-		expect(() => createSim(Number.NaN)).toThrow(RangeError);
+		expect(() => createSim({ tickMs: 0 })).toThrow(RangeError);
+		expect(() => createSim({ tickMs: Number.POSITIVE_INFINITY })).toThrow(RangeError);
+		expect(() => createSim({ tickMs: Number.NaN })).toThrow(RangeError);
 		expect(() => createSim().step(-1)).toThrow(RangeError);
 		expect(() => createSim().step(1.5)).toThrow(RangeError);
 	});
@@ -25,13 +25,13 @@ describe('createSim', () => {
 
 describe('clock', () => {
 	it('advances N ticks in exactly N * tickMs of sim time', () => {
-		const sim = createSim(50);
+		const sim = createSim({ tickMs: 50 });
 		sim.step(7);
 		expect(sim.elapsedMs()).toBe(350);
 	});
 
 	it('turns wall time into whole ticks at the current speed, carrying the remainder', () => {
-		const sim = createSim(100);
+		const sim = createSim({ tickMs: 100 });
 		expect(sim.advance(60)).toBe(0);
 		expect(sim.advance(60)).toBe(1);
 		sim.setSpeed(10);

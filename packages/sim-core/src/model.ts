@@ -1,0 +1,172 @@
+/**
+ * The domain model: what exists in the warehouse. Every entity is plain data in a `Table`
+ * (see store.ts). Systems change entities; they never hold references between ticks, only IDs.
+ */
+import type { Cell } from '@manufact/layouts';
+import { createTable, type Table } from './store';
+
+export type { Cell } from '@manufact/layouts';
+
+/** Facing direction: 0 north (−z), 1 east (+x), 2 south (+z), 3 west (−x). */
+export type Heading = 0 | 1 | 2 | 3;
+
+export type RobotState = 'idle' | 'moving' | 'lifting' | 'charging' | 'faulted';
+
+/** A grid drive unit. It drives under a pod, lifts it and carries it to a station. */
+export interface Robot {
+	id: number;
+	cell: Cell;
+	heading: Heading;
+	state: RobotState;
+	/** State of charge, 0 to 1. */
+	battery: number;
+	/** The pod it is carrying, if any. */
+	podId: number | null;
+}
+
+/** One storage slot on a pod face. This is the physical truth; see InventoryRecord for the system's view. */
+export interface Bin {
+	skuId: number | null;
+	qty: number;
+}
+
+export interface PodFace {
+	bins: Bin[];
+}
+
+/** A shelf pod: four faces of bins, normally standing on its home storage cell. */
+export interface Pod {
+	id: number;
+	home: Cell;
+	/** Where it is now: its home cell, or under the robot carrying it. */
+	cell: Cell;
+	faces: PodFace[];
+}
+
+/** A stock-keeping unit: one kind of item. */
+export interface Sku {
+	id: number;
+	code: string;
+	/** What the barcode label says. Normally equals `code`; a mislabeling fault makes them differ. */
+	label: string;
+}
+
+/**
+ * What the warehouse system believes is in a bin. It starts equal to the bin's contents; an
+ * inventory discrepancy fault makes them differ until a cycle count corrects it.
+ */
+export interface InventoryRecord {
+	id: number;
+	skuId: number;
+	podId: number;
+	face: number;
+	bin: number;
+	qty: number;
+}
+
+export type OrderStatus = 'pending' | 'allocated' | 'picking' | 'packing' | 'shipped' | 'exception';
+
+export interface OrderLine {
+	skuId: number;
+	qty: number;
+	picked: number;
+}
+
+export interface Order {
+	id: number;
+	status: OrderStatus;
+	/** Higher goes first. */
+	priority: number;
+	createdTick: number;
+	/** Tick by which it must ship, if any. */
+	cutoffTick: number | null;
+	lines: OrderLine[];
+}
+
+export interface ToteItem {
+	skuId: number;
+	qty: number;
+	/** The label scanned when it went in, checked again at pack verification. */
+	label: string;
+}
+
+export interface Tote {
+	id: number;
+	orderId: number | null;
+	stationId: number | null;
+	items: ToteItem[];
+}
+
+export type StationKind = 'pick' | 'pack' | 'ship' | 'exception';
+
+/** Who picks at a station. Configurable per station. */
+export type Picker = 'human' | 'arm';
+
+export interface Station {
+	id: number;
+	kind: StationKind;
+	/** Pick stations only. */
+	picker: Picker | null;
+	cell: Cell;
+	/** Waiting cells, from the highway end to the station. */
+	queue: Cell[];
+}
+
+export interface Charger {
+	id: number;
+	cell: Cell;
+	/** The robot docked here, if any. */
+	robotId: number | null;
+}
+
+export type FaultType =
+	| 'robotStall'
+	| 'localizationLoss'
+	| 'slowRobot'
+	| 'batteryFault'
+	| 'droppedPod'
+	| 'commsLoss'
+	| 'stationDown'
+	| 'graspFailure'
+	| 'mispick'
+	| 'wrongQuantity'
+	| 'mislabeledItem'
+	| 'inventoryDiscrepancy';
+
+export interface Fault {
+	id: number;
+	type: FaultType;
+	target: EntityRef | null;
+	startTick: number;
+	/** When it was resolved; null while active. */
+	clearedTick: number | null;
+}
+
+/** Each entity kind and its type. Adding a kind here adds a table to the world. */
+export interface EntityTypes {
+	robot: Robot;
+	pod: Pod;
+	sku: Sku;
+	inventory: InventoryRecord;
+	order: Order;
+	tote: Tote;
+	station: Station;
+	charger: Charger;
+	fault: Fault;
+}
+
+export type EntityKind = keyof EntityTypes;
+
+export const ENTITY_KINDS: readonly EntityKind[] = ['robot', 'pod', 'sku', 'inventory', 'order', 'tote', 'station', 'charger', 'fault'];
+
+/** A typed pointer to an entity, used by events and faults. */
+export interface EntityRef {
+	kind: EntityKind;
+	id: number;
+}
+
+export type World = { [K in EntityKind]: Table<EntityTypes[K]> };
+
+export function createWorld(): World {
+	return Object.fromEntries(ENTITY_KINDS.map((kind) => [kind, createTable()])) as World;
+}

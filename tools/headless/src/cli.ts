@@ -1,4 +1,4 @@
-import { LAYOUT_PRESETS, type LayoutPreset } from '@manufact/layouts';
+import { LAYOUT_PRESETS, type LayoutPreset, presetLayout } from '@manufact/layouts';
 import { createSim, ENGINE_VERSION } from '@manufact/sim-core';
 
 export interface Options {
@@ -33,7 +33,7 @@ export function parseArgs(argv: readonly string[]): Options {
 
 /** Run a headless simulation and return the summary line. */
 export function run(opts: Options): string {
-	const sim = createSim();
+	const sim = createSim({ layout: presetLayout(opts.preset) });
 	sim.step(opts.ticks);
 	return `manufact sim-core ${ENGINE_VERSION}: preset=${opts.preset} ticks=${sim.state.clock.tick} simTime=${sim.elapsedMs() / 1000}s`;
 }

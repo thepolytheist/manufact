@@ -65,7 +65,11 @@ importers:
 
   packages/protocol: {}
 
-  packages/sim-core: {}
+  packages/sim-core:
+    dependencies:
+      '@manufact/layouts':
+        specifier: workspace:*
+        version: link:../layouts
 
   tools/headless:
     dependencies:
