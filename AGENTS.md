@@ -1,0 +1,71 @@
+# AGENTS.md
+
+Instructions for AI coding agents (and humans) working in this repository.
+
+## What this is
+
+Manufact is a 3D emulator of an automated warehouse: a tote-based goods-to-person fulfillment
+center. It generates orders from user settings, orchestrates grid robots that carry shelf pods
+to pick stations, and lets users inspect robots and orders and inject faults. It runs as a static
+web page; the simulation runs in a Web Worker. Read [docs/architecture.md](docs/architecture.md)
+before larger changes and [docs/roadmap.md](docs/roadmap.md) for what is planned. Work is tracked
+as GitHub issues grouped into milestones M0–M9.
+
+## Commands
+
+Node 22 (see `.nvmrc`) and pnpm 10 (`corepack enable` picks the version from `package.json`).
+
+```bash
+pnpm install          # install everything; also enables the pre-commit hook
+pnpm dev              # web app at http://localhost:5173
+pnpm test             # all Vitest tests (packages, apps, tools and repo-level test/)
+pnpm typecheck        # tsc -b across every workspace
+pnpm lint             # Biome lint + format check
+pnpm format           # Biome auto-fix and format
+pnpm build            # production build of apps/web
+pnpm headless --preset small --ticks 600   # run the sim without a browser
+pnpm verify           # everything CI runs: typecheck, lint, test, build, agent-ready grade
+```
+
+Run a single package's tests with `pnpm vitest run packages/sim-core`.
+Run `pnpm verify` before you call a change done.
+
+## Repo map
+
+| Path                | What it is                                                               |
+| ------------------- | ------------------------------------------------------------------------ |
+| `packages/sim-core` | Deterministic simulation engine. No DOM, no Node APIs.                   |
+| `packages/protocol` | Message types between the UI thread and the sim worker.                  |
+| `packages/layouts`  | Facility layout presets and generators.                                  |
+| `apps/web`          | Vite + React + React Three Fiber app (the 3D view and panels).           |
+| `tools/headless`    | Node CLI that runs the sim without a browser (benchmarks, CI).           |
+| `test/`             | Repo-level tests: workspace wiring and the sim-core determinism guard.   |
+| `docs/`             | Architecture and roadmap.                                                |
+| `scripts/`          | One-off maintenance scripts (the GitHub backlog was created with these). |
+
+Workspace packages export their TypeScript source directly (`"exports": "./src/index.ts"`);
+there is no per-package build step. Import them by name, e.g. `@manufact/sim-core`.
+
+## Rules for sim-core
+
+Runs must be reproducible: the same seed and command log must give the same state hash.
+
+- Never use `Math.random`, `Date`, `performance`, `crypto`, timers or Node built-ins in
+  `packages/sim-core/src`. Use the seeded PRNG and the sim clock. Biome and
+  `test/determinism-guard.test.ts` enforce this.
+- Iterate entities in a stable order (by ID); don't rely on `Set`/`Map` insertion order of
+  things created in nondeterministic order.
+- All outside input (UI actions, fault injections, settings changes) enters as commands applied at
+  tick boundaries, so it is recorded and replayable.
+
+## Conventions
+
+- TypeScript strict mode, ES modules, Biome formatting (tabs, single quotes, 140 columns).
+- Put tests next to the code as `*.test.ts`. Every workspace package needs at least one test
+  (`test/workspace.test.ts` checks this). Fix the code, not the test, when a test fails.
+- A new workspace package goes under `packages/`, `apps/` or `tools/`, is named
+  `@manufact/<folder>`, is `private`, and is added to the root `tsconfig.json` references.
+- Keep changes focused on one issue; reference it in the commit message (`Closes #N`).
+- Don't commit build output, `node_modules` or `.env` files. No environment variables are needed;
+  see `.env.example`.
+- The pre-commit hook (`.githooks/pre-commit`) runs Biome on staged files and the type check.

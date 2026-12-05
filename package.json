@@ -1,0 +1,30 @@
+{
+	"name": "manufact",
+	"private": true,
+	"description": "A 3D emulator of an automated warehouse, with order generation, robot orchestration and fault injection.",
+	"license": "UNLICENSED",
+	"type": "module",
+	"packageManager": "pnpm@10.28.0",
+	"engines": {
+		"node": ">=22"
+	},
+	"scripts": {
+		"dev": "pnpm --filter @manufact/web dev",
+		"build": "pnpm -r --filter \"./apps/*\" build",
+		"typecheck": "tsc -b",
+		"lint": "biome check .",
+		"format": "biome check --write .",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"headless": "pnpm --filter @manufact/headless start",
+		"selfcheck": "pnpm dlx https://github.com/thepolytheist/agent-ready/releases/download/v0.1.0/agent-ready-0.1.0.tgz --min-grade A",
+		"verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm selfcheck",
+		"prepare": "git config core.hooksPath .githooks || true"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.6.10",
+		"@types/node": "^22.0.0",
+		"typescript": "7.0.2",
+		"vitest": "5.1.2"
+	}
+}
