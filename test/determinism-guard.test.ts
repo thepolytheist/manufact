@@ -42,6 +42,10 @@ describe('findViolations', () => {
 		['code after a multi-line block comment', '/**\n * Docs.\n */ const r = Math.random();'],
 		['code after a string containing //', "const marker = '//'; const r = Math.random();"],
 		['code after a string containing /*', 'const marker = "/*"; const r = Math.random(); // */'],
+		['code after a regex literal containing //', 'const marker = /[//]/; const r = Math.random();'],
+		['code after a regex literal containing /*', 'const re = /a\\/*/g; const r = Math.random();'],
+		['code after a returned regex literal', 'return /\\/\\//.test(s) && Math.random();'],
+		['code after a division and a line comment on the next line', 'const half = total / 2; // ratio\nconst r = Math.random();'],
 		['code between line comments holding block markers', '// /* documentation\nconst r = Math.random();\n// */'],
 		// biome-ignore lint/suspicious/noTemplateCurlyInString: source-code fixture
 		['code inside a template literal substitution', 'const s = `a ${Math.random()} b`;'],
@@ -58,7 +62,9 @@ describe('findViolations', () => {
 		['trailing line comments', 'const x = 1; // not Math.random'],
 		['block comments', '/* Math.random */ const x = 1;'],
 		['multi-line block comments', '/**\n * Math.random and Date are banned.\n */'],
-		['identifiers that merely contain a banned word', 'const lastDate = tick;']
+		['identifiers that merely contain a banned word', 'const lastDate = tick;'],
+		['a division followed by a line comment', 'const half = total / 2; // Math.random would be wrong here'],
+		['a regex literal followed by a line comment', 'const re = /ab+c/i; // Math.random']
 	])('allows %s', (_what, line) => {
 		expect(findViolations(line)).toEqual([]);
 	});

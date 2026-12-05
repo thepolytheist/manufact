@@ -20,7 +20,7 @@ export const BANNED: readonly (readonly [RegExp, string])[] = [
  * A small lexer rather than regexes: it tracks string, template-literal and comment context,
  * so `'//'` in a string or `/*` inside a line comment can't hide code. String contents are
  * kept, because import specifiers such as `'node:fs'` are strings the guard must see.
- * Regex literals are not recognised; a `//` or `/*` inside one would be taken as a comment.
+ * Regex literals are told apart from division by the token before the `/`.
  */
 export function stripComments(source: string): string {
 	let out = '';
@@ -42,6 +42,10 @@ export function stripComments(source: string): string {
 			const close = source.indexOf('*/', i + 2);
 			const stop = close === -1 ? source.length : close + 2;
 			out += blank(source.slice(i, stop));
+			i = stop;
+		} else if (ch === '/' && startsRegex(out)) {
+			const stop = endOfRegex(source, i);
+			out += source.slice(i, stop);
 			i = stop;
 		} else if (ch === "'" || ch === '"') {
 			const stop = endOfQuoted(source, i, ch);
@@ -68,6 +72,38 @@ export function stripComments(source: string): string {
 		}
 	}
 	return out;
+}
+
+/**
+ * True if a `/` at this point begins a regex literal rather than a division: the code before
+ * it (comments already blanked) ends in an operator, an opening bracket, a keyword such as
+ * `return`, or nothing at all, so no value precedes the slash.
+ */
+function startsRegex(codeBefore: string): boolean {
+	const tail = codeBefore.trimEnd();
+	if (tail === '') return true;
+	if (/[([{,;:=!&|?+\-*%<>~^]$/.test(tail)) return true;
+	return /(^|[^\w$.])(return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)$/.test(tail);
+}
+
+/** Index just past the regex literal (and its flags) that starts at `start`. */
+function endOfRegex(source: string, start: number): number {
+	let j = start + 1;
+	let inClass = false;
+	while (j < source.length && source[j] !== '\n') {
+		const c = source[j];
+		if (c === '\\') {
+			j += 2;
+			continue;
+		}
+		if (c === '[') inClass = true;
+		else if (c === ']') inClass = false;
+		else if (c === '/' && !inClass) break;
+		j++;
+	}
+	j++;
+	while (j < source.length && /[a-z]/i.test(source[j]!)) j++;
+	return Math.min(j, source.length);
 }
 
 /** Index just past the string literal opened by `quote` at `start` (or the end of its line). */
