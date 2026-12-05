@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LAYOUT_PRESETS, presetLayout, presetOptions } from './index';
-import { cellIndex, generateToteG2P, type Layout, validateLayout, zoneAt } from './layout';
+import { cellIndex, generateToteG2P, type Layout, validateLayout, type Zone, zoneAt } from './layout';
 
 const render = (l: Layout) =>
 	Array.from({ length: l.depth }, (_, z) =>
@@ -87,6 +87,23 @@ describe('validateLayout', () => {
 			if (zoneAt(layout, n) !== undefined) zones[cellIndex(layout, n)] = 'blocked';
 		}
 		expect(validateLayout({ ...layout, zones })).toContain(`pod (${pod.x}, ${pod.z}) has no reachable neighbour`);
+	});
+
+	it('does not let an off-grid neighbour alias a reachable cell on another row', () => {
+		// 12 x 12, all blocked except a station at (11, 1) and a pod at (0, 2). Index (-1, 2) == index (11, 1).
+		const zones: Zone[] = new Array(144).fill('blocked');
+		zones[1 * 12 + 11] = 'station';
+		zones[2 * 12 + 0] = 'storage';
+		const layout: Layout = {
+			width: 12,
+			depth: 12,
+			cellSize: 1,
+			zones,
+			pods: [{ x: 0, z: 2 }],
+			stations: [{ cell: { x: 11, z: 1 }, queue: [] }],
+			chargers: []
+		};
+		expect(validateLayout(layout)).toEqual(['pod (0, 2) has no reachable neighbour']);
 	});
 
 	it('reports a station cut off from the others', () => {

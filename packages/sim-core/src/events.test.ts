@@ -51,6 +51,38 @@ describe('EventLog', () => {
 		expect(seen.map((e) => e.tick)).toEqual([1]);
 	});
 
+	it('stores frozen copies, so callers and readers cannot change the log', () => {
+		const log = new EventLog();
+		const refs = [{ kind: 'robot' as const, id: 3 }];
+		log.emit(0, 'RobotArrived', refs, { x: 1, z: 2 });
+		refs[0]!.id = 99;
+		expect(log.timeline(robot)).toHaveLength(1);
+		expect(log.since(0)[0]?.refs).toEqual([robot]);
+		expect(() => {
+			(log.since(0)[0] as { tick: number }).tick = 7;
+		}).toThrow(TypeError);
+	});
+
+	it('notifies every subscriber even if one throws, then reports the errors', () => {
+		const seen: number[] = [];
+		const log = new EventLog();
+		log.subscribe(() => {
+			throw new Error('first');
+		});
+		log.subscribe((e) => seen.push(e.seq));
+		expect(() => log.emit(0, 'OrderShipped', [order], {})).toThrow(AggregateError);
+		expect(seen).toEqual([0]);
+		expect(log.length).toBe(1);
+
+		const reported: unknown[] = [];
+		const handled = new EventLog((error) => reported.push(error));
+		handled.subscribe(() => {
+			throw new Error('second');
+		});
+		handled.emit(0, 'OrderShipped', [order], {});
+		expect(reported).toHaveLength(1);
+	});
+
 	it('round-trips through JSON with its index', () => {
 		const log = sampleLog();
 		const copy = EventLog.fromJSON(JSON.parse(JSON.stringify(log)));

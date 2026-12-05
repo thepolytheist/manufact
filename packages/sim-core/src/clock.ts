@@ -30,22 +30,43 @@ export function assertTicks(ticks: number): void {
 	if (!Number.isInteger(ticks) || ticks < 0) throw new RangeError(`ticks must be a non-negative integer, got ${ticks}`);
 }
 
+/** Relative slack when deciding whether banked time covers a tick, so 0.3 ms at 0.1 ms/tick is 3 ticks, not 2. */
+const TICK_EPSILON = 1e-9;
+
 /**
- * Turns elapsed wall time into a whole number of ticks at the clock's speed. The remainder is
- * carried over, so many small frames add up to the same ticks as one large one.
+ * Turns elapsed wall time into whole ticks at the clock's speed, one tick at a time, so a pause
+ * or speed change applied at a tick boundary affects the rest of the frame. Unspent time is
+ * carried over as sim milliseconds, so many small frames add up to the same ticks as one large one.
+ *
+ * Use: `add(wallMs)`, then at each tick boundary apply commands and call `take(clock)`; run a
+ * tick while it returns true.
  */
 export class TickPacer {
+	/** Sim milliseconds already earned toward the next tick. */
 	private carryMs = 0;
+	/** Wall milliseconds from the current frame not yet spent. */
+	private wallLeftMs = 0;
 
-	ticksFor(clock: ClockState, wallMs: number): number {
+	add(wallMs: number): void {
 		if (!Number.isFinite(wallMs) || wallMs < 0) throw new RangeError(`wallMs must be a finite non-negative number, got ${wallMs}`);
+		this.wallLeftMs += wallMs;
+	}
+
+	/** True if the remaining frame time pays for one more tick at the clock's current speed. */
+	take(clock: ClockState): boolean {
 		if (clock.paused) {
 			this.carryMs = 0;
-			return 0;
+			this.wallLeftMs = 0;
+			return false;
 		}
-		const simMs = this.carryMs + wallMs * clock.speed;
-		const ticks = Math.floor(simMs / clock.tickMs);
-		this.carryMs = simMs - ticks * clock.tickMs;
-		return ticks;
+		const needWallMs = (clock.tickMs - this.carryMs) / clock.speed;
+		if (this.wallLeftMs >= needWallMs - (clock.tickMs / clock.speed) * TICK_EPSILON) {
+			this.wallLeftMs = Math.max(0, this.wallLeftMs - needWallMs);
+			this.carryMs = 0;
+			return true;
+		}
+		this.carryMs += this.wallLeftMs * clock.speed;
+		this.wallLeftMs = 0;
+		return false;
 	}
 }

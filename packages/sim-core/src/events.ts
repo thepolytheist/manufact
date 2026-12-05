@@ -6,6 +6,7 @@
  * restored from a snapshot starts a fresh log.
  */
 import type { SimCommand } from './commands';
+import { cloneJson, deepFreeze } from './json';
 import type { EntityKind, EntityRef, FaultType, OrderStatus } from './model';
 
 /** Payload of each event type. Add a type here and `SimEvent` and `emit` pick it up. */
@@ -38,13 +39,24 @@ export type EventOf<T extends EventType> = Extract<SimEvent, { type: T }>;
 
 export type EventListener = (event: SimEvent) => void;
 
+/** Receives an error a subscriber threw, after every subscriber has seen the event. */
+export type ListenerErrorHandler = (error: unknown, event: SimEvent) => void;
+
 const refKey = (kind: EntityKind, id: number) => `${kind}:${id}`;
 
+/**
+ * Stored events are frozen copies: changing what you passed to `emit`, or an event a query
+ * returned, can't change the log. Subscribers are isolated from each other: if one throws, the
+ * rest still run, and the errors go to `onListenerError`, or are rethrown together as an
+ * AggregateError once every subscriber has been called.
+ */
 export class EventLog {
 	private readonly events: SimEvent[] = [];
 	/** Event positions per entity, for timelines. */
 	private readonly byEntity = new Map<string, number[]>();
 	private readonly listeners = new Set<EventListener>();
+
+	constructor(private readonly onListenerError?: ListenerErrorHandler) {}
 
 	get length(): number {
 		return this.events.length;
@@ -52,9 +64,20 @@ export class EventLog {
 
 	/** Appends an event and notifies subscribers. */
 	emit<T extends EventType>(tick: number, type: T, refs: EntityRef[], payload: EventPayloads[T]): EventOf<T> {
-		const event = { ...payload, seq: this.events.length, tick, type, refs } as unknown as EventOf<T>;
+		const event = deepFreeze(cloneJson({ ...payload, seq: this.events.length, tick, type, refs })) as unknown as EventOf<T>;
 		this.append(event);
-		for (const listener of this.listeners) listener(event);
+		const errors: unknown[] = [];
+		for (const listener of [...this.listeners]) {
+			try {
+				listener(event);
+			} catch (error) {
+				errors.push(error);
+			}
+		}
+		if (errors.length > 0) {
+			if (!this.onListenerError) throw new AggregateError(errors, `${errors.length} event subscriber(s) threw on ${type}`);
+			for (const error of errors) this.onListenerError(error, event);
+		}
 		return event;
 	}
 
@@ -96,11 +119,11 @@ export class EventLog {
 		return [...this.events];
 	}
 
-	static fromJSON(events: readonly SimEvent[]): EventLog {
-		const log = new EventLog();
+	static fromJSON(events: readonly SimEvent[], onListenerError?: ListenerErrorHandler): EventLog {
+		const log = new EventLog(onListenerError);
 		events.forEach((event, i) => {
 			if (event.seq !== i) throw new Error(`event ${i} has seq ${event.seq}; the log must be contiguous`);
-			log.append(event);
+			log.append(deepFreeze(cloneJson(event)));
 		});
 		return log;
 	}

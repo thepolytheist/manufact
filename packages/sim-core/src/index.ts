@@ -8,6 +8,7 @@ import type { CommandRecord, SimCommand } from './commands';
 import { EventLog } from './events';
 import { hashValue } from './hash';
 import { applyCommand, assertCommand } from './intake';
+import { cloneJson } from './json';
 import { createWorld, type World } from './model';
 import { Rng, type RngState } from './rng';
 import { DEFAULT_SETTINGS, type SimSettings, seedWorld } from './seed';
@@ -51,12 +52,22 @@ export interface Sim {
 	readonly state: SimState;
 	/** What happened so far. Not part of the state hash. */
 	readonly events: EventLog;
-	/** Queue a command for the next tick boundary. Throws if it is malformed. */
+	/** Replayed commands not applied yet. 0 once a replay is complete. */
+	readonly replayRemaining: number;
+	/** Queue a copy of a command for the next tick boundary. Throws if it is malformed. */
 	enqueue(command: SimCommand): void;
 	/** Advance by exactly `ticks` fixed steps (default 1), even while paused. */
 	step(ticks?: number): SimState;
-	/** Advance by however many ticks `wallMs` of real time covers at the current speed. Returns the ticks run. */
+	/**
+	 * Advance by however many ticks `wallMs` of real time covers at the current speed. A pause or
+	 * speed change applied at a boundary along the way affects the rest of the frame. Returns the ticks run.
+	 */
 	advance(wallMs: number): number;
+	/**
+	 * Apply the commands due at the current tick boundary without running a tick. A replay ends
+	 * with this, so commands recorded at its last tick (for example a final pause) are applied too.
+	 */
+	flush(): void;
 	/** Shorthands that enqueue the matching command. */
 	pause(): void;
 	resume(): void;
@@ -69,8 +80,30 @@ export interface Sim {
 
 /** The named random stream `name`, created from the seed on first use. Advancing it updates the state. */
 export function stream(state: SimState, name: string): Rng {
-	state.rng[name] ??= Rng.stream(state.seed, name).state;
-	return new Rng(state.rng[name]);
+	// Own properties only, so names like 'toString' or '__proto__' get a stream of their own.
+	if (!Object.hasOwn(state.rng, name)) {
+		Object.defineProperty(state.rng, name, {
+			value: Rng.stream(state.seed, name).state,
+			enumerable: true,
+			writable: true,
+			configurable: true
+		});
+	}
+	return new Rng(state.rng[name] as RngState);
+}
+
+/** Checks a replay log as a whole: seq runs 0, 1, 2, … and ticks never go backwards. */
+function checkReplay(records: readonly CommandRecord[]): CommandRecord[] {
+	const sorted = cloneJson([...records]).sort((a, b) => a.seq - b.seq);
+	sorted.forEach((r, i) => {
+		assertCommand(r.command);
+		assertTicks(r.tick);
+		if (r.seq !== i) throw new RangeError(`replay log seq must run 0, 1, 2, …; found ${r.seq} at position ${i}`);
+		const prev = sorted[i - 1];
+		if (prev && r.tick < prev.tick)
+			throw new RangeError(`replay log goes back in time: seq ${r.seq} is at tick ${r.tick}, after tick ${prev.tick}`);
+	});
+	return sorted;
 }
 
 export function createSim(options: SimOptions = {}): Sim {
@@ -87,52 +120,77 @@ export function createSim(options: SimOptions = {}): Sim {
 	};
 	if (options.layout) seedWorld(state.world, options.layout, state.settings, stream(state, 'inventory'), stream(state, 'robots'));
 
-	const events = new EventLog();
+	// Subscriber errors are held until the current call has finished updating the state, then thrown.
+	const listenerErrors: unknown[] = [];
+	const events = new EventLog((error) => listenerErrors.push(error));
 	events.emit(0, 'SimStarted', [], { seed, engineVersion: ENGINE_VERSION });
 
 	// Live commands wait here until the next tick boundary; replayed ones are applied at their recorded tick.
 	const pending: SimCommand[] = [];
-	const scheduled = [...(options.replay ?? [])].sort((a, b) => a.seq - b.seq);
-	for (const r of scheduled) {
-		assertCommand(r.command);
-		assertTicks(r.tick);
-	}
+	const scheduled = checkReplay(options.replay ?? []);
 	let nextScheduled = 0;
 
 	/** CommandIntake: runs at every tick boundary, before the tick's systems. */
 	function applyCommands(): void {
 		const tick = state.clock.tick;
-		while (nextScheduled < scheduled.length && (scheduled[nextScheduled] as CommandRecord).tick <= tick) {
-			const record = scheduled[nextScheduled++] as CommandRecord;
-			if (record.tick < tick) throw new Error(`replayed command ${record.seq} is for tick ${record.tick}, but the sim is at ${tick}`);
-			applyCommand(state, events, record.command);
+		while (nextScheduled < scheduled.length && (scheduled[nextScheduled] as CommandRecord).tick === tick) {
+			applyCommand(state, events, (scheduled[nextScheduled++] as CommandRecord).command);
 		}
-		for (const command of pending.splice(0)) applyCommand(state, events, command);
+		// One at a time, so commands not yet applied stay queued if one fails.
+		while (pending.length > 0) applyCommand(state, events, pending.shift() as SimCommand);
+	}
+
+	function runTick(): void {
+		// M2 onwards: run the systems here, in their fixed order.
+		state.clock.tick++;
+	}
+
+	/** Runs `body`, then throws any subscriber errors it caused, now that the state is consistent. */
+	function guarded<T>(body: () => T): T {
+		const result = body();
+		if (listenerErrors.length > 0) {
+			const errors = listenerErrors.splice(0);
+			throw new AggregateError(errors, `${errors.length} event subscriber(s) threw; the sim state is intact`);
+		}
+		return result;
 	}
 
 	const pacer = new TickPacer();
 	const sim: Sim = {
 		state,
 		events,
+		get replayRemaining() {
+			return scheduled.length - nextScheduled;
+		},
 		enqueue(command) {
 			assertCommand(command);
-			pending.push(command);
+			pending.push(cloneJson(command));
 		},
 		step(ticks = 1) {
 			assertTicks(ticks);
-			for (let i = 0; i < ticks; i++) {
-				applyCommands();
-				// M2 onwards: run the systems here, in their fixed order.
-				state.clock.tick++;
-			}
-			return state;
+			return guarded(() => {
+				for (let i = 0; i < ticks; i++) {
+					applyCommands();
+					runTick();
+				}
+				return state;
+			});
 		},
 		advance(wallMs) {
-			// Apply first, so a resume or speed change takes effect for this frame.
-			applyCommands();
-			const ticks = pacer.ticksFor(state.clock, wallMs);
-			sim.step(ticks);
-			return ticks;
+			pacer.add(wallMs);
+			return guarded(() => {
+				let ticks = 0;
+				for (;;) {
+					// Apply first, so a resume or speed change takes effect for this frame.
+					applyCommands();
+					if (!pacer.take(state.clock)) return ticks;
+					runTick();
+					ticks++;
+				}
+			});
+		},
+		flush() {
+			guarded(applyCommands);
 		},
 		pause: () => sim.enqueue({ type: 'pause' }),
 		resume: () => sim.enqueue({ type: 'resume' }),

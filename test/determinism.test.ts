@@ -21,6 +21,9 @@ function scriptedHour(sim: Sim): void {
 	sim.advance(2_500);
 	sim.enqueue({ type: 'injectFault', fault: 'mislabeledItem', target: { kind: 'sku', id: 42 } });
 	sim.step(HOUR - sim.state.clock.tick);
+	// A command at the very last boundary: replays must pick it up without running another tick.
+	sim.setSpeed(2);
+	sim.flush();
 }
 
 function run(seed: number): Sim {
@@ -48,6 +51,8 @@ describe('determinism', () => {
 		const log = JSON.parse(JSON.stringify(a.state.commands)) as CommandRecord[];
 		const replayed = createSim({ seed: 42, layout, replay: log });
 		replayed.step(HOUR);
+		replayed.flush();
+		expect(replayed.replayRemaining).toBe(0);
 		expect(replayed.hash()).toBe(a.hash());
 		expect(replayed.events.toJSON()).toEqual(a.events.toJSON());
 	});

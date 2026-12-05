@@ -5,6 +5,7 @@ import { assertSpeed } from './clock';
 import { type CommandRecord, isSimCommand, type SimCommand } from './commands';
 import type { EventLog } from './events';
 import type { SimState } from './index';
+import { cloneJson } from './json';
 import { insert, rows } from './store';
 
 /** Throws a RangeError if `command` is malformed, so bad input never reaches the log. */
@@ -42,13 +43,8 @@ export function applyCommand(state: SimState, events: EventLog, command: SimComm
 			break;
 		}
 	}
-	const record: CommandRecord = { tick: clock.tick, seq: state.commands.length, command: structuredCloneJson(command) };
+	const record: CommandRecord = { tick: clock.tick, seq: state.commands.length, command: cloneJson(command) };
 	state.commands.push(record);
 	events.emit(clock.tick, 'CommandApplied', [], { command: record.command });
 	return record;
-}
-
-/** A deep copy through JSON, so later changes to the caller's object can't rewrite history. */
-function structuredCloneJson<T>(value: T): T {
-	return JSON.parse(JSON.stringify(value)) as T;
 }

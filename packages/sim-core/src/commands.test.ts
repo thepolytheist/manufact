@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { CommandRecord, SimCommand } from './commands';
 import { isSimCommand } from './commands';
 import { createSim } from './index';
+import type { Picker } from './model';
 import { rows } from './store';
 
 const layout = presetLayout('small');
@@ -50,10 +51,37 @@ describe('command intake', () => {
 		expect(sim.state.commands[0]?.command).toEqual({ type: 'setSpeed', speed: 2 });
 	});
 
+	it('queues a copy, so changing the object after enqueue changes nothing', () => {
+		const sim = createSim();
+		const command = { type: 'setSpeed', speed: 2 };
+		sim.enqueue(command as SimCommand);
+		sim.pause();
+		command.speed = 0;
+		sim.step();
+		expect(sim.state.clock).toMatchObject({ speed: 2, paused: true });
+	});
+
+	it('keeps later commands queued and still records the batch when a subscriber throws', () => {
+		const sim = createSim();
+		const seen: string[] = [];
+		sim.events.subscribe(() => {
+			throw new Error('bad subscriber');
+		});
+		sim.events.subscribe((e) => seen.push(e.type));
+		sim.setSpeed(2);
+		sim.pause();
+		expect(() => sim.step()).toThrow(AggregateError);
+		expect(sim.state.clock).toMatchObject({ tick: 1, speed: 2, paused: true });
+		expect(sim.state.commands.map((r) => r.command.type)).toEqual(['setSpeed', 'pause']);
+		expect(seen).toEqual(['CommandApplied', 'CommandApplied']);
+	});
+
 	it('rejects malformed commands when queued', () => {
 		const sim = createSim();
 		expect(() => sim.enqueue({ type: 'setSpeed', speed: -1 })).toThrow(RangeError);
 		expect(() => sim.enqueue({ type: 'explode' } as unknown as SimCommand)).toThrow(RangeError);
+		// biome-ignore lint/suspicious/noSparseArray: the sparse array is the point of this case
+		expect(() => sim.enqueue({ type: 'updateSettings', settings: { pickers: [, 'arm'] as unknown as Picker[] } })).toThrow(RangeError);
 		expect(sim.state.commands).toEqual([]);
 	});
 
@@ -96,8 +124,34 @@ describe('replay', () => {
 
 		const replayed = createSim({ seed: 11, layout, replay: log });
 		replayed.step(original.state.clock.tick);
+		replayed.flush();
+		expect(replayed.replayRemaining).toBe(0);
 		expect(replayed.hash()).toBe(original.hash());
 		expect(replayed.events.toJSON()).toEqual(original.events.toJSON());
+	});
+
+	it('replays a command recorded at the last tick once flushed, without another tick', () => {
+		const original = createSim({ layout });
+		original.step(1);
+		original.pause();
+		original.advance(100);
+		expect(original.state.commands).toEqual([{ tick: 1, seq: 0, command: { type: 'pause' } }]);
+
+		const replayed = createSim({ layout, replay: original.state.commands });
+		replayed.step(1);
+		expect(replayed.replayRemaining).toBe(1);
+		replayed.flush();
+		expect(replayed.state.clock.tick).toBe(1);
+		expect(replayed.replayRemaining).toBe(0);
+		expect(replayed.hash()).toBe(original.hash());
+	});
+
+	it('keeps its own copy of the replay log', () => {
+		const log: CommandRecord[] = [{ tick: 0, seq: 0, command: { type: 'setSpeed', speed: 3 } }];
+		const sim = createSim({ replay: log });
+		(log[0] as { command: { speed: number } }).command.speed = 0;
+		sim.flush();
+		expect(sim.state.clock.speed).toBe(3);
 	});
 
 	it('applies a log entry for tick 0 before the first tick', () => {
@@ -106,15 +160,18 @@ describe('replay', () => {
 		expect(sim.state.clock.paused).toBe(true);
 	});
 
-	it('rejects logs whose ticks go backwards or are invalid', () => {
-		const backwards = createSim({
-			replay: [
-				{ tick: 5, seq: 0, command: { type: 'pause' } },
-				{ tick: 3, seq: 1, command: { type: 'resume' } }
-			]
-		});
-		expect(() => backwards.step(6)).toThrow(/tick 3/);
-		expect(() => createSim({ replay: [{ tick: -1, seq: 0, command: { type: 'pause' } }] })).toThrow(RangeError);
+	it('rejects logs whose ticks go backwards, whose seq has gaps, or that hold bad records', () => {
+		const pause = { type: 'pause' } as const;
+		expect(() =>
+			createSim({
+				replay: [
+					{ tick: 5, seq: 0, command: pause },
+					{ tick: 3, seq: 1, command: { type: 'resume' } }
+				]
+			})
+		).toThrow(/back in time/);
+		expect(() => createSim({ replay: [{ tick: 0, seq: 1, command: pause }] })).toThrow(/seq must run/);
+		expect(() => createSim({ replay: [{ tick: -1, seq: 0, command: pause }] })).toThrow(RangeError);
 		expect(() => createSim({ replay: [{ tick: 0, seq: 0, command: { type: 'nope' } as unknown as SimCommand }] })).toThrow(RangeError);
 	});
 });
@@ -141,6 +198,7 @@ describe('isSimCommand', () => {
 		{ type: 'setSpeed', speed: Number.POSITIVE_INFINITY },
 		{ type: 'updateSettings', settings: { robots: 5 } },
 		{ type: 'updateSettings', settings: { picker: 'robot' } },
+		{ type: 'updateSettings', settings: { pickers: new Array(1) } },
 		{ type: 'injectFault', fault: 'meteor', target: null },
 		{ type: 'injectFault', fault: 'robotStall', target: { kind: 'robot', id: 0 } },
 		{ type: 'injectFault', fault: 'robotStall', target: { kind: 'dragon', id: 1 } }

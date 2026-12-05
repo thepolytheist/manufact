@@ -26,6 +26,8 @@ describe('parseArgs', () => {
 		expect(() => parseArgs(['--seed', '1.5'])).toThrow(/integer/);
 		expect(() => parseArgs(['--ticks', '5', '--hours', '1'])).toThrow(/not both/);
 		expect(() => parseArgs(['--ticks'])).toThrow(/Unexpected argument/);
+		expect(() => parseArgs(['--commands', ''])).toThrow(/needs a file path/);
+		expect(() => parseArgs(['--commands', '  '])).toThrow(/needs a file path/);
 		expect(() => parseArgs(['--wat', '1'])).toThrow(/Unexpected argument/);
 	});
 });
@@ -42,6 +44,8 @@ describe('parseCommandLog', () => {
 	it('names the first bad line', () => {
 		expect(() => parseCommandLog('{"tick":0,"seq":0,"command":{"type":"pause"}}\nnope')).toThrow(/line 2 is not JSON/);
 		expect(() => parseCommandLog('{"tick":0,"seq":0,"command":{"type":"boom"}}')).toThrow(/line 1 is not a/);
+		expect(() => parseCommandLog('null')).toThrow(/line 1 is not a/);
+		expect(() => parseCommandLog('42')).toThrow(/line 1 is not a/);
 	});
 });
 
@@ -53,8 +57,16 @@ describe('run', () => {
 		expect(summary.stateHash).toMatch(/^[0-9a-f]{14}$/);
 	});
 
-	it('replays a command log', () => {
-		const summary = run({ preset: 'small', seed: 3, ticks: 10 }, [{ tick: 2, seq: 0, command: { type: 'pause' } }]);
-		expect(summary.commands).toBe(1);
+	it('replays a command log, including commands at the final tick', () => {
+		const summary = run({ preset: 'small', seed: 3, ticks: 10 }, [
+			{ tick: 2, seq: 0, command: { type: 'setSpeed', speed: 2 } },
+			{ tick: 10, seq: 1, command: { type: 'pause' } }
+		]);
+		expect(summary).toMatchObject({ ticks: 10, commands: 2, replaySupplied: 2, replayRemaining: 0 });
+	});
+
+	it('reports a partial replay', () => {
+		const summary = run({ preset: 'small', seed: 3, ticks: 10 }, [{ tick: 50, seq: 0, command: { type: 'pause' } }]);
+		expect(summary).toMatchObject({ commands: 0, replaySupplied: 1, replayRemaining: 1 });
 	});
 });

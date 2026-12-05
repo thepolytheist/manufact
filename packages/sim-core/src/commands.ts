@@ -58,7 +58,10 @@ function isRuntimeSettings(v: unknown): v is Partial<RuntimeSettings> {
 	if (!isRecord(v)) return false;
 	for (const [key, value] of Object.entries(v)) {
 		if (key === 'picker' && !(typeof value === 'string' && PICKERS.has(value))) return false;
-		if (key === 'pickers' && !(Array.isArray(value) && value.every((p) => typeof p === 'string' && PICKERS.has(p)))) return false;
+		// Array.from visits holes too (as undefined), so sparse arrays are rejected; every() would skip them.
+		if (key === 'pickers' && !(Array.isArray(value) && Array.from(value, (p) => typeof p === 'string' && PICKERS.has(p)).every(Boolean))) {
+			return false;
+		}
 		if (key !== 'picker' && key !== 'pickers') return false;
 	}
 	return true;

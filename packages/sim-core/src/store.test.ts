@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { count, createTable, get, insert, must, remove, rows, type Table } from './store';
+import { count, createTable, get, insert, MAX_ID, must, remove, rows, type Table } from './store';
 
 interface Thing {
 	id: number;
@@ -36,6 +36,12 @@ describe('Table', () => {
 		const copy = JSON.parse(JSON.stringify(t)) as Table<Thing>;
 		expect(rows(copy)).toEqual(rows(t));
 		expect(insert(copy, { name: 'e' }).id).toBe(5);
+	});
+
+	it('refuses IDs past the range JavaScript keeps in numeric order', () => {
+		const t: Table<Thing> = { nextId: MAX_ID, rows: {} };
+		expect(insert(t, { name: 'last' }).id).toBe(MAX_ID);
+		expect(() => insert(t, { name: 'one too many' })).toThrow(RangeError);
 	});
 
 	it('throws from must() for a missing row', () => {

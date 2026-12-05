@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createSim, DEFAULT_TICK_MS } from './index';
+import { createSim, DEFAULT_TICK_MS, Rng, stream } from './index';
 
 describe('createSim', () => {
 	it('starts at tick 0', () => {
@@ -53,5 +53,38 @@ describe('clock', () => {
 		expect(() => createSim().setSpeed(0)).toThrow(RangeError);
 		expect(() => createSim().setSpeed(Number.NaN)).toThrow(RangeError);
 		expect(() => createSim().advance(-1)).toThrow(RangeError);
+	});
+});
+
+describe('pacing edge cases', () => {
+	it('counts fractional tick lengths exactly', () => {
+		const once = createSim({ tickMs: 0.1 });
+		expect(once.advance(0.3)).toBe(3);
+		const split = createSim({ tickMs: 0.1 });
+		expect(split.advance(0.1) + split.advance(0.1) + split.advance(0.1)).toBe(3);
+	});
+
+	it('stops a frame when a replayed pause takes effect partway through', () => {
+		const sim = createSim({ replay: [{ tick: 1, seq: 0, command: { type: 'pause' } }] });
+		expect(sim.advance(300)).toBe(1);
+		expect(sim.state.clock.tick).toBe(1);
+		expect(sim.state.clock.paused).toBe(true);
+	});
+
+	it('spends the rest of a frame at a replayed new speed', () => {
+		const sim = createSim({ replay: [{ tick: 1, seq: 0, command: { type: 'setSpeed', speed: 2 } }] });
+		// 100 ms for tick 1 at speed 1, then 200 ms at speed 2 buys 4 more.
+		expect(sim.advance(300)).toBe(5);
+	});
+});
+
+describe('stream', () => {
+	it.each(['toString', '__proto__', 'hasOwnProperty'])('gives the name %s a stream of its own', (name) => {
+		const sim = createSim();
+		const rng = stream(sim.state, name);
+		const first = rng.next();
+		expect(Object.hasOwn(sim.state.rng, name)).toBe(true);
+		expect(first).toBe(Rng.stream(sim.state.seed, name).next());
+		expect(JSON.parse(JSON.stringify(sim.state.rng))[name]).toEqual(rng.state);
 	});
 });

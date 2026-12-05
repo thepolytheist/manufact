@@ -2,10 +2,13 @@
  * ECS-lite entity tables. A table is plain JSON data: the next free ID and the rows keyed by
  * ID. Plain data means the whole sim state can be cloned, posted to the UI and saved as is.
  *
- * Iteration order is deterministic: IDs are non-negative integers, and JavaScript always
- * enumerates integer-like object keys in ascending numeric order, whatever order the rows
- * were inserted or loaded in.
+ * Iteration order is deterministic: IDs are integers from 1 to MAX_ID, and JavaScript always
+ * enumerates such array-index keys in ascending numeric order, whatever order the rows were
+ * inserted or loaded in. Larger keys would fall back to insertion order, so `insert` refuses them.
  */
+
+/** The largest array-index key (2^32 − 2). */
+export const MAX_ID = 0xfffffffe;
 
 export interface Table<T extends { id: number }> {
 	nextId: number;
@@ -18,6 +21,7 @@ export function createTable<T extends { id: number }>(): Table<T> {
 
 /** Adds a row with the next ID and returns it. */
 export function insert<T extends { id: number }>(table: Table<T>, init: Omit<T, 'id'>): T {
+	if (table.nextId > MAX_ID) throw new RangeError(`table is out of IDs (max ${MAX_ID})`);
 	const row = { ...init, id: table.nextId++ } as T;
 	table.rows[row.id] = row;
 	return row;

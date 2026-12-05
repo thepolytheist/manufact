@@ -173,7 +173,8 @@ export function validateLayout(layout: Layout): string[] {
 			queue.push(n);
 		}
 	}
-	const isReached = (c: Cell) => reached[cellIndex(layout, c)] === 1;
+	// Bounds first: an off-grid neighbour like (-1, z) would otherwise alias a cell on the row above.
+	const isReached = (c: Cell) => zoneAt(layout, c) !== undefined && reached[cellIndex(layout, c)] === 1;
 	const fmt = (c: Cell) => `(${c.x}, ${c.z})`;
 
 	for (const s of layout.stations) {

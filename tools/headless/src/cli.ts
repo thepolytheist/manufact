@@ -18,7 +18,11 @@ export interface Summary {
 	ticks: number;
 	simSeconds: number;
 	entities: Record<string, number>;
+	/** Commands applied during the run. */
 	commands: number;
+	/** Commands in the replay log, and how many the run did not reach. Non-zero remaining means a partial replay. */
+	replaySupplied: number;
+	replayRemaining: number;
 	events: number;
 	stateHash: string;
 }
@@ -52,6 +56,7 @@ export function parseArgs(argv: readonly string[]): Options {
 		} else if (flag === '--seed') {
 			opts.seed = number(flag, value, Number.isSafeInteger, 'an integer');
 		} else if (flag === '--commands') {
+			if (value.trim() === '') throw new Error(`--commands needs a file path.\n${USAGE}`);
 			opts.commands = value;
 		} else {
 			if (duration && duration !== flag) throw new Error(`Use --ticks or --hours, not both.\n${USAGE}`);
@@ -78,7 +83,7 @@ export function parseCommandLog(text: string): CommandRecord[] {
 			} catch {
 				throw new Error(`command log line ${n} is not JSON`);
 			}
-			const r = record as Partial<CommandRecord>;
+			const r = (typeof record === 'object' && record !== null ? record : {}) as Partial<CommandRecord>;
 			if (!Number.isInteger(r.tick) || !Number.isInteger(r.seq) || !isSimCommand(r.command)) {
 				throw new Error(`command log line ${n} is not a {tick, seq, command} record`);
 			}
@@ -90,6 +95,8 @@ export function parseCommandLog(text: string): CommandRecord[] {
 export function run(opts: Options, replay: readonly CommandRecord[] = []): Summary {
 	const sim = createSim({ seed: opts.seed, layout: presetLayout(opts.preset), replay });
 	sim.step(opts.ticks);
+	// Apply commands recorded at the final tick too (for example a closing pause), without another tick.
+	sim.flush();
 	return {
 		engine: ENGINE_VERSION,
 		preset: opts.preset,
@@ -98,6 +105,8 @@ export function run(opts: Options, replay: readonly CommandRecord[] = []): Summa
 		simSeconds: sim.elapsedMs() / 1000,
 		entities: Object.fromEntries(ENTITY_KINDS.map((kind) => [kind, count(sim.state.world[kind])])),
 		commands: sim.state.commands.length,
+		replaySupplied: replay.length,
+		replayRemaining: sim.replayRemaining,
 		events: sim.events.length,
 		stateHash: sim.hash()
 	};
