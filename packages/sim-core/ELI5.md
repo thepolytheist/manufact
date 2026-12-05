@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=b104908 -->
+<!-- eli5:generated commit=6ccb15d -->
 # sim-core
 
 The simulation engine: it holds everything that exists in the warehouse and moves it forward
@@ -33,27 +33,34 @@ event log.
   applied and recorded.
 - `events.ts`: the append-only event log, with per-entity timelines and subscribers.
 - `hash.ts`: a hash of the state that ignores object key order.
+- `json.ts`: copy and deep-freeze helpers, so stored commands and events belong to the sim.
 
 ## Bridges
 
 **Outside world → sim (commands):** callers never change `state` directly. `enqueue`
-validates a command and holds it until the next tick boundary. There, `intake.ts` applies it
-and appends `{ tick, seq, command }` to `state.commands`. Passing that list back as
-`createSim({ replay })` re-applies each command at its recorded tick, which is how a run is
-reproduced.
+validates a command, keeps its own copy and holds it until the next tick boundary. There,
+`intake.ts` applies it and appends `{ tick, seq, command }` to `state.commands`. Passing that
+list back as `createSim({ replay })` re-applies each command at its recorded tick, which is
+how a run is reproduced. End a replay with `flush()`: it applies commands recorded at the
+last tick (a closing pause, say) without running another tick. `replayRemaining` says how
+much of the log the run has not reached yet.
 
 **Sim → observers (events):** systems call `events.emit`, and subscribers (later, the worker
 forwarding to the page) see each event as it happens. Events are a record, not state: they
-are left out of the state hash.
+are left out of the state hash. The log stores frozen copies, so a subscriber can't change
+history. A subscriber that throws can't break the sim either: the others still run, and
+`step`, `advance` or `flush` throws the errors together once the state is consistent.
 
 ## Gotchas
 
 - Lint rules ban wall clocks, `Math.random`, timers and Node APIs in `src/`. Randomness
   must come from a named stream (`stream(state, name)`), so adding draws in one system
   doesn't change the numbers another system gets.
-- Table iteration order is by ID because JavaScript lists integer object keys in ascending
-  order. Don't switch tables to `Map` without keeping that guarantee.
+- Table iteration order is by ID because JavaScript lists integer object keys (up to
+  2^32 − 2, where `insert` stops) in ascending order. Don't switch tables to `Map` without
+  keeping that guarantee.
 - `pause`, `resume` and `setSpeed` only queue commands: the change shows up at the next
-  `step` or `advance`, not immediately.
+  `step`, `advance` or `flush`, not immediately. Inside one `advance`, a pause or speed change
+  reached at a tick boundary affects the rest of that frame.
 - No systems run inside a tick yet; `step` applies commands and counts ticks. Movement,
   orders and charging slot into that loop from M2.
