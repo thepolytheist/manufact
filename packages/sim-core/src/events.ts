@@ -5,11 +5,13 @@
  * Events are a derived record, not state: the state hash doesn't cover them, and a run
  * restored from a snapshot starts a fresh log.
  */
+import type { SimCommand } from './commands';
 import type { EntityKind, EntityRef, FaultType, OrderStatus } from './model';
 
 /** Payload of each event type. Add a type here and `SimEvent` and `emit` pick it up. */
 export interface EventPayloads {
 	SimStarted: { seed: number; engineVersion: string };
+	CommandApplied: { command: SimCommand };
 	OrderCreated: { lines: number };
 	OrderStatusChanged: { from: OrderStatus; to: OrderStatus };
 	PodAssigned: { stationId: number };

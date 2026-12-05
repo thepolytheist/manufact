@@ -63,7 +63,11 @@ importers:
 
   packages/layouts: {}
 
-  packages/protocol: {}
+  packages/protocol:
+    dependencies:
+      '@manufact/sim-core':
+        specifier: workspace:*
+        version: link:../sim-core
 
   packages/sim-core:
     dependencies:
