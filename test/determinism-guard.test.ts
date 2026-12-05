@@ -26,6 +26,10 @@ describe('sim-core determinism guard', () => {
 });
 
 describe('findViolations', () => {
+	it('reports the right line numbers after multi-line comments', () => {
+		expect(findViolations('/*\n\n*/\nconst r = Math.random();')).toEqual(['line 4 uses Math.random (use the seeded PRNG)']);
+	});
+
 	it.each([
 		['Math.random', 'const r = Math.random();'],
 		['Date', 'const t = Date.now();'],
@@ -35,7 +39,14 @@ describe('findViolations', () => {
 		['a dynamic import of a Node built-in', "const { randomUUID } = await import('node:crypto');"],
 		['a require of a Node built-in', "const fs = require('node:fs');"],
 		['code after a block comment', '/* Sample draw. */ const r = Math.random();'],
-		['code after a multi-line block comment', '/**\n * Docs.\n */ const r = Math.random();']
+		['code after a multi-line block comment', '/**\n * Docs.\n */ const r = Math.random();'],
+		['code after a string containing //', "const marker = '//'; const r = Math.random();"],
+		['code after a string containing /*', 'const marker = "/*"; const r = Math.random(); // */'],
+		['code between line comments holding block markers', '// /* documentation\nconst r = Math.random();\n// */'],
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: source-code fixture
+		['code inside a template literal substitution', 'const s = `a ${Math.random()} b`;'],
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: source-code fixture
+		['code after a template literal containing //', 'const u = `http://x/${id}`; const r = Math.random();']
 	])('flags %s', (_what, line) => {
 		expect(findViolations(line)).toHaveLength(1);
 	});
