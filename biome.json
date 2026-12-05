@@ -1,19 +1,36 @@
 {
 	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-	"vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
-	"files": { "includes": ["**", "!**/dist", "!**/node_modules", "!**/pnpm-lock.yaml", "!.github/ISSUE_TEMPLATE"] },
-	"formatter": { "indentStyle": "tab", "lineWidth": 140 },
-	"javascript": { "formatter": { "quoteStyle": "single", "trailingCommas": "none" } },
+	"vcs": {
+		"enabled": true,
+		"clientKind": "git",
+		"useIgnoreFile": true
+	},
+	"files": {
+		"includes": ["**", "!**/dist", "!**/node_modules", "!**/pnpm-lock.yaml", "!.github/ISSUE_TEMPLATE"]
+	},
+	"formatter": {
+		"indentStyle": "tab",
+		"lineWidth": 140
+	},
+	"javascript": {
+		"formatter": {
+			"quoteStyle": "single",
+			"trailingCommas": "none"
+		}
+	},
 	"linter": {
 		"enabled": true,
 		"rules": {
 			"preset": "recommended",
-			"style": { "noNonNullAssertion": "off" }
+			"style": {
+				"noNonNullAssertion": "off"
+			}
 		}
 	},
 	"overrides": [
 		{
 			"includes": ["packages/sim-core/src/**"],
+			"plugins": ["./biome/no-math-random.grit"],
 			"linter": {
 				"rules": {
 					"style": {
@@ -23,8 +40,88 @@
 								"deniedGlobals": {
 									"Date": "sim-core must be deterministic: use the sim clock.",
 									"performance": "sim-core must be deterministic: use the sim clock.",
-									"crypto": "sim-core must be deterministic: use the seeded PRNG."
+									"crypto": "sim-core must be deterministic: use the seeded PRNG.",
+									"setTimeout": "sim-core must be deterministic: the sim is stepped, not scheduled.",
+									"setInterval": "sim-core must be deterministic: the sim is stepped, not scheduled.",
+									"setImmediate": "sim-core must be deterministic: the sim is stepped, not scheduled.",
+									"clearTimeout": "sim-core must be deterministic: the sim is stepped, not scheduled.",
+									"clearInterval": "sim-core must be deterministic: the sim is stepped, not scheduled.",
+									"clearImmediate": "sim-core must be deterministic: the sim is stepped, not scheduled.",
+									"queueMicrotask": "sim-core must be deterministic: the sim is stepped, not scheduled.",
+									"requestAnimationFrame": "sim-core must be deterministic: the sim is stepped, not scheduled.",
+									"process": "sim-core runs in a browser worker: no Node globals.",
+									"require": "sim-core runs in a browser worker: no Node built-ins.",
+									"Buffer": "sim-core runs in a browser worker: no Node globals."
 								}
+							}
+						},
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": [
+											"node:*",
+											"assert",
+											"assert/*",
+											"async_hooks",
+											"async_hooks/*",
+											"buffer",
+											"buffer/*",
+											"child_process",
+											"child_process/*",
+											"cluster",
+											"cluster/*",
+											"crypto",
+											"crypto/*",
+											"dgram",
+											"dgram/*",
+											"dns",
+											"dns/*",
+											"events",
+											"events/*",
+											"fs",
+											"fs/*",
+											"http",
+											"http/*",
+											"http2",
+											"http2/*",
+											"https",
+											"https/*",
+											"net",
+											"net/*",
+											"os",
+											"os/*",
+											"path",
+											"path/*",
+											"perf_hooks",
+											"perf_hooks/*",
+											"process",
+											"process/*",
+											"readline",
+											"readline/*",
+											"stream",
+											"stream/*",
+											"timers",
+											"timers/*",
+											"tls",
+											"tls/*",
+											"url",
+											"url/*",
+											"util",
+											"util/*",
+											"v8",
+											"v8/*",
+											"vm",
+											"vm/*",
+											"worker_threads",
+											"worker_threads/*",
+											"zlib",
+											"zlib/*"
+										],
+										"message": "sim-core runs in a browser worker: no Node built-ins."
+									}
+								]
 							}
 						}
 					}

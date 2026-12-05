@@ -39,7 +39,8 @@ Run `pnpm verify` before you call a change done.
 | `packages/layouts`  | Facility layout presets and generators.                                  |
 | `apps/web`          | Vite + React + React Three Fiber app (the 3D view and panels).           |
 | `tools/headless`    | Node CLI that runs the sim without a browser (benchmarks, CI).           |
-| `test/`             | Repo-level tests: workspace wiring and the sim-core determinism guard.   |
+| `test/`             | Repo-level tests: workspace wiring and the sim-core determinism rules.   |
+| `biome/`            | Custom Biome (GritQL) lint plugins.                                      |
 | `docs/`             | Architecture and roadmap.                                                |
 | `scripts/`          | One-off maintenance scripts (the GitHub backlog was created with these). |
 
@@ -51,8 +52,9 @@ there is no per-package build step. Import them by name, e.g. `@manufact/sim-cor
 Runs must be reproducible: the same seed and command log must give the same state hash.
 
 - Never use `Math.random`, `Date`, `performance`, `crypto`, timers or Node built-ins in
-  `packages/sim-core/src`. Use the seeded PRNG and the sim clock. Biome and
-  `test/determinism-guard.test.ts` enforce this.
+  `packages/sim-core/src`. Use the seeded PRNG (`Rng`, `Rng.stream(seed, name)`) and the sim
+  clock. Biome enforces this through the sim-core override in `biome.json` and the GritQL plugin
+  `biome/no-math-random.grit`; `test/determinism-guard.test.ts` pins down what those rules catch.
 - Iterate entities in a stable order (by ID); don't rely on `Set`/`Map` insertion order of
   things created in nondeterministic order.
 - All outside input (UI actions, fault injections, settings changes) enters as commands applied at

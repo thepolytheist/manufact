@@ -35,5 +35,5 @@ export function parseArgs(argv: readonly string[]): Options {
 export function run(opts: Options): string {
 	const sim = createSim();
 	sim.step(opts.ticks);
-	return `manufact sim-core ${ENGINE_VERSION}: preset=${opts.preset} ticks=${sim.state.tick} simTime=${sim.elapsedMs() / 1000}s`;
+	return `manufact sim-core ${ENGINE_VERSION}: preset=${opts.preset} ticks=${sim.state.clock.tick} simTime=${sim.elapsedMs() / 1000}s`;
 }

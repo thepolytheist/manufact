@@ -1,125 +1,65 @@
-// Finds APIs that would make sim-core nondeterministic or tie it to a platform. Used by
-// determinism-guard.test.ts; Biome separately bans the Date/performance/crypto globals.
+// Runs sim-core's determinism lint rules (biome.json override + biome/no-math-random.grit)
+// against code snippets, so the rules themselves are regression-tested.
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-const NODE_SPECIFIER = String.raw`['"\`]node:[\w/]+['"\`]`;
+export const ROOT = join(import.meta.dirname, '..');
+const BIOME = join(ROOT, 'node_modules/@biomejs/biome/bin/biome');
 
-export const BANNED: readonly (readonly [RegExp, string])[] = [
-	[/\bMath\.random\b/, 'Math.random (use the seeded PRNG)'],
-	[/\bDate\b/, 'Date (use the sim clock)'],
-	[/\bperformance\.now\b/, 'performance.now (use the sim clock)'],
-	[/\bsetTimeout\b|\bsetInterval\b/, 'timers (the sim is stepped, not scheduled)'],
-	// `from 'node:x'`, side-effect `import 'node:x'`, dynamic `import('node:x')` and `require('node:x')`.
-	[
-		new RegExp(String.raw`\bfrom\s+${NODE_SPECIFIER}|\bimport\s+${NODE_SPECIFIER}|\b(import|require)\s*\(\s*${NODE_SPECIFIER}`),
-		'Node built-ins (sim-core runs in a browser worker)'
-	]
-];
+/** Diagnostic categories that mean "this breaks sim-core determinism". */
+const DETERMINISM_RULES = new Set(['plugin', 'lint/style/noRestrictedGlobals', 'lint/style/noRestrictedImports']);
 
-/**
- * Blanks out comments so only code is scanned, keeping newlines so line numbers stay right.
- * A small lexer rather than regexes: it tracks string, template-literal and comment context,
- * so `'//'` in a string or `/*` inside a line comment can't hide code. String contents are
- * kept, because import specifiers such as `'node:fs'` are strings the guard must see.
- * Regex literals are told apart from division by the token before the `/`.
- */
-export function stripComments(source: string): string {
-	let out = '';
-	let i = 0;
-	// Each entry is a `${` nesting depth for an enclosing template literal.
-	const templates: number[] = [];
-	let braceDepth = 0;
-	const blank = (text: string) => text.replace(/[^\n]/g, ' ');
+interface BiomeDiagnostic {
+	category: string;
+	location: { path?: string | { file: string } };
+}
 
-	while (i < source.length) {
-		const ch = source[i]!;
-		const next = source[i + 1];
-		if (ch === '/' && next === '/') {
-			const endOfLine = source.indexOf('\n', i);
-			const stop = endOfLine === -1 ? source.length : endOfLine;
-			out += blank(source.slice(i, stop));
-			i = stop;
-		} else if (ch === '/' && next === '*') {
-			const close = source.indexOf('*/', i + 2);
-			const stop = close === -1 ? source.length : close + 2;
-			out += blank(source.slice(i, stop));
-			i = stop;
-		} else if (ch === '/' && startsRegex(out)) {
-			const stop = endOfRegex(source, i);
-			out += source.slice(i, stop);
-			i = stop;
-		} else if (ch === "'" || ch === '"') {
-			const stop = endOfQuoted(source, i, ch);
-			out += source.slice(i, stop);
-			i = stop;
-		} else if (ch === '`' || (ch === '}' && templates.at(-1) === braceDepth)) {
-			// Start of a template literal, or the `}` closing a `${...}` that resumes one.
-			if (ch === '}') templates.pop();
-			let j = i + 1;
-			while (j < source.length && source[j] !== '`' && !(source[j] === '$' && source[j + 1] === '{')) j += source[j] === '\\' ? 2 : 1;
-			if (source[j] === '$') {
-				templates.push(braceDepth);
-				j += 2;
-			} else {
-				j += 1;
-			}
-			out += source.slice(i, j);
-			i = j;
-		} else {
-			if (ch === '{') braceDepth++;
-			else if (ch === '}') braceDepth--;
-			out += ch;
-			i++;
-		}
-	}
-	return out;
+function diagnosticPath(d: BiomeDiagnostic): string | undefined {
+	const p = d.location.path;
+	return typeof p === 'string' ? p : p?.file;
+}
+
+/** Run `biome lint` with the given arguments in `cwd` and return its JSON diagnostics. */
+export function biomeLint(cwd: string, args: readonly string[]): BiomeDiagnostic[] {
+	const res = spawnSync(process.execPath, [BIOME, 'lint', '--reporter=json', '--max-diagnostics=none', ...args], {
+		cwd,
+		encoding: 'utf8'
+	});
+	if (!res.stdout) throw new Error(`biome produced no report: ${res.stderr}`);
+	return (JSON.parse(res.stdout) as { diagnostics: BiomeDiagnostic[] }).diagnostics;
 }
 
 /**
- * True if a `/` at this point begins a regex literal rather than a division: the code before
- * it (comments already blanked) ends in an operator, an opening bracket, a keyword such as
- * `return`, or nothing at all, so no value precedes the slash.
+ * Lints each snippet as if it were a file in `packages/sim-core/src` and returns, per snippet,
+ * the determinism rules it breaks. Syntax errors throw: a fixture that doesn't parse proves nothing.
+ *
+ * The snippets go into a throwaway project that copies the repo's Biome config, because Biome
+ * only reports per-rule diagnostics for files on disk, not for stdin.
  */
-function startsRegex(codeBefore: string): boolean {
-	const tail = codeBefore.trimEnd();
-	if (tail === '') return true;
-	if (/[([{,;:=!&|?+\-*%<>~^]$/.test(tail)) return true;
-	return /(^|[^\w$.])(return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)$/.test(tail);
-}
+export function determinismViolations(snippets: readonly string[]): string[][] {
+	const dir = mkdtempSync(join(tmpdir(), 'manufact-guard-'));
+	try {
+		const config = JSON.parse(readFileSync(join(ROOT, 'biome.json'), 'utf8'));
+		delete config.$schema;
+		config.vcs = { enabled: false };
+		config.files = { includes: ['**'] };
+		writeFileSync(join(dir, 'biome.json'), JSON.stringify(config));
+		cpSync(join(ROOT, 'biome'), join(dir, 'biome'), { recursive: true });
+		const src = join(dir, 'packages/sim-core/src');
+		mkdirSync(src, { recursive: true });
+		for (const [i, code] of snippets.entries()) writeFileSync(join(src, `case${i}.ts`), code);
 
-/** Index just past the regex literal (and its flags) that starts at `start`. */
-function endOfRegex(source: string, start: number): number {
-	let j = start + 1;
-	let inClass = false;
-	while (j < source.length && source[j] !== '\n') {
-		const c = source[j];
-		if (c === '\\') {
-			j += 2;
-			continue;
+		const found = snippets.map((): string[] => []);
+		for (const d of biomeLint(dir, ['packages'])) {
+			const file = diagnosticPath(d) ?? '';
+			const index = Number(/case(\d+)\.ts$/.exec(file)?.[1]);
+			if (d.category.startsWith('parse')) throw new Error(`fixture ${index} does not parse: ${snippets[index]}`);
+			if (DETERMINISM_RULES.has(d.category)) found[index]?.push(d.category);
 		}
-		if (c === '[') inClass = true;
-		else if (c === ']') inClass = false;
-		else if (c === '/' && !inClass) break;
-		j++;
+		return found;
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
 	}
-	j++;
-	while (j < source.length && /[a-z]/i.test(source[j]!)) j++;
-	return Math.min(j, source.length);
-}
-
-/** Index just past the string literal opened by `quote` at `start` (or the end of its line). */
-function endOfQuoted(source: string, start: number, quote: string): number {
-	let j = start + 1;
-	while (j < source.length && source[j] !== quote && source[j] !== '\n') j += source[j] === '\\' ? 2 : 1;
-	return Math.min(j + 1, source.length);
-}
-
-/** Returns one "line N uses X" message per banned API found in code (comments are ignored). */
-export function findViolations(source: string): string[] {
-	const out: string[] = [];
-	stripComments(source)
-		.split('\n')
-		.forEach((line, i) => {
-			for (const [re, what] of BANNED) if (re.test(line)) out.push(`line ${i + 1} uses ${what}`);
-		});
-	return out;
 }
