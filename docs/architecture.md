@@ -1,0 +1,142 @@
+# Manufact architecture
+
+Manufact is a 3D emulator of an automated warehouse. It generates orders from user settings, orchestrates robots to fulfill them, lets users inspect robots and orders, and lets them inject faults. It runs as a static web page, with a desktop build as a stretch goal.
+
+## Key decisions
+
+- **Facility:** tote-based goods-to-person fulfillment first. Grid drive units lift shelf pods and bring them to pick stations. Box/pallet shipping is a later facility module.
+- **Runtime:** the simulation runs in the browser in a Web Worker. There is no backend.
+- **Stack:** TypeScript end to end. React + React Three Fiber (Three.js) for the UI, Zustand for UI state, Vite for builds, Tauri for the desktop build.
+- **Fidelity:** graph/grid kinematics with space-time reservations. No physics engine, so runs stay deterministic and scale to hundreds of robots.
+- **Pickers:** configurable per station, either a simulated human or a robotic arm.
+- **Persistence:** JSON scenarios, event-log replay, CSV metrics export.
+
+The milestone plan is in [roadmap.md](roadmap.md).
+
+### Repo layout (pnpm workspaces)
+```
+packages/
+  sim-core/     pure TS, deterministic, no DOM: domain model, systems, event log
+  protocol/     worker⇄UI message types, snapshot encoding, scenario JSON schema (zod)
+  layouts/      facility generators (tote-g2p now, pallet later) + presets
+apps/
+  web/          Vite + React + R3F + Zustand; spawns the sim worker
+  desktop/      Tauri shell around apps/web build (stretch)
+tools/
+  headless/     Node CLI: run a scenario N sim-hours, dump metrics (benchmarks/CI)
+```
+
+### Simulation core (`packages/sim-core`)
+- **Clock:** fixed timestep (e.g. 100 ms of sim time per tick) that is separate from wall time. A speed multiplier sets how many ticks run per real second. Supports pause and single-step.
+- **Determinism:** a seeded PRNG (e.g. `pcg32`), an ordered entity iteration, and no `Date`/`Math.random` calls. A lint rule or test bans those calls in sim-core. Same seed plus the same command log gives the same state hash.
+- **State:** an ECS-lite store, i.e. typed maps keyed by entity ID, holding the core entity types:
+  - Robot
+  - Pod (with faces and bins)
+  - Bin/Slot
+  - SKU
+  - InventoryRecord
+  - Order and OrderLine
+  - Tote
+  - Station (pick, pack, or ship)
+  - Charger
+  - Fault
+- **Domain events:** each system emits typed events such as `OrderCreated`, `PodAssigned`, `RobotArrived`, `ItemPicked`, `FaultInjected`, and `OrderShipped`. The event log is the source of truth for the inspector timelines, metrics, and replay.
+- **Systems,** run in a fixed order each tick:
+  1. `CommandIntake`: applies UI commands (settings changes, fault injections, pause, and so on) at tick boundaries so they are recorded and replayable.
+  2. `OrderGenerator`: generates orders as a Poisson process at a configurable rate, with a lines-per-order distribution, Pareto SKU popularity, priorities, and cutoff times.
+  3. `WMS / Orchestrator`: releases orders, allocates inventory to lines, chooses pods (to minimize pod trips and batch lines across orders), and assigns stations.
+  4. `TaskAllocator`: assigns robots to tasks (fetch pod → queue at station → return pod; charge; rescue). Starts with greedy nearest-idle, behind a strategy interface so Hungarian or auction allocation can be swapped in.
+  5. `PathPlanner`: runs cooperative A* over the grid graph with a space-time reservation table and one-way highways. Handles deadlock detection and replanning. Its interface allows a later swap to a different multi-agent path-finding planner.
+  6. `Motion`: applies per-robot kinematics (max speed, acceleration, 90° turn time, lift/lower time) and battery drain.
+  7. `Stations`: models the pick process. Human pickers have a pick time distribution and an error rate. Robotic arms have a cycle time, grasp-failure rate, and their own faults. Totes go to pack verification, then shipping.
+  8. `Charging`: sends robots to chargers when their battery drops below a threshold.
+  9. `FaultEngine`: holds scheduled and probabilistic faults, applies them, and drives recovery workflows.
+  10. `Metrics`: rolling throughput (lines/hr and orders/hr), order cycle time, robot utilization, station idle time, and fault MTTR.
+- **Fault catalog (v1):**
+  - Robot stall/motor failure
+  - Localization loss (robot off-grid, needs rescue)
+  - Slow robot
+  - Battery fault
+  - Dropped pod (blocks cells)
+  - Comms loss (robot stops accepting tasks)
+  - Station down
+  - Robotic arm grasp failure
+  - Mispick (wrong SKU)
+  - Wrong quantity
+  - Mislabeled item (label ≠ SKU, so the barcode scan at pack verify mismatches)
+  - Inventory discrepancy (system qty ≠ physical, which triggers a cycle count)
+
+  Each fault has detection logic, a resulting exception state on the order or robot, and an automatic or manual recovery path. Examples: rerouting around a dead robot, dispatching a rescue, sending an order to the exception station, re-picking.
+- **Snapshots:** the full state is serializable (structured clone or JSON) every N ticks for replay seeking and save/load.
+
+### Worker ⇄ UI bridge (`packages/protocol`)
+- **UI → worker:** a typed command channel (`setSpeed`, `pause`, `updateSettings`, `injectFault`, `queryEntity`, `seek`, `loadScenario`).
+- **Worker → UI, high frequency:** at about 20–30 Hz, a transferable `Float32Array` frame with robot and pod poses and state codes.
+- **Worker → UI, low frequency:** diffs of orders, stations, and faults, plus a metrics summary.
+- The UI interpolates poses between frames so rendering stays at 60 fps regardless of sim tick rate.
+
+### Web app (`apps/web`)
+- **3D scene (R3F):**
+  - Floor grid, with zones color-coded (storage, highways, stations, chargers)
+  - `InstancedMesh` for robots and pods, so the scene scales to hundreds of robots
+  - Simple low-poly models
+  - Path overlays and reservation heatmap toggles
+  - Fault markers
+  - Orbit and top-down cameras, plus follow-robot mode
+- **Selection and inspection:** click (raycast on instances) to select robots, pods, or stations. The inspector panel shows state, current task, path, battery, an event timeline, and an inject-fault menu.
+- **Orders view:** a virtualized table with filters by status (pending, allocated, picking, packing, shipped, exception). The order detail shows its lines, assigned pods, robots and stations, and a timeline. Highlighting an order shows the involved robots and pods in 3D.
+- **Control bar:** play/pause/step, speed, sim clock, and a replay scrubber.
+- **Settings panel:** order profile, fleet size, robot params, station config (human/arm, count), layout preset/size, fault probabilities, and seed.
+- **Metrics dashboard:** live charts (throughput, cycle time, utilization) and CSV export.
+- **State:** Zustand stores fed by worker messages. The 3D layer reads pose buffers directly through refs, not React state, to avoid re-renders.
+
+### Replay
+The replay log is the command log plus the seed, with a snapshot every K sim-minutes. To seek, the worker loads the nearest earlier snapshot and re-simulates forward. Exported replays are `scenario.json` + `commands.jsonl` (+ optional snapshots).
+
+### Desktop (stretch)
+Tauri wraps the static build. Optional later work: run sim-core in a Node/Bun sidecar for larger fleets, using the same protocol.
+
+### Extensibility for the pallet center
+Facility type is a `FacilityModule` interface. It provides the layout generator, entity types, systems to register, and render components. The tote G2P module is the first implementation. The pallet/shipping module (inbound docks, depalletize, conveyors, palletize, forklifts/AGVs) comes later.
+
+### Quality and tooling
+- Vitest for unit, determinism (state hash), and property tests on the planner (no collisions or deadlocks over random seeds)
+- Headless benchmark in CI
+- Playwright smoke test (app loads, sim runs, selecting a robot opens the inspector)
+- Biome (lint + format) and `tsc -b`
+- GitHub Actions CI, with the web build deployed to GitHub Pages
+
+### Agent readiness (per `thepolytheist/agent-ready`)
+agent-ready grades the repo deterministically across six categories:
+- agent instructions
+- tests
+- type and lint checks
+- CI
+- setup clarity
+- guardrails
+
+Target: **grade A or better**, enforced in CI by running the agent-ready release tarball with `--min-grade A`. M0 delivers:
+- `AGENTS.md` (canonical, >300 chars, under 40 KB) with exact install, dev, test, typecheck, and lint commands, the repo map, determinism rules for sim-core, and branch/PR conventions. A short `CLAUDE.md` points to it.
+- One-command checks:
+  - `pnpm test` (Vitest, with tests from day one)
+  - `pnpm typecheck` (`tsc -b`)
+  - `pnpm lint` (Biome for lint and format)
+- CI (`.github/workflows/ci.yml`) runs install, lint, typecheck, test, build, and the agent-ready gate.
+- Setup clarity:
+  - README has a setup section
+  - `pnpm-lock.yaml` is committed
+  - Node is pinned via `.nvmrc` and `packageManager` in `package.json`
+  - `.env.example` documents the (currently empty) variable set
+- Guardrails:
+  - `CONTRIBUTING.md`
+  - `.githooks/pre-commit` (lint + typecheck on staged files, enabled with `git config core.hooksPath .githooks` via a `prepare` script)
+  - a `.gitignore` covering `node_modules`, `dist`, `.env`, and `src-tauri/target`
+- PR and issue templates plus `dependabot.yml`, mirroring agent-ready's `.github/` layout.
+
+### ELI5 guides (per `thepolytheist/eli5`)
+- The eli5 skill writes generated `ELI5.md` files (with an `<!-- eli5:generated commit=… -->` marker) next to the most complex folders. Expected targets are root, `packages/sim-core`, its `systems/`, the planner, `packages/protocol` (a Bridges section for the worker boundary), and `apps/web` scene/inspector.
+- The **upkeep block** goes into `AGENTS.md` between `<!-- eli5:begin -->`/`<!-- eli5:end -->` and tells future agents to run `/eli5 refresh` after changing described code.
+- Cadence:
+  - First full eli5 run when M1 code lands.
+  - After that, every milestone's last issue is "Refresh ELI5 guides", which runs `/eli5 refresh` on committed code.
+  - CI optionally runs eli5's `scripts/check.sh --eli5-only .`, which validates markers, links, and the upkeep block, by fetching that script from the eli5 repo.
