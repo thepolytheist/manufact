@@ -4,12 +4,14 @@
  */
 import type { Layout } from '@manufact/layouts';
 import { assertSpeed, assertTicks, type ClockState, createClock, DEFAULT_TICK_MS, TickPacer } from './clock';
+import { EventLog } from './events';
 import { hashValue } from './hash';
 import { createWorld, type World } from './model';
 import { Rng, type RngState } from './rng';
 import { DEFAULT_SETTINGS, type SimSettings, seedWorld } from './seed';
 
 export * from './clock';
+export * from './events';
 export * from './hash';
 export * from './model';
 export * from './rng';
@@ -40,6 +42,8 @@ export interface SimOptions {
 
 export interface Sim {
 	readonly state: SimState;
+	/** What happened so far. Not part of the state hash. */
+	readonly events: EventLog;
 	/** Advance by exactly `ticks` fixed steps (default 1), even while paused. */
 	step(ticks?: number): SimState;
 	/** Advance by however many ticks `wallMs` of real time covers at the current speed. Returns the ticks run. */
@@ -72,9 +76,13 @@ export function createSim(options: SimOptions = {}): Sim {
 	};
 	if (options.layout) seedWorld(state.world, options.layout, state.settings, stream(state, 'inventory'), stream(state, 'robots'));
 
+	const events = new EventLog();
+	events.emit(0, 'SimStarted', [], { seed, engineVersion: ENGINE_VERSION });
+
 	const pacer = new TickPacer();
 	const sim: Sim = {
 		state,
+		events,
 		step(ticks = 1) {
 			assertTicks(ticks);
 			state.clock.tick += ticks;

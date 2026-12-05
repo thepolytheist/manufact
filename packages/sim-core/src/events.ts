@@ -1,0 +1,105 @@
+/**
+ * Domain events: the record of what happened, when, and to which entities. Systems emit them;
+ * the inspector's timelines, metrics and replay read them. The log is append-only.
+ *
+ * Events are a derived record, not state: the state hash doesn't cover them, and a run
+ * restored from a snapshot starts a fresh log.
+ */
+import type { EntityKind, EntityRef, FaultType, OrderStatus } from './model';
+
+/** Payload of each event type. Add a type here and `SimEvent` and `emit` pick it up. */
+export interface EventPayloads {
+	SimStarted: { seed: number; engineVersion: string };
+	OrderCreated: { lines: number };
+	OrderStatusChanged: { from: OrderStatus; to: OrderStatus };
+	PodAssigned: { stationId: number };
+	RobotArrived: { x: number; z: number };
+	ItemPicked: { skuId: number; qty: number };
+	FaultInjected: { fault: FaultType };
+	FaultCleared: { fault: FaultType };
+	OrderShipped: Record<string, never>;
+}
+
+export type EventType = keyof EventPayloads;
+
+interface EventHeader<T extends EventType> {
+	/** Position in the log, from 0. */
+	seq: number;
+	tick: number;
+	type: T;
+	/** The entities involved; the first is the main subject. */
+	refs: EntityRef[];
+}
+
+export type SimEvent = { [T in EventType]: EventHeader<T> & EventPayloads[T] }[EventType];
+export type EventOf<T extends EventType> = Extract<SimEvent, { type: T }>;
+
+export type EventListener = (event: SimEvent) => void;
+
+const refKey = (kind: EntityKind, id: number) => `${kind}:${id}`;
+
+export class EventLog {
+	private readonly events: SimEvent[] = [];
+	/** Event positions per entity, for timelines. */
+	private readonly byEntity = new Map<string, number[]>();
+	private readonly listeners = new Set<EventListener>();
+
+	get length(): number {
+		return this.events.length;
+	}
+
+	/** Appends an event and notifies subscribers. */
+	emit<T extends EventType>(tick: number, type: T, refs: EntityRef[], payload: EventPayloads[T]): EventOf<T> {
+		const event = { ...payload, seq: this.events.length, tick, type, refs } as unknown as EventOf<T>;
+		this.append(event);
+		for (const listener of this.listeners) listener(event);
+		return event;
+	}
+
+	private append(event: SimEvent): void {
+		this.events.push(event);
+		for (const ref of event.refs) {
+			const key = refKey(ref.kind, ref.id);
+			const list = this.byEntity.get(key);
+			// An event can name the same entity twice; list it once.
+			if (list === undefined) this.byEntity.set(key, [event.seq]);
+			else if (list[list.length - 1] !== event.seq) list.push(event.seq);
+		}
+	}
+
+	/** Every event involving `ref`, oldest first. */
+	timeline(ref: EntityRef): SimEvent[] {
+		return (this.byEntity.get(refKey(ref.kind, ref.id)) ?? []).map((seq) => this.events[seq] as SimEvent);
+	}
+
+	/** Events with `seq` at or after `from`: what a consumer that has seen `from` events hasn't. */
+	since(from: number): SimEvent[] {
+		return this.events.slice(from);
+	}
+
+	/** Events of one type. */
+	ofType<T extends EventType>(type: T): EventOf<T>[] {
+		return this.events.filter((e): e is EventOf<T> => e.type === type);
+	}
+
+	/** Calls `listener` for every new event. Returns a function that unsubscribes. */
+	subscribe(listener: EventListener): () => void {
+		this.listeners.add(listener);
+		return () => {
+			this.listeners.delete(listener);
+		};
+	}
+
+	toJSON(): SimEvent[] {
+		return [...this.events];
+	}
+
+	static fromJSON(events: readonly SimEvent[]): EventLog {
+		const log = new EventLog();
+		events.forEach((event, i) => {
+			if (event.seq !== i) throw new Error(`event ${i} has seq ${event.seq}; the log must be contiguous`);
+			log.append(event);
+		});
+		return log;
+	}
+}
