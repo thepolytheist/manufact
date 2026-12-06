@@ -175,6 +175,36 @@ describe('CooperativeAStar', () => {
 		expect(plan(layout, res, 1, { x: 0, z: 0 }, 1, [{ x: 2, z: 0 }])).toBeNull();
 	});
 
+	it('gives up at once on a goal walled off by robots resting around it', () => {
+		const layout = open(20, 20);
+		const res = resting(layout, [
+			{ x: 9, z: 10 },
+			{ x: 11, z: 10 },
+			{ x: 10, z: 9 },
+			{ x: 10, z: 11 }
+		]);
+		let probes = 0;
+		const counted = Object.assign(Object.create(Object.getPrototypeOf(res)), res) as Reservations;
+		counted.safeInterval = (...args) => {
+			probes++;
+			return res.safeInterval(...args);
+		};
+		expect(plan(layout, counted, 9, { x: 0, z: 0 }, 1, [{ x: 10, z: 10 }])).toBeNull();
+		// Only the start cell is looked up: the search itself never runs.
+		expect(probes).toBe(1);
+	});
+
+	it('still plans past a cell a robot will rest on, when it gets there before the rest starts', () => {
+		const layout = open(8, 1);
+		const later = new Reservations(layout);
+		later.add({ x: 5, z: 0 }, { from: 1000, to: null, robotId: 2 });
+		expect(plan(layout, later, 1, { x: 0, z: 0 }, 1, [{ x: 7, z: 0 }])).not.toBeNull();
+		// A rest that starts before it could get there walls the corridor off.
+		const soon = new Reservations(layout);
+		soon.add({ x: 5, z: 0 }, { from: 5, to: null, robotId: 2 });
+		expect(plan(layout, soon, 1, { x: 0, z: 0 }, 1, [{ x: 7, z: 0 }])).toBeNull();
+	});
+
 	it('plans many robots across a floor without conflicts', () => {
 		const layout = open(10, 10);
 		const res = resting(

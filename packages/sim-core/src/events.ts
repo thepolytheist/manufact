@@ -117,9 +117,13 @@ export class EventLog {
 		}
 	}
 
-	/** Every event involving `ref`, oldest first. */
-	timeline(ref: EntityRef): SimEvent[] {
-		return (this.byEntity.get(refKey(ref.kind, ref.id)) ?? []).map((seq) => this.events[seq] as SimEvent);
+	/** Every event involving `ref`, oldest first; with `limit`, only the last `limit` of them. */
+	timeline(ref: EntityRef, limit?: number): SimEvent[] {
+		const seqs = this.byEntity.get(refKey(ref.kind, ref.id)) ?? [];
+		const from = limit === undefined ? 0 : Math.max(0, seqs.length - Math.max(0, Math.floor(limit)));
+		const out: SimEvent[] = [];
+		for (let i = from; i < seqs.length; i++) out.push(this.events[seqs[i] as number] as SimEvent);
+		return out;
 	}
 
 	/** Events with `seq` at or after `from`: what a consumer that has seen `from` events hasn't. */

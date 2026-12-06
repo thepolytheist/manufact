@@ -1,0 +1,10 @@
+{
+	"extends": "../tsconfig.base.json",
+	"compilerOptions": {
+		"outDir": "../node_modules/.cache/tsc-e2e",
+		"rootDir": "..",
+		"lib": ["ES2023", "DOM"],
+		"types": ["node"]
+	},
+	"include": [".", "../playwright.config.ts"]
+}

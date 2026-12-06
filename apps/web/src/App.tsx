@@ -1,41 +1,45 @@
-import { gridSize } from '@manufact/layouts';
-import { ENGINE_VERSION } from '@manufact/sim-core';
-import { Grid, OrbitControls } from '@react-three/drei';
 import { Canvas } from '@react-three/fiber';
-import { useState } from 'react';
-import { sceneConfig } from './scene';
+import { useEffect, useState } from 'react';
+import { CameraRig } from './scene/CameraRig';
+import { CAMERA_FOV } from './scene/framing';
+import { Scene } from './scene/Scene';
+import { type Bridge, startBridge } from './state/bridge';
+import { useApp } from './state/store';
+import { ControlBar, urlFor } from './ui/ControlBar';
+import { Inspector } from './ui/Inspector';
+import { Messages } from './ui/Messages';
+import { OrderDetail } from './ui/OrderDetail';
+import { OrdersPanel } from './ui/OrdersPanel';
+import { parseScenario } from './ui/scenario';
 
-const grid = gridSize('small');
-
-/** Placeholder scene: an empty warehouse floor. Robots and pods arrive in M4. */
 export function App() {
-	// Framed once for the viewport at load; users can orbit and zoom from there.
-	const [{ floor, cellSize, camera, fov }] = useState(() => sceneConfig(grid, window.innerWidth / Math.max(window.innerHeight, 1)));
+	const [bridge, setBridge] = useState<Bridge | null>(null);
+	useEffect(() => {
+		const b = startBridge();
+		setBridge(b);
+		const { scenario, notices } = parseScenario(window.location.search);
+		useApp.setState({ notice: notices.join(' ') || null });
+		b.send({ type: 'load', scenario });
+		return () => b.dispose();
+	}, []);
+	const ready = useApp((s) => s.ready);
+	// The URL follows the run the worker accepted, so a reload or a shared link reproduces what is on screen.
+	useEffect(() => {
+		if (ready) window.history.replaceState(null, '', urlFor(ready.scenario));
+	}, [ready]);
 	return (
-		<>
-			<Canvas camera={{ position: camera, fov }} shadows>
-				<color attach="background" args={['#0f1115']} />
-				<ambientLight intensity={0.5} />
-				<directionalLight position={[20, 30, 10]} intensity={1.2} castShadow />
-				<mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-					<planeGeometry args={[floor.x, floor.z]} />
-					<meshStandardMaterial color="#2a2e36" />
-				</mesh>
-				<Grid
-					args={[floor.x, floor.z]}
-					position={[0, 0.01, 0]}
-					cellSize={cellSize}
-					sectionSize={cellSize * 4}
-					cellColor="#3c4250"
-					sectionColor="#5a6275"
-					fadeDistance={200}
-				/>
-				<OrbitControls makeDefault target={[0, 0, 0]} maxPolarAngle={Math.PI / 2.1} />
-			</Canvas>
-			<div className="overlay">
-				<h1>Manufact</h1>
-				<p>Warehouse emulator · sim-core {ENGINE_VERSION}</p>
+		<div className="app">
+			<ControlBar />
+			<div className="stage">
+				<Canvas camera={{ fov: CAMERA_FOV, near: 0.1, far: 2000, position: [30, 35, 40] }} onPointerMissed={() => bridge?.select(null)}>
+					<color attach="background" args={['#0f1115']} />
+					{ready && bridge && <Scene ready={ready} bridge={bridge} />}
+					<CameraRig layout={ready?.world.layout ?? null} bridge={bridge} />
+				</Canvas>
+				<Messages />
+				<OrdersPanel />
+				<Inspector order={(view) => <OrderDetail view={view} tickMs={ready?.tickMs ?? 100} />} />
 			</div>
-		</>
+		</div>
 	);
 }

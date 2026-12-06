@@ -33,6 +33,7 @@ export * from './orders/popularity';
 export * from './orders/sample';
 export * from './rng';
 export * from './robots/kinematics';
+export * from './robots/pose';
 export * from './seed';
 export * from './settings';
 export * from './store';

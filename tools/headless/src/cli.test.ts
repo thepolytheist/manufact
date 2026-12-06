@@ -10,6 +10,7 @@ describe('parseArgs', () => {
 		expect(parseArgs(['--preset', 'large', '--ticks', '10', '--seed', '-7'])).toEqual({ preset: 'large', seed: -7, ticks: 10 });
 		expect(parseArgs(['--ticks', '0']).ticks).toBe(0);
 		expect(parseArgs(['--commands', 'log.jsonl']).commands).toBe('log.jsonl');
+		expect(parseArgs(['--robots', '200', '--orders-per-hour', '1000']).settings).toEqual({ robots: 200, ordersPerHour: 1000 });
 	});
 
 	it('converts hours to ticks', () => {
@@ -31,6 +32,10 @@ describe('parseArgs', () => {
 		expect(() => parseArgs(['--commands', ''])).toThrow(/needs a file path/);
 		expect(() => parseArgs(['--commands', '  '])).toThrow(/needs a file path/);
 		expect(() => parseArgs(['--wat', '1'])).toThrow(/Unexpected argument/);
+		expect(() => parseArgs(['--robots', '2.5'])).toThrow(/--robots must be a positive integer/);
+		expect(() => parseArgs(['--robots', '0'])).toThrow(/--robots must be a positive integer/);
+		expect(parseArgs(['--orders-per-hour', '0']).settings).toEqual({ ordersPerHour: 0 });
+		expect(() => parseArgs(['--orders-per-hour', '-1'])).toThrow(/--orders-per-hour must be/);
 	});
 });
 
@@ -66,6 +71,12 @@ describe('run', () => {
 		expect(summary.entities.robot).toBe(10);
 		expect(summary.stateHash).toMatch(/^[0-9a-f]{14}$/);
 		expect(summary.metrics).toMatchObject({ simHours: 0.001, ordersShipped: 0, cycleMinutes: null, faultMttrMinutes: null });
+	});
+
+	it('applies --robots and --orders-per-hour', () => {
+		const summary = run({ preset: 'small', seed: 3, ticks: 10, settings: { robots: 4, ordersPerHour: 0 } });
+		expect(summary.entities.robot).toBe(4);
+		expect(summary.metrics.ordersCreated).toBe(0);
 	});
 
 	it('replays a command log, including commands at the final tick', () => {

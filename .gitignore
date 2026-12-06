@@ -8,3 +8,5 @@ coverage/
 __pycache__/
 src-tauri/target/
 .DS_Store
+test-results/
+playwright-report/

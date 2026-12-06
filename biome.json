@@ -127,6 +127,16 @@
 					}
 				}
 			}
+		},
+		{
+			"includes": ["apps/web/src/scene/**"],
+			"linter": {
+				"rules": {
+					"a11y": {
+						"noStaticElementInteractions": "off"
+					}
+				}
+			}
 		}
 	]
 }

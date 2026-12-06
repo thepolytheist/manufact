@@ -109,6 +109,15 @@ tools/
 - **Worker → UI, low frequency:** diffs of orders, stations, and faults, plus a metrics summary.
 - The UI interpolates poses between frames so rendering stays at 60 fps regardless of sim tick rate.
 
+**As built in M4** (`packages/protocol`, `apps/web/src/worker`, `apps/web/src/state`):
+
+- **Commands:** the page sends sim commands (`pause`, `resume`, `setSpeed`, `updateSettings`, `injectFault`), which the sim records, and runner commands (`load {scenario}`, `step`, `select`, `overlays`), which only steer the worker's loop. Seeking arrives with replay in M7.
+- **Messages from the worker:** `ready` after each load (layout, scenario, fixed entities); `frame` every 33 ms (clock plus 8 floats per robot: id, x, z, heading, lift, state code, battery, carried pod); `diff` every 250 ms (orders touched by new events, station views, metrics); `inspect` every 250 ms while something is selected (its view and last 100 timeline events); `overlay` every 500 ms while paths or heat is on; `error` when the sim throws or refuses a command.
+- **Pacing:** the runner owes ticks for wall time × speed and runs them one at a time within a 25 ms budget per loop. Past the budget it drops the backlog, so a floor too busy for the asked speed runs as fast as it can and the frame reports the speed reached. Gaps over 250 ms (a backgrounded tab) aren't caught up.
+- **Poses between ticks:** sim-core's `robotPose` reads a robot's plan at a fractional tick. It only reads the state, so determinism is untouched. The page draws one frame interval behind and blends the two newest frames.
+- **Scenario:** until the M6 settings panel, the run comes from the URL (`preset`, `seed`, `robots`, `ordersPerHour`, `speed`), with a floor picker that rewrites it.
+- **Planner prune:** before a search, the planner checks with a plain BFS whether the goal is reachable at all past robots that will be resting in the way by the time this one could arrive, and skips searches that can't succeed. Plans and hashes are unchanged; the large preset with 200 robots and 1000 orders/h went from 451 s to 86 s for 30 sim-minutes (`pnpm headless --preset large --robots 200 --orders-per-hour 1000 --hours 0.5`).
+
 ### Web app (`apps/web`)
 
 - **3D scene (R3F):**
@@ -124,6 +133,8 @@ tools/
 - **Settings panel:** order profile, fleet size, robot params, station config (human/arm, count), layout preset/size, fault probabilities, and seed.
 - **Metrics dashboard:** live charts (throughput, cycle time, utilization) and CSV export.
 - **State:** Zustand stores fed by worker messages. The 3D layer reads pose buffers directly through refs, not React state, to avoid re-renders.
+
+**As built in M4:** floor tiles, pods, robots and selection rings are instanced meshes; stations, chargers and the pack/ship area are plain meshes. Clicks resolve an instance to an entity and send `select`. The inspector covers robots, pods, stations, chargers and orders; the orders table is a hand-rolled virtualized list (fixed row height) with status chips. Path overlays are one preallocated `LineSegments` buffer, and the heat overlay tints the floor's instance colours by reservation holds over the next 30 sim-seconds. Fault markers and the inject menu arrive in M5, the replay scrubber in M7, the settings panel and dashboard in M6. A Playwright smoke test (`pnpm e2e`) runs in CI as its own job.
 
 ### Replay
 

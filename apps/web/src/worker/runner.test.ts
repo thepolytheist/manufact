@@ -1,0 +1,293 @@
+import { gridSize } from '@manufact/layouts';
+import { readRobot, robotCount, type Scenario, type WorkerMessage } from '@manufact/protocol';
+import { describe, expect, it, vi } from 'vitest';
+import { CADENCE, MAX_GAP_MS, Runner, STEP_BUDGET_MS } from './runner';
+
+/** Set to make the next `staticWorld` call throw, as a broken floor would. */
+const broken = vi.hoisted(() => ({ world: false }));
+vi.mock('./views', async (importOriginal) => {
+	const views = await importOriginal<typeof import('./views')>();
+	return {
+		...views,
+		staticWorld: (...args: Parameters<typeof views.staticWorld>) => {
+			if (broken.world) throw new Error('no floor to describe');
+			return views.staticWorld(...args);
+		}
+	};
+});
+
+const SCENARIO: Scenario = { preset: 'small', seed: 7, settings: { robots: 6, ordersPerHour: 600 }, speed: 1 };
+
+/** A runner on a fake clock. `tickClock` makes every clock read advance time, to exhaust the step budget. */
+function setup(opts: { tickClock?: number } = {}) {
+	let wall = 1000;
+	const posts: WorkerMessage[] = [];
+	const runner = new Runner({
+		post: (m) => posts.push(m),
+		now: () => {
+			wall += opts.tickClock ?? 0;
+			return wall;
+		}
+	});
+	const of = <T extends WorkerMessage['type']>(type: T) => posts.filter((m): m is Extract<WorkerMessage, { type: T }> => m.type === type);
+	/** Runs loops every `stepMs` of wall time for `ms`. */
+	const run = (ms: number, stepMs = 20) => {
+		for (let t = 0; t < ms; t += stepMs) {
+			wall += stepMs;
+			runner.loop();
+		}
+	};
+	const loaded = (scenario = SCENARIO) => {
+		runner.handle({ type: 'load', scenario });
+		runner.loop();
+		return runner;
+	};
+	return { runner, posts, of, run, loaded, tick: () => runner.current?.state.clock.tick ?? -1 };
+}
+
+describe('Runner', () => {
+	it('answers a load with the static world, a frame and a diff', () => {
+		const { loaded, of } = setup();
+		loaded();
+		const [ready] = of('ready');
+		expect(ready?.scenario).toEqual(SCENARIO);
+		expect(ready?.world.layout.width).toBe(gridSize('small').width);
+		expect(ready?.world.stations.length).toBeGreaterThan(0);
+		expect(ready?.world.pods.length).toBeGreaterThan(0);
+		const frame = of('frame')[0];
+		expect(frame && robotCount(frame.robots)).toBe(6);
+		expect(of('diff')).toHaveLength(1);
+	});
+
+	it('refuses commands before a load, and malformed ones', () => {
+		const { runner, of } = setup();
+		runner.handle({ type: 'pause' });
+		runner.handle({ type: 'explode' });
+		runner.handle({ type: 'load', scenario: { ...SCENARIO, settings: { robots: -1 } } });
+		expect(of('error').map((e) => e.message)).toEqual([
+			expect.stringContaining('no scenario loaded'),
+			expect.stringContaining('malformed'),
+			expect.stringContaining("can't load")
+		]);
+		expect(runner.running).toBe(false);
+	});
+
+	it('runs ticks for wall time at the sim speed', () => {
+		const { loaded, run, tick, runner } = setup();
+		loaded();
+		run(1000);
+		expect(tick()).toBe(10);
+		runner.handle({ type: 'setSpeed', speed: 10 });
+		run(1000);
+		expect(tick()).toBe(110);
+	});
+
+	it('starts at the scenario speed, recorded as a command', () => {
+		const { loaded, run, tick, runner } = setup();
+		loaded({ ...SCENARIO, speed: 5 });
+		run(1000);
+		expect(tick()).toBe(50);
+		expect(runner.current?.state.commands.map((c) => c.command)).toEqual([{ type: 'setSpeed', speed: 5 }]);
+	});
+
+	it('stops while paused, and steps exactly on request', () => {
+		const { loaded, run, tick, runner, of } = setup();
+		loaded();
+		run(500);
+		runner.handle({ type: 'pause' });
+		run(1000);
+		const paused = tick();
+		expect(paused).toBe(5);
+		const frames = of('frame').length;
+		runner.handle({ type: 'step', ticks: 3 });
+		expect(tick()).toBe(paused + 3);
+		expect(of('frame').length).toBe(frames + 1);
+		expect(of('frame').at(-1)?.paused).toBe(true);
+		runner.handle({ type: 'resume' });
+		run(500);
+		expect(tick()).toBe(paused + 8);
+	});
+
+	it('drops the backlog past its time budget, and reports the speed reached', () => {
+		// Every clock read takes 1 ms, so a loop gets through about STEP_BUDGET_MS ticks.
+		const { loaded, run, tick, runner, of } = setup({ tickClock: 1 });
+		loaded({ ...SCENARIO, speed: 1000 });
+		run(2000, 100);
+		expect(tick()).toBeGreaterThan(0);
+		// 2000 ms at 1000× is 20,000 ticks owed; 20 loops of the budget run 25 each.
+		expect(tick()).toBeLessThanOrEqual(20 * STEP_BUDGET_MS);
+		const last = of('frame').at(-1);
+		expect(last?.speed).toBe(1000);
+		expect(last?.actualSpeed).toBeGreaterThan(0);
+		expect(last?.actualSpeed).toBeLessThan(1000);
+		expect(runner.running).toBe(true);
+	});
+
+	it("doesn't catch up after a long gap", () => {
+		const { loaded, run, tick } = setup();
+		loaded();
+		run(60_000, 60_000);
+		expect(tick()).toBe(Math.floor(MAX_GAP_MS / 100));
+	});
+
+	it('posts frames, diffs and inspections on their cadences', () => {
+		const { loaded, run, of, runner } = setup();
+		loaded();
+		runner.handle({ type: 'select', ref: { kind: 'robot', id: 1 } });
+		const start = { frame: of('frame').length, diff: of('diff').length, inspect: of('inspect').length };
+		run(1000, 10);
+		expect(of('frame').length - start.frame).toBeCloseTo(1000 / CADENCE.frame, -1);
+		expect(of('diff').length - start.diff).toBe(4);
+		expect(of('inspect').length - start.inspect).toBe(4);
+		expect(of('inspect').at(-1)?.view?.entity).toBe('robot');
+		runner.handle({ type: 'select', ref: null });
+		const after = of('inspect').length;
+		run(1000, 10);
+		expect(of('inspect').length).toBe(after);
+	});
+
+	it('draws robots between ticks', () => {
+		const { loaded, run, of } = setup();
+		loaded();
+		run(1230, 10);
+		const frame = of('frame').at(-1);
+		expect(frame && frame.tick % 1).toBeGreaterThan(0);
+		expect(frame && readRobot(frame.robots, 0).id).toBe(1);
+	});
+
+	it('sends each order once it changes, not every diff', () => {
+		const { loaded, run, of } = setup();
+		loaded({ ...SCENARIO, speed: 50, settings: { ...SCENARIO.settings, ordersPerHour: 3000 } });
+		run(20_000, 50);
+		const sent = of('diff').flatMap((d) => d.orders.map((o) => o.id));
+		expect(sent.length).toBeGreaterThan(0);
+		// An order goes out again only when it changed; most diffs carry few.
+		const diffs = of('diff');
+		const last = diffs.at(-1);
+		expect(last?.metrics.ordersCreated).toBeGreaterThan(0);
+		expect(new Set(sent).size).toBe(last?.metrics.ordersCreated);
+		expect(last?.stations.length).toBeGreaterThan(0);
+	});
+
+	it('computes overlays only while one is on', () => {
+		const { loaded, run, of, runner } = setup();
+		loaded();
+		run(2000);
+		expect(of('overlay')).toHaveLength(0);
+		runner.handle({ type: 'overlays', paths: true, heat: true });
+		const overlay = of('overlay').at(-1);
+		const { width, depth } = gridSize('small');
+		expect(overlay?.heat?.length).toBe(width * depth);
+		expect(overlay?.paths).toBeInstanceOf(Float32Array);
+		run(1000, 10);
+		expect(of('overlay').length).toBe(1 + 1000 / CADENCE.overlay);
+		runner.handle({ type: 'overlays', paths: false, heat: false });
+		const off = of('overlay').at(-1);
+		expect(off?.paths).toBeNull();
+		expect(off?.heat).toBeNull();
+		const count = of('overlay').length;
+		run(1000, 10);
+		expect(of('overlay').length).toBe(count);
+	});
+
+	it('reports a refused command and keeps running', () => {
+		const { loaded, run, tick, runner, of } = setup();
+		loaded();
+		// Valid in shape, refused by the sim: the charge target must stay above the threshold.
+		runner.handle({ type: 'updateSettings', settings: { chargeTarget: 0.1 } });
+		run(1000);
+		expect(of('error').map((e) => e.message)).toEqual([expect.stringContaining('command refused')]);
+		expect(of('error')[0]?.fatal).toBeUndefined();
+		expect(runner.running).toBe(true);
+		expect(tick()).toBe(10);
+	});
+
+	it('stops, without throwing, when posting a view fails, and runs again after a load', () => {
+		let wall = 1000;
+		const posts: WorkerMessage[] = [];
+		let breakFrames = false;
+		const runner = new Runner({
+			post: (m) => {
+				if (breakFrames && m.type === 'frame') throw new Error('postMessage failed');
+				posts.push(m);
+			},
+			now: () => wall
+		});
+		runner.handle({ type: 'load', scenario: SCENARIO });
+		runner.loop();
+		breakFrames = true;
+		wall += 100;
+		expect(() => runner.loop()).not.toThrow();
+		expect(posts.filter((m) => m.type === 'error')).toEqual([
+			expect.objectContaining({ message: expect.stringContaining('postMessage failed'), fatal: true })
+		]);
+		expect(runner.running).toBe(false);
+		breakFrames = false;
+		runner.handle({ type: 'load', scenario: SCENARIO });
+		wall += 100;
+		runner.loop();
+		expect(runner.running).toBe(true);
+	});
+
+	it('keeps the current run when a new one fails to build', () => {
+		const { loaded, run, tick, runner, of } = setup();
+		loaded();
+		run(500);
+		const before = runner.current;
+		const readies = of('ready').length;
+		broken.world = true;
+		try {
+			runner.handle({ type: 'load', scenario: { ...SCENARIO, preset: 'medium' } });
+		} finally {
+			broken.world = false;
+		}
+		expect(of('error')).toEqual([expect.objectContaining({ message: expect.stringContaining('no floor to describe') })]);
+		expect(of('error')[0]?.fatal).toBeUndefined();
+		expect(of('ready')).toHaveLength(readies);
+		expect(runner.current).toBe(before);
+		expect(runner.loaded).toEqual(SCENARIO);
+		run(500);
+		expect(runner.running).toBe(true);
+		expect(tick()).toBe(10);
+	});
+
+	it('stops the new run, without throwing, when announcing it fails', () => {
+		let wall = 1000;
+		const posts: WorkerMessage[] = [];
+		const runner = new Runner({
+			post: (m) => {
+				if (m.type === 'ready') throw new Error('postMessage failed');
+				posts.push(m);
+			},
+			now: () => wall
+		});
+		expect(() => runner.handle({ type: 'load', scenario: SCENARIO })).not.toThrow();
+		expect(posts.filter((m) => m.type === 'error')).toEqual([
+			expect.objectContaining({ message: expect.stringContaining('postMessage failed'), fatal: true })
+		]);
+		expect(runner.running).toBe(false);
+		wall += 1000;
+		runner.loop();
+		expect(posts.filter((m) => m.type === 'frame')).toHaveLength(0);
+	});
+
+	it('stops and says so when the sim throws, until the next load', () => {
+		const { loaded, run, tick, runner, of } = setup();
+		loaded();
+		const sim = runner.current;
+		if (!sim) throw new Error('not loaded');
+		sim.step = () => {
+			throw new Error('planner exploded');
+		};
+		run(1000);
+		expect(of('error')).toEqual([expect.objectContaining({ message: expect.stringContaining('planner exploded'), fatal: true })]);
+		expect(runner.running).toBe(false);
+		const frames = of('frame').length;
+		run(1000);
+		expect(of('frame').length).toBe(frames);
+		loaded();
+		run(1000);
+		expect(runner.running).toBe(true);
+		expect(tick()).toBe(10);
+	});
+});
