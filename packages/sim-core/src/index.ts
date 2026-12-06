@@ -78,6 +78,21 @@ export interface Sim {
 	hash(): string;
 }
 
+/**
+ * Thrown by `step`, `advance` and `flush` when event subscribers threw during the call. The call
+ * itself finished: the state is consistent, and `result` is what it would have returned (the ticks
+ * `advance` ran, or the state), so a caller can tell the frame was accepted and must not resend it.
+ */
+export class SubscriberError<T = unknown> extends AggregateError {
+	constructor(
+		errors: unknown[],
+		readonly result: T
+	) {
+		super(errors, `${errors.length} event subscriber(s) threw; the sim state is intact`);
+		this.name = 'SubscriberError';
+	}
+}
+
 /** The named random stream `name`, created from the seed on first use. Advancing it updates the state. */
 export function stream(state: SimState, name: string): Rng {
 	// Own properties only, so names like 'toString' or '__proto__' get a stream of their own.
@@ -136,8 +151,9 @@ export function createSim(options: SimOptions = {}): Sim {
 		while (nextScheduled < scheduled.length && (scheduled[nextScheduled] as CommandRecord).tick === tick) {
 			applyCommand(state, events, (scheduled[nextScheduled++] as CommandRecord).command);
 		}
+		// Only the commands queued before this boundary: one a subscriber enqueues now waits for the next.
 		// One at a time, so commands not yet applied stay queued if one fails.
-		while (pending.length > 0) applyCommand(state, events, pending.shift() as SimCommand);
+		for (let n = pending.length; n > 0 && pending.length > 0; n--) applyCommand(state, events, pending.shift() as SimCommand);
 	}
 
 	function runTick(): void {
@@ -145,13 +161,20 @@ export function createSim(options: SimOptions = {}): Sim {
 		state.clock.tick++;
 	}
 
+	/** True while a boundary call is running, so a subscriber can't start another one inside it. */
+	let busy = false;
+
 	/** Runs `body`, then throws any subscriber errors it caused, now that the state is consistent. */
-	function guarded<T>(body: () => T): T {
-		const result = body();
-		if (listenerErrors.length > 0) {
-			const errors = listenerErrors.splice(0);
-			throw new AggregateError(errors, `${errors.length} event subscriber(s) threw; the sim state is intact`);
+	function guarded<T>(name: string, body: () => T): T {
+		if (busy) throw new Error(`can't ${name} from an event subscriber; enqueue a command instead`);
+		busy = true;
+		let result: T;
+		try {
+			result = body();
+		} finally {
+			busy = false;
 		}
+		if (listenerErrors.length > 0) throw new SubscriberError(listenerErrors.splice(0), result);
 		return result;
 	}
 
@@ -168,7 +191,7 @@ export function createSim(options: SimOptions = {}): Sim {
 		},
 		step(ticks = 1) {
 			assertTicks(ticks);
-			return guarded(() => {
+			return guarded('step', () => {
 				for (let i = 0; i < ticks; i++) {
 					applyCommands();
 					runTick();
@@ -177,8 +200,8 @@ export function createSim(options: SimOptions = {}): Sim {
 			});
 		},
 		advance(wallMs) {
-			pacer.add(wallMs);
-			return guarded(() => {
+			return guarded('advance', () => {
+				pacer.add(wallMs);
 				let ticks = 0;
 				for (;;) {
 					// Apply first, so a resume or speed change takes effect for this frame.
@@ -190,7 +213,10 @@ export function createSim(options: SimOptions = {}): Sim {
 			});
 		},
 		flush() {
-			guarded(applyCommands);
+			guarded('flush', () => {
+				applyCommands();
+				return state;
+			});
 		},
 		pause: () => sim.enqueue({ type: 'pause' }),
 		resume: () => sim.enqueue({ type: 'resume' }),

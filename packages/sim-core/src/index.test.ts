@@ -64,6 +64,19 @@ describe('pacing edge cases', () => {
 		expect(split.advance(0.1) + split.advance(0.1) + split.advance(0.1)).toBe(3);
 	});
 
+	it('does not lose ticks to rounding over a long frame', () => {
+		const once = createSim();
+		once.setSpeed(3);
+		once.flush();
+		const split = createSim();
+		split.setSpeed(3);
+		split.flush();
+		let ticks = 0;
+		for (let i = 0; i < 3600; i++) ticks += split.advance(1000);
+		expect(ticks).toBe(108_000);
+		expect(once.advance(3_600_000)).toBe(108_000);
+	});
+
 	it('stops a frame when a replayed pause takes effect partway through', () => {
 		const sim = createSim({ replay: [{ tick: 1, seq: 0, command: { type: 'pause' } }] });
 		expect(sim.advance(300)).toBe(1);

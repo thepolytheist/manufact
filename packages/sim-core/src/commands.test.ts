@@ -2,7 +2,7 @@ import { presetLayout } from '@manufact/layouts';
 import { describe, expect, it } from 'vitest';
 import type { CommandRecord, SimCommand } from './commands';
 import { isSimCommand } from './commands';
-import { createSim } from './index';
+import { createSim, SubscriberError } from './index';
 import type { Picker } from './model';
 import { rows } from './store';
 
@@ -74,6 +74,63 @@ describe('command intake', () => {
 		expect(sim.state.clock).toMatchObject({ tick: 1, speed: 2, paused: true });
 		expect(sim.state.commands.map((r) => r.command.type)).toEqual(['setSpeed', 'pause']);
 		expect(seen).toEqual(['CommandApplied', 'CommandApplied']);
+	});
+
+	it('holds a command a subscriber enqueues until the next boundary', () => {
+		const sim = createSim();
+		sim.events.subscribe((e) => {
+			if (e.type === 'CommandApplied') sim.resume();
+		});
+		sim.resume();
+		sim.step();
+		expect(sim.state.commands.map((r) => r.tick)).toEqual([0]);
+		sim.step();
+		expect(sim.state.commands.map((r) => r.tick)).toEqual([0, 1]);
+	});
+
+	it.each(['step', 'advance', 'flush'] as const)('refuses %s from inside an event subscriber', (call) => {
+		const replay = [
+			{ tick: 0, seq: 0, command: { type: 'setSpeed', speed: 2 } },
+			{ tick: 1, seq: 1, command: { type: 'pause' } }
+		] as const;
+		const sim = createSim({ replay: replay.map((r) => ({ ...r, command: { ...r.command } })) });
+		const nested: unknown[] = [];
+		sim.events.subscribe(() => {
+			try {
+				if (call === 'step') sim.step();
+				else if (call === 'advance') sim.advance(1000);
+				else sim.flush();
+			} catch (error) {
+				nested.push(error);
+			}
+		});
+		sim.step(2);
+		sim.flush();
+		expect(nested).toHaveLength(2);
+		expect(String(nested[0])).toContain(`can't ${call} from an event subscriber`);
+		expect(sim.state.clock.tick).toBe(2);
+		expect(sim.replayRemaining).toBe(0);
+		expect(sim.state.commands.map((r) => [r.tick, r.command.type])).toEqual([
+			[0, 'setSpeed'],
+			[1, 'pause']
+		]);
+	});
+
+	it('reports what advance committed when a subscriber throws', () => {
+		const sim = createSim();
+		sim.events.subscribe(() => {
+			throw new Error('bad subscriber');
+		});
+		sim.setSpeed(2);
+		let thrown: unknown;
+		try {
+			sim.advance(100);
+		} catch (error) {
+			thrown = error;
+		}
+		expect(thrown).toBeInstanceOf(SubscriberError);
+		expect((thrown as SubscriberError).result).toBe(2);
+		expect(sim.state.clock.tick).toBe(2);
 	});
 
 	it('rejects malformed commands when queued', () => {

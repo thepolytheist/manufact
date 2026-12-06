@@ -38,35 +38,64 @@ const TICK_EPSILON = 1e-9;
  * or speed change applied at a tick boundary affects the rest of the frame. Unspent time is
  * carried over as sim milliseconds, so many small frames add up to the same ticks as one large one.
  *
+ * Within a stretch at one speed, the pacer fixes the budget once and counts the ticks paid from
+ * it, rather than subtracting each tick's cost: repeated subtraction drifts, and over a long frame
+ * the drift can swallow a whole tick. Every tick raises the count, so a frame always finishes.
+ *
  * Use: `add(wallMs)`, then at each tick boundary apply commands and call `take(clock)`; run a
  * tick while it returns true.
  */
+/** A run of ticks paid at one speed: its budget in sim ms, fixed when it opens, and the ticks paid from it. */
+interface Stretch {
+	speed: number;
+	tickMs: number;
+	budgetMs: number;
+	ticks: number;
+}
+
 export class TickPacer {
-	/** Sim milliseconds already earned toward the next tick. */
+	/** Sim milliseconds earned toward the next tick in earlier frames. */
 	private carryMs = 0;
-	/** Wall milliseconds from the current frame not yet spent. */
-	private wallLeftMs = 0;
+	/** Wall milliseconds of the current frame not yet in a stretch. */
+	private wallMs = 0;
+	private stretch: Stretch | null = null;
 
 	add(wallMs: number): void {
 		if (!Number.isFinite(wallMs) || wallMs < 0) throw new RangeError(`wallMs must be a finite non-negative number, got ${wallMs}`);
-		this.wallLeftMs += wallMs;
+		this.wallMs += wallMs;
 	}
 
 	/** True if the remaining frame time pays for one more tick at the clock's current speed. */
 	take(clock: ClockState): boolean {
 		if (clock.paused) {
+			this.stretch = null;
 			this.carryMs = 0;
-			this.wallLeftMs = 0;
+			this.wallMs = 0;
 			return false;
 		}
-		const needWallMs = (clock.tickMs - this.carryMs) / clock.speed;
-		if (this.wallLeftMs >= needWallMs - (clock.tickMs / clock.speed) * TICK_EPSILON) {
-			this.wallLeftMs = Math.max(0, this.wallLeftMs - needWallMs);
-			this.carryMs = 0;
+		if (this.stretch && (this.stretch.speed !== clock.speed || this.stretch.tickMs !== clock.tickMs)) this.closeStretch();
+		if (!this.stretch) {
+			this.stretch = { speed: clock.speed, tickMs: clock.tickMs, budgetMs: this.carryMs + this.wallMs * clock.speed, ticks: 0 };
+		}
+		const s = this.stretch;
+		if ((s.ticks + 1) * s.tickMs <= s.budgetMs + s.tickMs * TICK_EPSILON) {
+			s.ticks++;
 			return true;
 		}
-		this.carryMs += this.wallLeftMs * clock.speed;
-		this.wallLeftMs = 0;
+		// End of frame: what is left becomes the carry for the next one.
+		this.carryMs = Math.max(0, s.budgetMs - s.ticks * s.tickMs);
+		this.wallMs = 0;
+		this.stretch = null;
 		return false;
+	}
+
+	/** Speed changed mid-frame: turn what the stretch has left back into wall time at its own speed. */
+	private closeStretch(): void {
+		const s = this.stretch as Stretch;
+		this.stretch = null;
+		// No tick paid yet: carry and wall time are untouched.
+		if (s.ticks === 0) return;
+		this.wallMs = Math.max(0, s.budgetMs - s.ticks * s.tickMs) / s.speed;
+		this.carryMs = 0;
 	}
 }
