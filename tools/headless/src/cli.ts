@@ -24,6 +24,12 @@ export interface Summary {
 	replaySupplied: number;
 	replayRemaining: number;
 	events: number;
+	/** Pod trips finished. */
+	tasksDone: number;
+	/** Lowest battery any robot had at any tick, 0 to 1. */
+	minBattery: number;
+	/** Robots that ran flat. */
+	depleted: number;
 	stateHash: string;
 }
 
@@ -94,8 +100,17 @@ export function parseCommandLog(text: string): CommandRecord[] {
 
 /** Run a headless simulation and return its summary. */
 export function run(opts: Options, replay: readonly CommandRecord[] = []): Summary {
+	if (!Number.isSafeInteger(opts.ticks) || opts.ticks < 0) {
+		throw new RangeError(`ticks must be a non-negative safe integer, got ${opts.ticks}`);
+	}
 	const sim = createSim({ seed: opts.seed, layout: presetLayout(opts.preset), replay });
-	sim.step(opts.ticks);
+	const lowest = () => Math.min(1, ...Object.values(sim.state.world.robot.rows).map((r) => r.battery));
+	let minBattery = lowest();
+	// One tick at a time, to catch the lowest battery level along the way.
+	for (let i = 0; i < opts.ticks; i++) {
+		sim.step();
+		minBattery = Math.min(minBattery, lowest());
+	}
 	// Apply commands recorded at the final tick too (for example a closing pause), without another tick.
 	sim.flush();
 	return {
@@ -109,6 +124,9 @@ export function run(opts: Options, replay: readonly CommandRecord[] = []): Summa
 		replaySupplied: replay.length,
 		replayRemaining: sim.replayRemaining,
 		events: sim.events.length,
+		tasksDone: sim.events.ofType('TaskCompleted').filter((e) => e.kind === 'fetchPod').length,
+		minBattery: Math.round(minBattery * 1000) / 1000,
+		depleted: sim.events.ofType('BatteryDepleted').length,
 		stateHash: sim.hash()
 	};
 }

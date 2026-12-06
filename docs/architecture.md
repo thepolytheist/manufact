@@ -42,6 +42,7 @@ tools/
   - Station (pick, pack, or ship)
   - Charger
   - Fault
+  - Task (fetch pod, charge, park, yield; rescue in M5)
 - **Domain events:** each system emits typed events such as `OrderCreated`, `PodAssigned`, `RobotArrived`, `ItemPicked`, `FaultInjected`, and `OrderShipped`. The event log is the source of truth for the inspector timelines, metrics, and replay.
 - **Systems,** run in a fixed order each tick:
   1. `CommandIntake`: applies UI commands (settings changes, fault injections, pause, and so on) at tick boundaries so they are recorded and replayable.
@@ -54,6 +55,23 @@ tools/
   8. `Charging`: sends robots to chargers when their battery drops below a threshold.
   9. `FaultEngine`: holds scheduled and probabilistic faults, applies them, and drives recovery workflows.
   10. `Metrics`: rolling throughput (lines/hr and orders/hr), order cycle time, robot utilization, station idle time, and fault MTTR.
+
+  **As built in M2** (`packages/sim-core/src/systems/index.ts`): command intake runs at the tick boundary, then each tick runs:
+  1. placeholder demand, which M3's order generator and WMS replace;
+  2. the charging policy;
+  3. allocation;
+  4. task progress;
+  5. path planning;
+  6. deadlock recovery;
+  7. motion;
+  8. charging energy.
+
+  Other M2 choices:
+  - **Lanes:** the layout gives each cell its allowed exit directions. The highway ring runs counter-clockwise, inner lanes alternate, and each station is a U-turn.
+  - **Planning:** planning uses safe-interval A* (cooperative A* over cell, heading and free time window). Moves are turns and straight runs timed by a trapezoidal speed profile.
+  - **Collision safety:** a cell is held from the moment a robot leaves the previous cell's centre until it reaches the next one. Every plan ends where the robot can rest. Together, these guarantee that no two plans conflict.
+  - **Idle robots** park on storage cells that are no pod's home, so highways only ever hold moving robots.
+  - **Finished tasks** leave the task table. Their history stays in the event log.
 - **Fault catalog (v1):**
   - Robot stall/motor failure
   - Localization loss (robot off-grid, needs rescue)

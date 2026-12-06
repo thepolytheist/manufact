@@ -9,6 +9,18 @@
 
 export type Zone = 'storage' | 'highway' | 'queue' | 'station' | 'charger' | 'packShip' | 'blocked';
 
+/** Directions as offsets, indexed by heading: 0 north (−z), 1 east (+x), 2 south (+z), 3 west (−x). */
+export const DIRECTIONS = [
+	{ dx: 0, dz: -1 },
+	{ dx: 1, dz: 0 },
+	{ dx: 0, dz: 1 },
+	{ dx: -1, dz: 0 }
+] as const;
+
+/** Bit for each direction in `Layout.ways`, indexed like `DIRECTIONS`. */
+export const WAY = { north: 1, east: 2, south: 4, west: 8 } as const;
+export const wayBit = (dir: number): number => 1 << dir;
+
 export interface Cell {
 	x: number;
 	z: number;
@@ -19,6 +31,8 @@ export interface StationSpot {
 	cell: Cell;
 	/** Waiting cells, from the highway end to the station. */
 	queue: Cell[];
+	/** Cells from the station back to the highway. */
+	exit: Cell[];
 }
 
 export interface Layout {
@@ -28,6 +42,13 @@ export interface Layout {
 	cellSize: number;
 	/** One zone per cell, row-major (`z * width + x`). */
 	zones: Zone[];
+	/**
+	 * Per cell, the directions a robot may leave it by: a bitmask of `WAY` bits. Highway cells
+	 * follow their lanes (both lanes where two cross) and may also turn into a neighbouring
+	 * storage or charger cell; storage cells may move any way; queues run toward the station.
+	 * Whether the target cell can be entered at all (e.g. storage while carrying a pod) is up to the robot.
+	 */
+	ways: number[];
 	/** Home cells of the pods, in row-major order. */
 	pods: Cell[];
 	stations: StationSpot[];
@@ -81,8 +102,10 @@ export function generateToteG2P(opts: ToteG2POptions): Layout {
 	if (!(podDensity > 0 && podDensity <= 1)) throw new RangeError(`podDensity must be in (0, 1], got ${podDensity}`);
 	if (!(cellSize > 0)) throw new RangeError(`cellSize must be positive, got ${cellSize}`);
 	const stationWidth = width - PACK_SHIP_COLS - 2;
-	if (!Number.isInteger(stations) || stations < 1 || stations * 2 > stationWidth) {
-		throw new RangeError(`stations must be between 1 and ${Math.floor(stationWidth / 2)} for width ${width}, got ${stations}`);
+	// Each station uses two columns (queue in, exit out); keep them at least two apart.
+	const maxStations = Math.floor(stationWidth / 2) - 1;
+	if (!Number.isInteger(stations) || stations < 1 || stations > maxStations) {
+		throw new RangeError(`stations must be between 1 and ${maxStations} for width ${width}, got ${stations}`);
 	}
 	if (!Number.isInteger(chargers) || chargers < 1 || chargers > width - 2) {
 		throw new RangeError(`chargers must be between 1 and ${width - 2} for width ${width}, got ${chargers}`);
@@ -125,69 +148,223 @@ export function generateToteG2P(opts: ToteG2POptions): Layout {
 	const chargerCells = spread(chargers, 0, width - 1).map((x) => ({ x, z: 0 }));
 	for (const c of chargerCells) set(c.x, c.z, 'charger');
 
+	const ways: number[] = new Array(width * depth).fill(0);
+	const allow = (x: number, z: number, dir: number) => {
+		ways[z * width + x] = (ways[z * width + x] as number) | wayBit(dir);
+	};
+
+	// A U-turn per station: south down the queue at column x, east out of the station, north up the exit at x + 1.
 	const stationSpots: StationSpot[] = spread(stations, 0, stationWidth).map((x) => {
 		const queue = Array.from({ length: QUEUE_CELLS }, (_, i) => ({ x, z: southHighwayRow + 1 + i }));
 		const cell = { x, z: depth - 1 };
-		for (const q of queue) set(q.x, q.z, 'queue');
+		const exit = Array.from({ length: QUEUE_CELLS + 1 }, (_, i) => ({ x: x + 1, z: depth - 1 - i }));
+		for (const q of [...queue, ...exit]) set(q.x, q.z, 'queue');
 		set(cell.x, cell.z, 'station');
-		return { cell, queue };
+		allow(x, southHighwayRow, 2);
+		for (const q of queue) allow(q.x, q.z, 2);
+		allow(cell.x, cell.z, 1);
+		for (const e of exit) allow(e.x, e.z, 0);
+		return { cell, queue, exit };
 	});
 
 	for (let z = southHighwayRow + 1; z < depth; z++) {
 		for (let x = width - PACK_SHIP_COLS; x < width; x++) set(x, z, 'packShip');
 	}
 
-	return { width, depth, cellSize, zones, pods, stations: stationSpots, chargers: chargerCells };
+	// Lanes. The ring runs counter-clockwise (seen from above, north up); inner lanes alternate.
+	const lanes: { cells: Cell[]; dir: number }[] = [];
+	const row = (z: number, dir: number) => lanes.push({ cells: Array.from({ length: width }, (_, x) => ({ x, z })), dir });
+	const column = (x: number, dir: number) =>
+		lanes.push({ cells: Array.from({ length: southHighwayRow }, (_, i) => ({ x, z: i + 1 })), dir });
+	row(1, 3);
+	row(southHighwayRow, 1);
+	column(0, 2);
+	column(width - 1, 0);
+	let inner = 0;
+	for (let x = 1; x < width - 1; x++) if (zones[firstStorageRow * width + x] === 'highway') column(x, inner++ % 2 === 0 ? 2 : 0);
+	inner = 0;
+	for (let z = firstStorageRow; z < southHighwayRow; z++) if (zones[z * width + 1] === 'highway') row(z, inner++ % 2 === 0 ? 1 : 3);
+	for (const lane of lanes) {
+		const { dx, dz } = DIRECTIONS[lane.dir]!;
+		for (const c of lane.cells) {
+			const inLane = lane.cells.some((o) => o.x === c.x + dx && o.z === c.z + dz);
+			if (inLane) allow(c.x, c.z, lane.dir);
+		}
+	}
+
+	const layout: Layout = { width, depth, cellSize, zones, ways, pods, stations: stationSpots, chargers: chargerCells };
+	addSideWays(layout);
+	return layout;
+}
+
+/**
+ * Adds the moves that aren't lanes: highway into a neighbouring storage or charger cell, storage
+ * to neighbouring storage or highway, and a charger back to its highway. The generator and
+ * `parseLayout` both use it.
+ */
+export function addSideWays(layout: Layout): void {
+	const { width, zones, ways } = layout;
+	zones.forEach((zone, i) => {
+		const x = i % width;
+		const z = Math.floor(i / width);
+		DIRECTIONS.forEach(({ dx, dz }, dir) => {
+			const next = zoneAt(layout, { x: x + dx, z: z + dz });
+			const side =
+				(zone === 'highway' && (next === 'storage' || next === 'charger')) ||
+				(zone === 'storage' && (next === 'storage' || next === 'highway')) ||
+				(zone === 'charger' && next === 'highway');
+			if (side) ways[i] = (ways[i] as number) | wayBit(dir);
+		});
+	});
+}
+
+/**
+ * Builds a layout from text, for tests and hand-made floors. Each cell is two characters: a zone
+ * letter and a direction.
+ * - Zones: `H` highway, `S` storage, `P` storage holding a pod, `C` charger, `Q` queue, `T` station,
+ *   `K` pack/ship, `X` blocked.
+ * - Directions: `^ > v <` for one way, `+` for all four, `.` for none. Side moves are added as in
+ *   the generator. A station's queue is the chain of `Q` cells leading into it; its exit is the
+ *   chain leading out of it.
+ */
+export function parseLayout(text: string, cellSize = 1): Layout {
+	const rows = text
+		.split('\n')
+		.map((r) => r.trim())
+		.filter((r) => r !== '');
+	const depth = rows.length;
+	const width = (rows[0]?.length ?? 0) / 2;
+	const zoneOf: Record<string, Zone> = {
+		H: 'highway',
+		S: 'storage',
+		P: 'storage',
+		C: 'charger',
+		Q: 'queue',
+		T: 'station',
+		K: 'packShip',
+		X: 'blocked'
+	};
+	const dirOf: Record<string, number> = { '^': 1, '>': 2, v: 4, '<': 8, '+': 15, '.': 0 };
+	const zones: Zone[] = [];
+	const ways: number[] = [];
+	const pods: Cell[] = [];
+	const chargers: Cell[] = [];
+	const stationCells: Cell[] = [];
+	rows.forEach((r, z) => {
+		if (r.length !== width * 2) throw new RangeError(`row ${z} has ${r.length / 2} cells, expected ${width}`);
+		for (let x = 0; x < width; x++) {
+			const letter = r[x * 2] as string;
+			const arrow = r[x * 2 + 1] as string;
+			const zone = zoneOf[letter];
+			const way = dirOf[arrow];
+			if (zone === undefined || way === undefined) throw new RangeError(`bad cell "${letter}${arrow}" at (${x}, ${z})`);
+			zones.push(zone);
+			ways.push(way);
+			if (letter === 'P') pods.push({ x, z });
+			if (letter === 'C') chargers.push({ x, z });
+			if (letter === 'T') stationCells.push({ x, z });
+		}
+	});
+	const layout: Layout = { width, depth, cellSize, zones, ways, pods, stations: [], chargers };
+	addSideWays(layout);
+	const leads = (from: Cell, to: Cell) =>
+		DIRECTIONS.some(
+			({ dx, dz }, dir) => from.x + dx === to.x && from.z + dz === to.z && (ways[cellIndex(layout, from)]! & wayBit(dir)) !== 0
+		);
+	const neighbours = (c: Cell) => DIRECTIONS.map(({ dx, dz }) => ({ x: c.x + dx, z: c.z + dz }));
+	layout.stations = stationCells.map((cell) => {
+		const queue: Cell[] = [];
+		for (let at = cell; ; ) {
+			const prev = neighbours(at).find(
+				(n) => zoneAt(layout, n) === 'queue' && leads(n, at) && !queue.some((q) => q.x === n.x && q.z === n.z)
+			);
+			if (!prev) break;
+			queue.unshift(prev);
+			at = prev;
+		}
+		const exit: Cell[] = [];
+		for (let at = cell; ; ) {
+			const next = neighbours(at).find(
+				(n) => zoneAt(layout, n) === 'queue' && leads(at, n) && !exit.some((q) => q.x === n.x && q.z === n.z)
+			);
+			if (!next) break;
+			exit.push(next);
+			at = next;
+		}
+		return { cell, queue, exit };
+	});
+	return layout;
 }
 
 /** Zones a robot can drive on while carrying a pod. Storage cells are only entered to pick up or drop a pod. */
-const DRIVABLE: ReadonlySet<Zone> = new Set(['highway', 'queue', 'station', 'charger']);
+export const DRIVABLE: ReadonlySet<Zone> = new Set(['highway', 'queue', 'station', 'charger']);
 
-const NEIGHBOURS = [
-	[1, 0],
-	[-1, 0],
-	[0, 1],
-	[0, -1]
-] as const;
+/** Cells reachable from `start` over drivable cells, following `ways` forwards (or backwards when `reverse`). */
+function reach(layout: Layout, start: Cell, reverse: boolean): Uint8Array {
+	const reached = new Uint8Array(layout.width * layout.depth);
+	const queue: Cell[] = [start];
+	reached[cellIndex(layout, start)] = 1;
+	for (let head = 0; head < queue.length; head++) {
+		const c = queue[head] as Cell;
+		DIRECTIONS.forEach(({ dx, dz }, dir) => {
+			const n = { x: c.x + dx, z: c.z + dz };
+			const zone = zoneAt(layout, n);
+			if (zone === undefined || !DRIVABLE.has(zone) || reached[cellIndex(layout, n)]) return;
+			// Forwards: c may move to n. Backwards: n may move to c (the opposite direction).
+			const ok = reverse ? hasWay(layout, n, (dir + 2) % 4) : hasWay(layout, c, dir);
+			if (!ok) return;
+			reached[cellIndex(layout, n)] = 1;
+			queue.push(n);
+		});
+	}
+	return reached;
+}
+
+/** True if a robot may leave `cell` heading `dir`. */
+export function hasWay(layout: Layout, cell: Cell, dir: number): boolean {
+	return ((layout.ways[cellIndex(layout, cell)] ?? 0) & wayBit(dir)) !== 0;
+}
 
 /**
- * Checks that robots can do their jobs: every station, charger and pod must be reachable over
- * drivable cells from the first station. Returns a list of problems; empty means valid.
+ * Checks that robots can do their jobs. Carrying a pod, a robot must be able to get from any
+ * drivable cell to any other along the lanes (the drivable network is strongly connected), and
+ * every pod's home must have a way in and a way out. Returns a list of problems; empty means valid.
  */
 export function validateLayout(layout: Layout): string[] {
 	const problems: string[] = [];
 	if (layout.zones.length !== layout.width * layout.depth) problems.push('zones does not match width x depth');
+	if (layout.ways.length !== layout.width * layout.depth) problems.push('ways does not match width x depth');
 	const start = layout.stations[0]?.cell;
 	if (!start) return [...problems, 'layout has no stations'];
 
-	const reached = new Uint8Array(layout.width * layout.depth);
-	const queue: Cell[] = [start];
-	reached[cellIndex(layout, start)] = 1;
-	while (queue.length > 0) {
-		const c = queue.shift() as Cell;
-		for (const [dx, dz] of NEIGHBOURS) {
-			const n = { x: c.x + dx, z: c.z + dz };
-			const zone = zoneAt(layout, n);
-			if (zone === undefined || !DRIVABLE.has(zone) || reached[cellIndex(layout, n)]) continue;
-			reached[cellIndex(layout, n)] = 1;
-			queue.push(n);
-		}
-	}
+	const from = reach(layout, start, false);
+	const to = reach(layout, start, true);
 	// Bounds first: an off-grid neighbour like (-1, z) would otherwise alias a cell on the row above.
-	const isReached = (c: Cell) => zoneAt(layout, c) !== undefined && reached[cellIndex(layout, c)] === 1;
+	const connected = (c: Cell) => zoneAt(layout, c) !== undefined && from[cellIndex(layout, c)] === 1 && to[cellIndex(layout, c)] === 1;
 	const fmt = (c: Cell) => `(${c.x}, ${c.z})`;
 
 	for (const s of layout.stations) {
 		if (zoneAt(layout, s.cell) !== 'station') problems.push(`station ${fmt(s.cell)} is not a station cell`);
-		if (!isReached(s.cell)) problems.push(`station ${fmt(s.cell)} is not connected to the first station`);
+		if (!connected(s.cell)) problems.push(`station ${fmt(s.cell)} is not connected to the first station`);
 	}
 	for (const c of layout.chargers) {
 		if (zoneAt(layout, c) !== 'charger') problems.push(`charger ${fmt(c)} is not a charger cell`);
-		if (!isReached(c)) problems.push(`charger ${fmt(c)} is unreachable`);
+		if (!connected(c)) problems.push(`charger ${fmt(c)} is unreachable`);
+	}
+	const stranded: Cell[] = [];
+	layout.zones.forEach((zone, i) => {
+		const c = { x: i % layout.width, z: Math.floor(i / layout.width) };
+		if (DRIVABLE.has(zone) && !connected(c)) stranded.push(c);
+	});
+	if (stranded.length > 0) {
+		problems.push(`${stranded.length} drivable cell(s) are not connected both ways, first ${fmt(stranded[0] as Cell)}`);
 	}
 	for (const p of layout.pods) {
 		if (zoneAt(layout, p) !== 'storage') problems.push(`pod ${fmt(p)} is not on a storage cell`);
-		if (!NEIGHBOURS.some(([dx, dz]) => isReached({ x: p.x + dx, z: p.z + dz }))) problems.push(`pod ${fmt(p)} has no reachable neighbour`);
+		const around = DIRECTIONS.map(({ dx, dz }, dir) => ({ n: { x: p.x + dx, z: p.z + dz }, dir }));
+		const wayIn = around.some(({ n, dir }) => connected(n) && hasWay(layout, n, (dir + 2) % 4));
+		const wayOut = around.some(({ n, dir }) => connected(n) && hasWay(layout, p, dir));
+		if (!wayIn || !wayOut) problems.push(`pod ${fmt(p)} has no way ${wayIn ? 'out' : 'in'}`);
 	}
 	return problems;
 }

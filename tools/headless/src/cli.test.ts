@@ -52,9 +52,17 @@ describe('parseCommandLog', () => {
 });
 
 describe('run', () => {
+	it('rejects a tick count that is not a non-negative safe integer', () => {
+		for (const ticks of [-1, 0.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+			expect(() => run({ preset: 'small', seed: 1, ticks }), String(ticks)).toThrow(RangeError);
+		}
+	});
+
 	it('summarises the run', () => {
 		const summary = run({ preset: 'small', seed: 3, ticks: 50 });
-		expect(summary).toMatchObject({ preset: 'small', seed: 3, ticks: 50, simSeconds: 5, commands: 0, events: 1 });
+		expect(summary).toMatchObject({ preset: 'small', seed: 3, ticks: 50, simSeconds: 5, commands: 0 });
+		// SimStarted, then robots heading off to park.
+		expect(summary.events).toBeGreaterThan(1);
 		expect(summary.entities.robot).toBe(10);
 		expect(summary.stateHash).toMatch(/^[0-9a-f]{14}$/);
 	});

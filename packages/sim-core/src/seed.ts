@@ -4,39 +4,15 @@
  * slotting by SKU popularity.
  */
 import type { Layout } from '@manufact/layouts';
-import type { Picker, PodFace, World } from './model';
+import type { PodFace, World } from './model';
 import type { Rng } from './rng';
+import { kinematicsFrom } from './robots/kinematics';
+import { type SimSettings, validateSettings } from './settings';
 import { insert } from './store';
-
-export interface SimSettings {
-	/** Robots in the fleet. They start on chargers, then on highway cells. */
-	robots: number;
-	/** Distinct SKUs in the catalog. */
-	skus: number;
-	/** Bins on each of a pod's four faces. */
-	binsPerFace: number;
-	/** Fraction of bins stocked at the start. */
-	binFill: number;
-	/** Picker at every pick station, unless `pickers` overrides it per station. */
-	picker: Picker;
-	/** Per-station picker, by station order; missing entries use `picker`. */
-	pickers: Picker[];
-}
-
-export const DEFAULT_SETTINGS: SimSettings = { robots: 10, skus: 500, binsPerFace: 4, binFill: 0.7, picker: 'human', pickers: [] };
+import { parkingSpots } from './tasks/spots';
 
 const POD_FACES = 4;
 const MAX_BIN_QTY = 20;
-
-export function validateSettings(s: SimSettings): void {
-	const positiveInt = (name: string, v: number) => {
-		if (!Number.isInteger(v) || v < 1) throw new RangeError(`${name} must be a positive integer, got ${v}`);
-	};
-	positiveInt('robots', s.robots);
-	positiveInt('skus', s.skus);
-	positiveInt('binsPerFace', s.binsPerFace);
-	if (!(s.binFill >= 0 && s.binFill <= 1)) throw new RangeError(`binFill must be in [0, 1], got ${s.binFill}`);
-}
 
 /**
  * Fills an empty world from `layout`. `rng` is the 'inventory' stream; robot batteries use
@@ -44,8 +20,24 @@ export function validateSettings(s: SimSettings): void {
  */
 export function seedWorld(world: World, layout: Layout, settings: SimSettings, rng: Rng, robotRng: Rng): void {
 	validateSettings(settings);
+	// Every check that can refuse the inputs runs before anything is inserted or drawn, so a
+	// refused call leaves the world and both random streams untouched.
+	if (layout.stations.length === 0) throw new RangeError('layout has no stations');
+	const highway = layout.zones.flatMap((zone, i) => (zone === 'highway' ? [{ x: i % layout.width, z: Math.floor(i / layout.width) }] : []));
+	const starts = [...layout.chargers, ...highway];
+	if (settings.robots > starts.length) throw new RangeError(`layout has room for ${starts.length} robots, asked for ${settings.robots}`);
+	// Robots wait for work on parking spots. Chargers don't count: a robot that has finished
+	// charging must have a spot to leave for, or it blocks the charger for good.
+	const spots = parkingSpots(layout).length;
+	if (settings.robots > spots) throw new RangeError(`layout has ${spots} parking spots, too few for ${settings.robots} robots`);
 	layout.stations.forEach((spot, i) => {
-		insert(world.station, { kind: 'pick', picker: settings.pickers[i] ?? settings.picker, cell: spot.cell, queue: spot.queue });
+		insert(world.station, {
+			kind: 'pick',
+			picker: settings.pickers[i] ?? settings.picker,
+			cell: spot.cell,
+			queue: spot.queue,
+			exit: spot.exit
+		});
 	});
 	for (const cell of layout.chargers) insert(world.charger, { cell, robotId: null });
 
@@ -58,7 +50,7 @@ export function seedWorld(world: World, layout: Layout, settings: SimSettings, r
 		const faces: PodFace[] = Array.from({ length: POD_FACES }, () => ({
 			bins: Array.from({ length: settings.binsPerFace }, () => ({ skuId: null, qty: 0 }))
 		}));
-		const pod = insert(world.pod, { home, cell: home, faces });
+		const pod = insert(world.pod, { home, cell: home, carriedBy: null, faces });
 		faces.forEach((face, f) => {
 			face.bins.forEach((bin, b) => {
 				if (!rng.chance(settings.binFill)) return;
@@ -71,9 +63,6 @@ export function seedWorld(world: World, layout: Layout, settings: SimSettings, r
 
 	// Robots start docked on chargers, then on highway cells in row-major order.
 	const chargers = Object.values(world.charger.rows);
-	const highway = layout.zones.flatMap((zone, i) => (zone === 'highway' ? [{ x: i % layout.width, z: Math.floor(i / layout.width) }] : []));
-	const starts = [...layout.chargers, ...highway];
-	if (settings.robots > starts.length) throw new RangeError(`layout has room for ${starts.length} robots, asked for ${settings.robots}`);
 	for (let i = 0; i < settings.robots; i++) {
 		const cell = starts[i]!;
 		const charger = chargers[i];
@@ -83,7 +72,14 @@ export function seedWorld(world: World, layout: Layout, settings: SimSettings, r
 			state: charger ? 'charging' : 'idle',
 			// 60–100 % charge, in whole percent so the state stays readable.
 			battery: robotRng.int(60, 100) / 100,
-			podId: null
+			podId: null,
+			kin: kinematicsFrom(settings),
+			odometer: 0,
+			taskId: null,
+			plan: null,
+			busyUntil: null,
+			retryAt: 0,
+			stuckSince: null
 		});
 		if (charger) charger.robotId = robot.id;
 	}

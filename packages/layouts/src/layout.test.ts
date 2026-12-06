@@ -1,13 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { LAYOUT_PRESETS, presetLayout, presetOptions } from './index';
-import { cellIndex, generateToteG2P, type Layout, validateLayout, type Zone, zoneAt } from './layout';
+import { cellIndex, DIRECTIONS, generateToteG2P, hasWay, type Layout, parseLayout, validateLayout, type Zone, zoneAt } from './layout';
+
+/** Lane moves out of a cell: directions into highway, queue or station cells. One arrow, or '+' at a crossing. */
+const lane = (l: Layout, x: number, z: number) => {
+	const dirs = DIRECTIONS.flatMap(({ dx, dz }, dir) => {
+		const next = zoneAt(l, { x: x + dx, z: z + dz });
+		return hasWay(l, { x, z }, dir) && (next === 'highway' || next === 'queue' || next === 'station') ? [dir] : [];
+	});
+	return dirs.length === 1 ? '^>v<'[dirs[0]!] : dirs.length === 0 ? '?' : '+';
+};
 
 const render = (l: Layout) =>
 	Array.from({ length: l.depth }, (_, z) =>
 		Array.from({ length: l.width }, (_, x) => {
 			const zone = zoneAt(l, { x, z });
 			const pod = l.pods.some((p) => p.x === x && p.z === z);
-			return pod ? 'P' : { storage: '.', highway: ' ', queue: 'q', station: 'S', charger: 'C', packShip: '#', blocked: 'x' }[zone!];
+			if (zone === 'highway' || zone === 'queue') return lane(l, x, z);
+			return pod ? 'P' : { storage: '.', station: 'S', charger: 'C', packShip: '#', blocked: 'x' }[zone as string];
 		}).join('')
 	);
 
@@ -30,21 +40,21 @@ describe('generateToteG2P', () => {
 		expect(render(presetLayout('small'))).toMatchInlineSnapshot(`
 			[
 			  "xxxxxCxxxCxxxxCxxxCxxxxx",
-			  "                        ",
-			  " .P PP P. PP PP .P PP P ",
-			  " .P PP P. PP PP .P PP P ",
-			  " .P PP P. PP PP .P PP P ",
-			  " .P PP P. PP PP .P PP P ",
-			  "                        ",
-			  " .P PP P. PP PP .P PP P ",
-			  " .P PP P. PP PP .P PP P ",
-			  " .P PP P. PP PP .P PP P ",
-			  " .P PP P. PP PP .P PP P ",
-			  "                        ",
-			  "                        ",
-			  "xxxxxxqxxxxxxqxxxxxxx###",
-			  "xxxxxxqxxxxxxqxxxxxxx###",
-			  "xxxxxxSxxxxxxSxxxxxxx###",
+			  "v<<+<<<<<+<<<<<+<<<<<+<<",
+			  "v.PvPP^P.vPP^PPv.P^PPvP^",
+			  "v.PvPP^P.vPP^PPv.P^PPvP^",
+			  "v.PvPP^P.vPP^PPv.P^PPvP^",
+			  "v.PvPP^P.vPP^PPv.P^PPvP^",
+			  "+>>+>>+>>+>>+>>+>>+>>+>^",
+			  "v.PvPP^P.vPP^PPv.P^PPvP^",
+			  "v.PvPP^P.vPP^PPv.P^PPvP^",
+			  "v.PvPP^P.vPP^PPv.P^PPvP^",
+			  "v.PvPP^P.vPP^PPv.P^PPvP^",
+			  "v<<+<<+<<+<<+<<+<<+<<+<+",
+			  ">>>>>>+>>>>>++>>>>+>>>>^",
+			  "xxxxxxv^xxxxxv^xxxxxx###",
+			  "xxxxxxv^xxxxxv^xxxxxx###",
+			  "xxxxxxS^xxxxxS^xxxxxx###",
 			]
 		`);
 	});
@@ -86,7 +96,7 @@ describe('validateLayout', () => {
 			const n = { x: pod.x + dx, z: pod.z + dz };
 			if (zoneAt(layout, n) !== undefined) zones[cellIndex(layout, n)] = 'blocked';
 		}
-		expect(validateLayout({ ...layout, zones })).toContain(`pod (${pod.x}, ${pod.z}) has no reachable neighbour`);
+		expect(validateLayout({ ...layout, zones })).toContain(`pod (${pod.x}, ${pod.z}) has no way in`);
 	});
 
 	it('does not let an off-grid neighbour alias a reachable cell on another row', () => {
@@ -99,11 +109,12 @@ describe('validateLayout', () => {
 			depth: 12,
 			cellSize: 1,
 			zones,
+			ways: new Array(144).fill(15),
 			pods: [{ x: 0, z: 2 }],
-			stations: [{ cell: { x: 11, z: 1 }, queue: [] }],
+			stations: [{ cell: { x: 11, z: 1 }, queue: [], exit: [] }],
 			chargers: []
 		};
-		expect(validateLayout(layout)).toEqual(['pod (0, 2) has no reachable neighbour']);
+		expect(validateLayout(layout)).toEqual(['pod (0, 2) has no way in']);
 	});
 
 	it('reports a station cut off from the others', () => {
@@ -118,5 +129,89 @@ describe('validateLayout', () => {
 
 	it('reports a layout without stations', () => {
 		expect(validateLayout({ ...presetLayout('small'), stations: [] })).toEqual(['layout has no stations']);
+	});
+});
+
+/** A tiny one-way loop with one station U-turn, a charger and two pods. */
+const LOOP = `
+X.C.X.X.X.X.
+HvH<H<H<H<H<
+HvP.P.X.X.H^
+H>H>H+H>H>H^
+X.X.QvQ^X.X.
+X.X.T>Q^X.X.
+`;
+
+describe('parseLayout', () => {
+	const layout = parseLayout(LOOP);
+
+	it('reads zones, pods, chargers and station chains', () => {
+		expect(layout).toMatchObject({ width: 6, depth: 6 });
+		expect(layout.pods).toEqual([
+			{ x: 1, z: 2 },
+			{ x: 2, z: 2 }
+		]);
+		expect(layout.chargers).toEqual([{ x: 1, z: 0 }]);
+		expect(layout.stations).toEqual([
+			{
+				cell: { x: 2, z: 5 },
+				queue: [{ x: 2, z: 4 }],
+				exit: [
+					{ x: 3, z: 5 },
+					{ x: 3, z: 4 }
+				]
+			}
+		]);
+	});
+
+	it('is a valid, strongly connected floor', () => {
+		expect(validateLayout(layout)).toEqual([]);
+	});
+
+	it('keeps lanes one way and adds side moves into storage and chargers', () => {
+		expect(hasWay(layout, { x: 2, z: 1 }, 3)).toBe(true);
+		expect(hasWay(layout, { x: 2, z: 1 }, 1)).toBe(false);
+		// Highway into the charger above it, and back out.
+		expect(hasWay(layout, { x: 1, z: 1 }, 0)).toBe(true);
+		expect(hasWay(layout, { x: 1, z: 0 }, 2)).toBe(true);
+		// Into storage from beside it, around inside storage, and out again.
+		expect(hasWay(layout, { x: 0, z: 2 }, 1)).toBe(true);
+		expect(hasWay(layout, { x: 1, z: 2 }, 1)).toBe(true);
+		expect(hasWay(layout, { x: 2, z: 2 }, 0)).toBe(true);
+	});
+
+	it('reports cells a one-way lane strands', () => {
+		// Point the start of the bottom lane west, off the floor: the west column becomes a dead end.
+		const broken = parseLayout(LOOP.replace('H>H>H+H>H>H^', 'H<H>H+H>H>H^'));
+		expect(validateLayout(broken).some((p) => p.includes('not connected both ways'))).toBe(true);
+	});
+
+	it('rejects malformed text', () => {
+		expect(() => parseLayout('H<H\nH<')).toThrow(RangeError);
+		expect(() => parseLayout('Z<')).toThrow(RangeError);
+	});
+});
+
+describe('generated lanes', () => {
+	it.each(LAYOUT_PRESETS)('lets a robot carrying a pod drive between any two cells of the %s preset', (preset) => {
+		const layout = presetLayout(preset);
+		expect(validateLayout(layout)).toEqual([]);
+	});
+
+	it('runs the ring counter-clockwise', () => {
+		const layout = presetLayout('small');
+		const south = layout.depth - 4;
+		expect(hasWay(layout, { x: 10, z: 1 }, 3)).toBe(true);
+		expect(hasWay(layout, { x: 10, z: 1 }, 1)).toBe(false);
+		expect(hasWay(layout, { x: 0, z: 5 }, 2)).toBe(true);
+		expect(hasWay(layout, { x: 10, z: south }, 1)).toBe(true);
+		expect(hasWay(layout, { x: layout.width - 1, z: 5 }, 0)).toBe(true);
+	});
+
+	it('turns each station into a U: in down the queue, out up the exit', () => {
+		for (const { cell, queue, exit } of presetLayout('medium').stations) {
+			expect(queue.every((q) => q.x === cell.x)).toBe(true);
+			expect(exit.every((e) => e.x === cell.x + 1)).toBe(true);
+		}
 	});
 });

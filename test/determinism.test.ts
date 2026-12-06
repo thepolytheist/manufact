@@ -32,7 +32,8 @@ function run(seed: number): Sim {
 	return sim;
 }
 
-describe('determinism', () => {
+// Each run simulates a full hour with moving robots, so allow more than the default 5 s.
+describe('determinism', { timeout: 60_000 }, () => {
 	const a = run(42);
 	const b = run(42);
 

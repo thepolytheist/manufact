@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=b104908 -->
+<!-- eli5:generated commit=7ac0f46 -->
 # layouts
 
 Draws the warehouse floor: which grid cells hold pods, where robots may drive, and where the
@@ -8,7 +8,8 @@ stations and chargers are.
 
 - Up one level: [project overview](../../ELI5.md).
 - Used by [sim-core](../sim-core/ELI5.md), which turns a layout into stations, chargers,
-  pods and robots when a run starts, and by `tools/headless`, which picks a preset by name.
+  pods and robots when a run starts and whose [nav](../sim-core/src/nav/ELI5.md) code
+  plans routes along its lanes, and by `tools/headless`, which picks a preset by name.
   The web page uses only the preset's floor size so far.
 - Relies on nothing else in the repo, and uses no randomness: the same options always draw
   the same floor.
@@ -17,7 +18,8 @@ stations and chargers are.
 
 - `index.ts`: the `small`, `medium` and `large` presets (size, stations, chargers, how full
   the storage is) and helpers to get their size or generated layout.
-- `layout.ts`: the layout model, the tote goods-to-person generator and the validator.
+- `layout.ts`: the layout model, the tote goods-to-person generator, lane directions, a
+  text format for hand-drawn test floors (`parseLayout`) and the validator.
 
 ## `layout.ts`
 
@@ -28,13 +30,24 @@ aisle), with a highway around them. Queue lanes and pick stations sit along the 
 and pack/ship in the south-east corner. `podDensity` leaves some storage cells empty, so
 robots have somewhere to put pods back.
 
-`validateLayout` explores the floor from the first station, walking only through cells a
-robot carrying a pod could cross. It reports any station or charger it can't reach and any
-pod with no reachable neighbour.
+Every cell also lists the directions a robot may leave it by (`ways`, a bitmask N/E/S/W),
+which makes the highways one-way. The outer ring runs counter-clockwise, the lanes inside it
+alternate direction, and each station is a U-turn: robots queue down into it and leave by
+a lane next to it. Side moves let robots step between a highway and the storage or charger
+cells beside it.
+
+`parseLayout` reads a small grid of two-character cells (a zone letter plus a direction,
+such as `H>` or `S.`), so tests can draw exact floors.
+
+`validateLayout` follows the one-way moves a robot carrying a pod may make. It checks that
+every such cell can reach every other and get back, that every pod has a way in and out, and
+that every station and charger is reachable.
 
 ## Gotchas
 
-- Robots may drive under pods only when they carry nothing, so storage cells are left out of
-  the walk the validator does.
+- Robots may drive under pods only when they carry nothing, so the validator walks only
+  non-storage cells and then checks each pod against its neighbours.
+- Each station takes two columns (queue in, exit out) along the south edge, so a narrow
+  floor fits fewer stations than you might expect; the generator says how many fit.
 - Pod lists are in row-major order, and sim-core gives pods their IDs in that order. Changing
   the generator changes which pod gets which ID.

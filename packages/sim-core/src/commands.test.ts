@@ -186,13 +186,45 @@ describe('command intake', () => {
 	it('records a command before emitting the events it causes', () => {
 		const sim = createSim({ layout });
 		const seen: { type: string; logged: string[] }[] = [];
-		sim.events.subscribe((e) => seen.push({ type: e.type, logged: sim.state.commands.map((r) => r.command.type) }));
+		sim.events.subscribe((e) => {
+			if (e.type === 'CommandApplied' || e.type === 'FaultInjected')
+				seen.push({ type: e.type, logged: sim.state.commands.map((r) => r.command.type) });
+		});
 		sim.enqueue({ type: 'injectFault', fault: 'robotStall', target: { kind: 'robot', id: 2 } });
 		sim.step();
 		expect(seen).toEqual([
 			{ type: 'CommandApplied', logged: ['injectFault'] },
 			{ type: 'FaultInjected', logged: ['injectFault'] }
 		]);
+	});
+});
+
+describe('runtime settings', () => {
+	it('copies new kinematics to every robot', () => {
+		const sim = createSim({ layout });
+		sim.enqueue({ type: 'updateSettings', settings: { maxSpeed: 2, turnMs: 900 } });
+		sim.step();
+		for (const robot of rows(sim.state.world.robot)) expect(robot.kin).toMatchObject({ maxSpeed: 2, turnMs: 900 });
+	});
+
+	it('rejects out-of-range values at the door', () => {
+		expect(isSimCommand({ type: 'updateSettings', settings: { maxSpeed: 0 } })).toBe(false);
+		expect(isSimCommand({ type: 'updateSettings', settings: { chargeThreshold: 2 } })).toBe(false);
+		expect(isSimCommand({ type: 'updateSettings', settings: { allocator: 'magic' } })).toBe(false);
+		expect(isSimCommand({ type: 'updateSettings', settings: { robots: 5 } })).toBe(false);
+		expect(isSimCommand({ type: 'updateSettings', settings: { podVisitsPerHour: 0, liftMs: 0 } })).toBe(true);
+	});
+
+	it('refuses a change that only fails once merged, and records nothing', () => {
+		const sim = createSim();
+		sim.enqueue({ type: 'updateSettings', settings: { chargeTarget: 0.2 } });
+		expect(() => sim.step()).toThrow(RangeError);
+		expect(sim.state.settings.chargeTarget).toBe(0.95);
+		expect(sim.state.commands).toEqual([]);
+	});
+
+	it('checks settings when the sim is created', () => {
+		expect(() => createSim({ settings: { accel: -1 } })).toThrow(RangeError);
 	});
 });
 

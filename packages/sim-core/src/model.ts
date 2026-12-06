@@ -3,6 +3,8 @@
  * (see store.ts). Systems change entities; they never hold references between ticks, only IDs.
  */
 import type { Cell } from '@manufact/layouts';
+import type { Plan } from './nav/plan';
+import type { Kinematics } from './robots/kinematics';
 import { createTable, type Table } from './store';
 
 export type { Cell } from '@manufact/layouts';
@@ -10,7 +12,17 @@ export type { Cell } from '@manufact/layouts';
 /** Facing direction: 0 north (−z), 1 east (+x), 2 south (+z), 3 west (−x). */
 export type Heading = 0 | 1 | 2 | 3;
 
-export type RobotState = 'idle' | 'moving' | 'lifting' | 'charging' | 'faulted';
+export type RobotState =
+	| 'idle'
+	| 'moving'
+	| 'turning'
+	| 'lifting'
+	| 'lowering'
+	| 'atStation'
+	| 'charging'
+	/** Couldn't find a path; retrying. */
+	| 'waiting'
+	| 'faulted';
 
 /** A grid drive unit. It drives under a pod, lifts it and carries it to a station. */
 export interface Robot {
@@ -22,6 +34,20 @@ export interface Robot {
 	battery: number;
 	/** The pod it is carrying, if any. */
 	podId: number | null;
+	/** Its own speed, acceleration and handling times. Settings set them; faults may change one robot's. */
+	kin: Kinematics;
+	/** Metres driven so far. */
+	odometer: number;
+	/** The task it is working on, if any. */
+	taskId: number | null;
+	/** Where it is going, with absolute ticks; null while at rest. */
+	plan: Plan | null;
+	/** Busy in place (lifting, lowering, at a station) until this tick. */
+	busyUntil: number | null;
+	/** After a failed plan, the tick to try again. */
+	retryAt: number;
+	/** First tick of the current run of failed plans; null when it last planned fine. */
+	stuckSince: number | null;
 }
 
 /** One storage slot on a pod face. This is the physical truth; see InventoryRecord for the system's view. */
@@ -40,6 +66,8 @@ export interface Pod {
 	home: Cell;
 	/** Where it is now: its home cell, or under the robot carrying it. */
 	cell: Cell;
+	/** The robot carrying it, if any. */
+	carriedBy: number | null;
 	faces: PodFace[];
 }
 
@@ -110,6 +138,8 @@ export interface Station {
 	cell: Cell;
 	/** Waiting cells, from the highway end to the station. */
 	queue: Cell[];
+	/** Cells from the station back to the highway. */
+	exit: Cell[];
 }
 
 export interface Charger {
@@ -142,6 +172,49 @@ export interface Fault {
 	clearedTick: number | null;
 }
 
+export type TaskKind =
+	/** Bring a pod from its home to a station and back. */
+	| 'fetchPod'
+	| 'charge'
+	/** Go to a parking spot off the highway and wait for work. */
+	| 'park'
+	/** Move out of another robot's way. */
+	| 'yield'
+	/** Recover a faulted robot (M5). */
+	| 'rescue';
+
+export type TaskPhase =
+	| 'toPod'
+	| 'lift'
+	| 'toStation'
+	| 'atStation'
+	| 'toHome'
+	| 'lower'
+	/** Charge task waiting for a free charger, parked meanwhile. */
+	| 'awaitCharger'
+	| 'toCharger'
+	| 'charging'
+	| 'toSpot';
+
+/**
+ * A unit of robot work. Open tasks wait for the allocator; assigned ones belong to a robot. A
+ * finished task is removed from the table (the event log keeps its history), so the table only
+ * ever holds current work.
+ */
+export interface Task {
+	id: number;
+	kind: TaskKind;
+	status: 'open' | 'assigned';
+	robotId: number | null;
+	phase: TaskPhase;
+	podId: number | null;
+	stationId: number | null;
+	chargerId: number | null;
+	/** Parking spot for park, yield and waiting charge tasks. */
+	spot: Cell | null;
+	createdTick: number;
+}
+
 /** Each entity kind and its type. Adding a kind here adds a table to the world. */
 export interface EntityTypes {
 	robot: Robot;
@@ -153,11 +226,23 @@ export interface EntityTypes {
 	station: Station;
 	charger: Charger;
 	fault: Fault;
+	task: Task;
 }
 
 export type EntityKind = keyof EntityTypes;
 
-export const ENTITY_KINDS: readonly EntityKind[] = ['robot', 'pod', 'sku', 'inventory', 'order', 'tote', 'station', 'charger', 'fault'];
+export const ENTITY_KINDS: readonly EntityKind[] = [
+	'robot',
+	'pod',
+	'sku',
+	'inventory',
+	'order',
+	'tote',
+	'station',
+	'charger',
+	'fault',
+	'task'
+];
 
 /** A typed pointer to an entity, used by events and faults. */
 export interface EntityRef {

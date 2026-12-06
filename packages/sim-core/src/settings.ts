@@ -1,0 +1,137 @@
+/**
+ * Run settings: the fleet and catalog the world is built with, and the knobs that may change
+ * mid-run through `updateSettings`. Every numeric runtime setting has a range in
+ * `RUNTIME_RANGES`; seeding and the command validator both check against it.
+ */
+import type { Picker } from './model';
+
+/** Settings that may change mid-run. World-shaping settings (fleet size, catalog) apply only at the start. */
+export interface RuntimeSettings {
+	/** Picker at every pick station, unless `pickers` overrides it per station. */
+	picker: Picker;
+	/** Per-station picker, by station order; missing entries use `picker`. */
+	pickers: Picker[];
+
+	// Robot kinematics, copied to each robot (see `Kinematics`).
+	/** Top speed, metres per second. */
+	maxSpeed: number;
+	/** Acceleration and braking, metres per second squared. */
+	accel: number;
+	/** Time to turn 90° in place, ms. */
+	turnMs: number;
+	/** Time to lift a pod, ms. */
+	liftMs: number;
+	/** Time to set a pod down, ms. */
+	lowerMs: number;
+
+	// Battery, as fractions of a full charge.
+	drainPerMeter: number;
+	drainPerLift: number;
+	/** Drain while not moving, per hour. */
+	idleDrainPerHour: number;
+	/** Charge gained per hour on a charger. */
+	chargePerHour: number;
+	/** Below this, a robot goes to charge once its trip allows. */
+	chargeThreshold: number;
+	/** A charging robot leaves the charger at this level. */
+	chargeTarget: number;
+
+	/** Task allocator by name; see `ALLOCATORS`. */
+	allocator: string;
+	/** Placeholder demand until M3's orders: pod trips to stations per hour. */
+	podVisitsPerHour: number;
+	/** Placeholder pick time: how long a pod stays at a station, ms. */
+	stationDwellMs: number;
+}
+
+export interface SimSettings extends RuntimeSettings {
+	/** Robots in the fleet. They start on chargers, then on highway cells. */
+	robots: number;
+	/** Distinct SKUs in the catalog. */
+	skus: number;
+	/** Bins on each of a pod's four faces. */
+	binsPerFace: number;
+	/** Fraction of bins stocked at the start. */
+	binFill: number;
+}
+
+export const DEFAULT_SETTINGS: SimSettings = {
+	robots: 10,
+	skus: 500,
+	binsPerFace: 4,
+	binFill: 0.7,
+	picker: 'human',
+	pickers: [],
+	maxSpeed: 1.5,
+	accel: 1,
+	turnMs: 1500,
+	liftMs: 1500,
+	lowerMs: 1500,
+	drainPerMeter: 0.00008,
+	drainPerLift: 0.0005,
+	idleDrainPerHour: 0.01,
+	chargePerHour: 1.2,
+	chargeThreshold: 0.3,
+	chargeTarget: 0.95,
+	allocator: 'greedy',
+	podVisitsPerHour: 300,
+	stationDwellMs: 8000
+};
+
+type NumericRuntime = { [K in keyof RuntimeSettings]: RuntimeSettings[K] extends number ? K : never }[keyof RuntimeSettings];
+
+/** Allowed range of each numeric runtime setting: [min, max], and whether min itself is allowed. */
+export const RUNTIME_RANGES: Record<NumericRuntime, { min: number; max: number; minInclusive: boolean }> = {
+	maxSpeed: { min: 0, max: 10, minInclusive: false },
+	accel: { min: 0, max: 20, minInclusive: false },
+	turnMs: { min: 0, max: 60_000, minInclusive: true },
+	liftMs: { min: 0, max: 60_000, minInclusive: true },
+	lowerMs: { min: 0, max: 60_000, minInclusive: true },
+	drainPerMeter: { min: 0, max: 1, minInclusive: true },
+	drainPerLift: { min: 0, max: 1, minInclusive: true },
+	idleDrainPerHour: { min: 0, max: 1, minInclusive: true },
+	chargePerHour: { min: 0, max: 100, minInclusive: false },
+	chargeThreshold: { min: 0, max: 1, minInclusive: true },
+	chargeTarget: { min: 0, max: 1, minInclusive: false },
+	podVisitsPerHour: { min: 0, max: 100_000, minInclusive: true },
+	stationDwellMs: { min: 0, max: 3_600_000, minInclusive: true }
+};
+
+/** Allocator names `allocator` may take. The allocators themselves live in tasks/allocator.ts. */
+export const ALLOCATOR_NAMES: readonly string[] = ['greedy'];
+
+const PICKERS: ReadonlySet<string> = new Set<Picker>(['human', 'arm']);
+
+/** Why `value` is not a valid value for runtime setting `key`, or null if it is. */
+export function runtimeSettingProblem(key: string, value: unknown): string | null {
+	if (key === 'picker') return typeof value === 'string' && PICKERS.has(value) ? null : 'must be "human" or "arm"';
+	if (key === 'pickers') {
+		// Array.from visits holes too (as undefined), so sparse arrays are rejected; every() would skip them.
+		const ok = Array.isArray(value) && Array.from(value, (p) => typeof p === 'string' && PICKERS.has(p)).every(Boolean);
+		return ok ? null : 'must be a list of "human" or "arm"';
+	}
+	if (key === 'allocator')
+		return typeof value === 'string' && ALLOCATOR_NAMES.includes(value) ? null : `must be one of ${ALLOCATOR_NAMES.join(', ')}`;
+	if (!Object.hasOwn(RUNTIME_RANGES, key)) return 'is not a runtime setting';
+	const { min, max, minInclusive } = RUNTIME_RANGES[key as NumericRuntime];
+	const ok = typeof value === 'number' && Number.isFinite(value) && (minInclusive ? value >= min : value > min) && value <= max;
+	return ok ? null : `must be a number in ${minInclusive ? '[' : '('}${min}, ${max}]`;
+}
+
+/** Throws a RangeError if a full settings object is invalid, including the start-only settings. */
+export function validateSettings(s: SimSettings): void {
+	const positiveInt = (name: string, v: number) => {
+		if (!Number.isInteger(v) || v < 1) throw new RangeError(`${name} must be a positive integer, got ${v}`);
+	};
+	positiveInt('robots', s.robots);
+	positiveInt('skus', s.skus);
+	positiveInt('binsPerFace', s.binsPerFace);
+	if (!(s.binFill >= 0 && s.binFill <= 1)) throw new RangeError(`binFill must be in [0, 1], got ${s.binFill}`);
+	for (const key of [...Object.keys(RUNTIME_RANGES), 'picker', 'pickers', 'allocator']) {
+		const problem = runtimeSettingProblem(key, s[key as keyof RuntimeSettings]);
+		if (problem) throw new RangeError(`${key} ${problem}, got ${JSON.stringify(s[key as keyof RuntimeSettings])}`);
+	}
+	if (s.chargeTarget <= s.chargeThreshold) {
+		throw new RangeError(`chargeTarget (${s.chargeTarget}) must be above chargeThreshold (${s.chargeThreshold})`);
+	}
+}

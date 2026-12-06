@@ -6,6 +6,8 @@ import { type CommandRecord, isSimCommand, type SimCommand } from './commands';
 import type { EventLog } from './events';
 import type { SimState } from './index';
 import { cloneJson } from './json';
+import { kinematicsFrom } from './robots/kinematics';
+import { validateSettings } from './settings';
 import { insert, rows } from './store';
 
 /** Throws a RangeError if `command` is malformed, so bad input never reaches the log. */
@@ -33,7 +35,12 @@ export function applyCommand(state: SimState, events: EventLog, command: SimComm
 			clock.speed = command.speed;
 			break;
 		case 'updateSettings': {
-			Object.assign(state.settings, command.settings);
+			// Check the merged result first (e.g. chargeTarget above chargeThreshold), so a bad change records nothing.
+			const next = { ...state.settings, ...cloneJson(command.settings) };
+			validateSettings(next);
+			Object.assign(state.settings, next);
+			const kin = kinematicsFrom(state.settings);
+			for (const robot of rows(world.robot)) robot.kin = { ...kin };
 			const { picker, pickers } = state.settings;
 			rows(world.station)
 				.filter((s) => s.kind === 'pick')
