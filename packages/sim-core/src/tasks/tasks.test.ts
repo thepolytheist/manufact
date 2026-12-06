@@ -1,6 +1,6 @@
-import { presetLayout } from '@manufact/layouts';
+import { parseLayout, presetLayout } from '@manufact/layouts';
 import { describe, expect, it } from 'vitest';
-import { createSim, insert, type Plan, rows, runTicks, type SimEvent, type TaskAllocator } from '../index';
+import { createSim, idleDrain, insert, type Plan, rows, runTicks, type SimEvent, type TaskAllocator } from '../index';
 import { parkingSpots } from './spots';
 
 const layout = presetLayout('small');
@@ -100,6 +100,22 @@ describe('tasks', () => {
 		expect(metres).toBeGreaterThan(0);
 		expect(robot?.battery).toBeLessThan(before.battery - metres * sim.state.settings.drainPerMeter + 1e-9);
 	});
+	it('drains the idle rate while a robot waits or turns on its plan', () => {
+		const sim = createSim({ seed: 1, layout, settings: { podVisitsPerHour: 0 } });
+		const robot = sim.state.world.robot.rows[5]!;
+		robot.battery = 1;
+		// Waits until tick 20, then turns in place.
+		robot.plan = {
+			from: robot.cell,
+			heading: robot.heading,
+			start: 0,
+			segments: [{ kind: 'turn', heading: 1, start: 20, end: 35 }],
+			goal: robot.cell,
+			end: 35
+		};
+		sim.step(30);
+		expect(robot.battery).toBeCloseTo(1 - 30 * idleDrain(sim.state.clock.tickMs, sim.state.settings), 12);
+	});
 });
 
 describe('charging policy', () => {
@@ -159,5 +175,63 @@ describe('charging policy', () => {
 		expect(started && finished).toBe(true);
 		expect(robot.battery).toBeGreaterThanOrEqual(sim.state.settings.chargeTarget);
 		expect(rows(sim.state.world.charger).some((c) => c.robotId === 5)).toBe(false);
+	});
+	it('hands back a charge claim when the battery runs out before it docks', () => {
+		const sim = createSim({ seed: 1, layout, settings: { podVisitsPerHour: 0 } });
+		const { world } = sim.state;
+		const robot = world.robot.rows[5]!;
+		const charger = rows(world.charger)[0]!;
+		charger.robotId = null;
+		const task = insert(world.task, {
+			kind: 'charge',
+			status: 'assigned',
+			robotId: robot.id,
+			phase: 'toCharger',
+			podId: null,
+			stationId: null,
+			chargerId: charger.id,
+			spot: null,
+			createdTick: 0
+		});
+		robot.taskId = task.id;
+		robot.battery = 1e-12;
+		robot.retryAt = 1000;
+		sim.step();
+		expect(robot.state).toBe('faulted');
+		expect(sim.events.ofType('TaskReleased').map((e) => [e.refs[0]?.id, e.reason])).toEqual([[task.id, 'battery depleted']]);
+		expect(world.task.rows[task.id]).toBeUndefined();
+		expect(robot.taskId).toBeNull();
+	});
+
+	it('hands a single charger between two robots without blocking it', () => {
+		const loop = parseLayout(`
+X.C.X.X.X.X.
+HvH<H<H<H<H<
+HvP.S.S.X.H^
+H>H>H+H>H>H^
+X.X.QvQ^X.X.
+X.X.T>Q^X.X.
+`);
+		const sim = createSim({
+			seed: 2,
+			layout: loop,
+			settings: { robots: 2, podVisitsPerHour: 0, chargeThreshold: 0.8, idleDrainPerHour: 1 }
+		});
+		sim.step(36_000 * 2);
+		expect(sim.events.ofType('BatteryDepleted')).toEqual([]);
+		const charged = new Set(sim.events.ofType('ChargingFinished').map((e) => e.refs[0]?.id));
+		expect([...charged].sort()).toEqual([1, 2]);
+	});
+
+	it('refuses a fleet bigger than the parking spots, chargers aside', () => {
+		const loop = parseLayout(`
+X.C.X.X.X.X.
+HvH<H<H<H<H<
+HvP.S.X.X.H^
+H>H>H+H>H>H^
+X.X.QvQ^X.X.
+X.X.T>Q^X.X.
+`);
+		expect(() => createSim({ seed: 2, layout: loop, settings: { robots: 2 } })).toThrow(/1 parking spots, too few for 2 robots/);
 	});
 });

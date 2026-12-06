@@ -38,7 +38,10 @@ export function chargingPolicy(ctx: SystemContext): void {
 		.map((t) => ({ task: t, robot: world.robot.rows[t.robotId as number] as Robot }))
 		.sort((a, b) => a.robot.battery - b.robot.battery || a.robot.id - b.robot.id);
 	const claimed = new Set(Object.values(world.task.rows).map((t) => t.chargerId));
-	const free = chargers.filter((c) => c.robotId === null && !claimed.has(c.id));
+	// A charger a robot still rests on (one that has just finished charging) frees up once
+	// allocation sends that robot to park.
+	const sitting = (c: Charger) => robots.some((r) => r.plan === null && at(r.cell, c.cell));
+	const free = chargers.filter((c) => c.robotId === null && !claimed.has(c.id) && !sitting(c));
 	for (const { task, robot } of waiting) {
 		if (free.length === 0) break;
 		let best = 0;

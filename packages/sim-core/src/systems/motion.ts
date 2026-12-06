@@ -1,11 +1,12 @@
 /**
  * Motion: robots follow their plans to the next tick. Moving drains the battery per metre;
- * standing still drains it slowly. A robot at rest with an empty battery is faulted.
+ * standing still (waiting, turning or idle) drains it slowly. A robot at rest with an empty
+ * battery is faulted and hands back any task it isn't carrying a pod for.
  */
 import { manhattan } from '../nav/graph';
 import { poseAt } from '../nav/plan';
 import { idleDrain } from '../robots/kinematics';
-import { emit, robotRef, type SystemContext } from './context';
+import { emit, releaseTask, robotRef, type SystemContext, taskOf } from './context';
 
 export function move(ctx: SystemContext): void {
 	const { world, settings, clock } = ctx.state;
@@ -23,6 +24,8 @@ export function move(ctx: SystemContext): void {
 				const pod = robot.podId === null ? undefined : world.pod.rows[robot.podId];
 				if (pod) pod.cell = { ...pose.cell };
 			}
+			// Waiting for a cell to free up, or turning in place, still costs the idle drain.
+			if (!pose.moving && !docked.has(robot.id)) robot.battery -= idleDrain(clock.tickMs, settings);
 			robot.heading = pose.heading;
 			robot.state = pose.turning ? 'turning' : 'moving';
 			if (next >= plan.end) {
@@ -38,6 +41,10 @@ export function move(ctx: SystemContext): void {
 			if (robot.plan === null && robot.state !== 'faulted') {
 				robot.state = 'faulted';
 				emit(ctx, 'BatteryDepleted', [robotRef(robot)], {});
+				// Hand back what it can't finish, so its charger or pod isn't held forever. A robot
+				// with a pod on board keeps its task: the pod stays with it until a rescue (M5).
+				const task = taskOf(ctx, robot);
+				if (task && robot.podId === null) releaseTask(ctx, robot, task, 'battery depleted');
 			}
 		}
 	}

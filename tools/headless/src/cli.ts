@@ -100,6 +100,9 @@ export function parseCommandLog(text: string): CommandRecord[] {
 
 /** Run a headless simulation and return its summary. */
 export function run(opts: Options, replay: readonly CommandRecord[] = []): Summary {
+	if (!Number.isSafeInteger(opts.ticks) || opts.ticks < 0) {
+		throw new RangeError(`ticks must be a non-negative safe integer, got ${opts.ticks}`);
+	}
 	const sim = createSim({ seed: opts.seed, layout: presetLayout(opts.preset), replay });
 	const lowest = () => Math.min(1, ...Object.values(sim.state.world.robot.rows).map((r) => r.battery));
 	let minBattery = lowest();

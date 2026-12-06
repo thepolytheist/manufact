@@ -139,14 +139,16 @@ function restingOffHighway(ctx: SystemContext, robot: Robot): boolean {
 
 /** The nearest parking spot nobody holds, is heading for or has claimed; null if all are taken. */
 export function freeSpot(ctx: SystemContext, from: Cell, avoid: (c: Cell) => boolean = () => false): Cell | null {
+	return freeSpots(ctx, from, avoid)[0] ?? null;
+}
+
+/** Every parking spot nobody holds, is heading for or has claimed, nearest first (ties in row-major order). */
+export function freeSpots(ctx: SystemContext, from: Cell, avoid: (c: Cell) => boolean = () => false): Cell[] {
 	const { world } = ctx.state;
 	const taken = (c: Cell) =>
 		Object.values(world.task.rows).some((t) => t.spot !== null && at(t.spot, c)) ||
 		Object.values(world.robot.rows).some((r) => at(r.plan ? r.plan.goal : r.cell, c));
-	let best: Cell | null = null;
-	for (const spot of parkingSpots(ctx.layout)) {
-		if (taken(spot) || avoid(spot)) continue;
-		if (best === null || manhattan(from, spot) < manhattan(from, best)) best = spot;
-	}
-	return best;
+	return parkingSpots(ctx.layout)
+		.filter((spot) => !taken(spot) && !avoid(spot))
+		.sort((a, b) => manhattan(from, a) - manhattan(from, b));
 }

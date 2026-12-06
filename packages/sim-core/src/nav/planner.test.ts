@@ -4,7 +4,7 @@ import type { Heading, Robot } from '../model';
 import { runTicks, turnTicks } from '../robots/kinematics';
 import { EMPTY } from './graph';
 import { occupancy, type Plan, poseAt } from './plan';
-import { CooperativeAStar } from './planner';
+import { CooperativeAStar, DEFAULT_LIMITS } from './planner';
 import { Reservations } from './reservations';
 
 const kin = { maxSpeed: 1.5, accel: 1, turnMs: 1500, liftMs: 1500, lowerMs: 1500 };
@@ -118,6 +118,40 @@ describe('CooperativeAStar', () => {
 			{ x: 2, z: 0 }
 		]);
 		expect(p?.goal).toEqual({ x: 2, z: 0 });
+	});
+
+	it('rejects a goal reached after the horizon, and accepts one reached exactly on it', () => {
+		const layout = parseLayout('H>H.');
+		const arrive = runTicks(1, 1, kin, tickMs)[1] as number;
+		const request = { robotId: 1, from: { x: 0, z: 0 }, heading: 1 as Heading, now: 0, goals: [{ x: 1, z: 0 }], mode: EMPTY, kin };
+		const ctx = { layout, reservations: new Reservations(layout), tickMs };
+		expect(new CooperativeAStar({ ...DEFAULT_LIMITS, horizon: arrive - 1 }).plan(request, ctx)).toBeNull();
+		expect(new CooperativeAStar({ ...DEFAULT_LIMITS, horizon: arrive }).plan(request, ctx)?.end).toBe(arrive);
+	});
+
+	it('waits for a later free stretch at a goal that is busy for a while after the earliest arrival', () => {
+		const layout = parseLayout('H>H.');
+		const arrive = runTicks(1, 1, kin, tickMs)[1] as number;
+		const res = new Reservations(layout);
+		res.add({ x: 1, z: 0 }, { from: arrive + 10, to: arrive + 20, robotId: 9 });
+		const p = plan(layout, res, 1, { x: 0, z: 0 }, 1, [{ x: 1, z: 0 }]) as Plan;
+		expect(p).not.toBeNull();
+		expect(
+			occupancy(p)
+				.filter((o) => o.cell.x === 1)
+				.every((o) => o.from > arrive + 20)
+		).toBe(true);
+	});
+
+	it('tries a longer run when a shorter one meets a cell taken for good later on', () => {
+		const layout = parseLayout('H>H>H>H.');
+		const res = new Reservations(layout);
+		// A robot arrives at (1, 0) at tick 25 and stays: a two-cell run would still be on it then.
+		res.add({ x: 1, z: 0 }, { from: 25, to: null, robotId: 9 });
+		const p = plan(layout, res, 1, { x: 0, z: 0 }, 1, [{ x: 3, z: 0 }]) as Plan;
+		expect(p?.goal).toEqual({ x: 3, z: 0 });
+		const onCell1 = occupancy(p).filter((o) => o.cell.x === 1);
+		expect(onCell1.every((o) => o.to !== null && o.to < 25)).toBe(true);
 	});
 
 	it('returns null when every way is blocked', () => {

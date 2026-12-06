@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 const CASES = 12;
 const TICKS = 4_000;
-/** Longest a robot may go without finding a path, in ticks (5 sim-minutes). */
+/** Longest a robot with work to do may sit still without progress, in ticks (5 sim-minutes). */
 const MAX_STUCK = 3_000;
 
 interface Case {
@@ -31,7 +31,7 @@ function makeCase(seed: number): Case {
 		stations: rng.int(1, Math.min(4, maxStations)),
 		chargers: rng.int(2, Math.min(8, width - 2))
 	});
-	const room = parkingSpots(layout).length + layout.chargers.length;
+	const room = parkingSpots(layout).length;
 	return { seed, layout, robots: Math.min(room, rng.int(3, 24)) };
 }
 
@@ -65,6 +65,12 @@ describe('movement properties', () => {
 				settings: { robots: c.robots, podVisitsPerHour: 150 * c.layout.stations.length }
 			});
 			let prev = new Map(rows(sim.state.world.robot).map((r) => [r.id, key(r.cell)]));
+			// Progress, measured from the outside: a robot's cell, task, phase or state changing.
+			const signature = (r: (typeof sim.state.world.robot.rows)[number]) =>
+				`${key(r.cell)}|${r.taskId}|${r.taskId === null ? '' : sim.state.world.task.rows[r.taskId]?.phase}|${r.state}`;
+			const lastSeen = new Map(rows(sim.state.world.robot).map((r) => [r.id, signature(r)]));
+			const lastProgress = new Map(rows(sim.state.world.robot).map((r) => [r.id, 0]));
+			const docked = () => new Set(rows(sim.state.world.charger).map((c) => c.robotId));
 			let longestStuck = 0;
 			for (let t = 0; t < TICKS; t++) {
 				sim.step();
@@ -87,8 +93,18 @@ describe('movement properties', () => {
 					}
 				}
 				prev = now;
+				const tick = sim.state.clock.tick;
+				const onCharger = docked();
 				for (const r of rows(sim.state.world.robot)) {
-					if (r.stuckSince !== null) longestStuck = Math.max(longestStuck, sim.state.clock.tick - r.stuckSince);
+					const sig = signature(r);
+					const phase = r.taskId === null ? null : sim.state.world.task.rows[r.taskId]?.phase;
+					// Timed work (lifting, dwelling), charging and queueing for a charger are not waiting.
+					const waiting = r.taskId !== null && r.plan === null && r.busyUntil === null && !onCharger.has(r.id) && phase !== 'awaitCharger';
+					if (sig !== lastSeen.get(r.id) || !waiting) {
+						lastSeen.set(r.id, sig);
+						lastProgress.set(r.id, tick);
+					}
+					longestStuck = Math.max(longestStuck, tick - (lastProgress.get(r.id) as number));
 				}
 			}
 			expect(longestStuck).toBeLessThan(MAX_STUCK);

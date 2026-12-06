@@ -56,11 +56,10 @@ export function seedWorld(world: World, layout: Layout, settings: SimSettings, r
 	const highway = layout.zones.flatMap((zone, i) => (zone === 'highway' ? [{ x: i % layout.width, z: Math.floor(i / layout.width) }] : []));
 	const starts = [...layout.chargers, ...highway];
 	if (settings.robots > starts.length) throw new RangeError(`layout has room for ${starts.length} robots, asked for ${settings.robots}`);
-	// Robots wait for work off the highway: on a parking spot or a charger.
-	const restPlaces = parkingSpots(layout).length + layout.chargers.length;
-	if (settings.robots > restPlaces) {
-		throw new RangeError(`layout has ${restPlaces} parking spots and chargers, too few for ${settings.robots} robots`);
-	}
+	// Robots wait for work on parking spots. Chargers don't count: a robot that has finished
+	// charging must have a spot to leave for, or it blocks the charger for good.
+	const spots = parkingSpots(layout).length;
+	if (settings.robots > spots) throw new RangeError(`layout has ${spots} parking spots, too few for ${settings.robots} robots`);
 	for (let i = 0; i < settings.robots; i++) {
 		const cell = starts[i]!;
 		const charger = chargers[i];

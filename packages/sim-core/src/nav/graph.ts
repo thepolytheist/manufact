@@ -36,9 +36,10 @@ export const manhattan = (a: Cell, b: Cell): number => Math.abs(a.x - b.x) + Mat
 
 /**
  * A shortest route by cell count from `from` to `to`, ignoring other robots; null if there is
- * none. Used to see who is in a stuck robot's way, not to plan.
+ * none. `passable` can rule out cells, for example ones where robots rest. Used to see who is in
+ * a stuck robot's way and where a robot can get out to, not to plan.
  */
-export function route(layout: Layout, from: Cell, to: Cell, mode: Mode): Cell[] | null {
+export function route(layout: Layout, from: Cell, to: Cell, mode: Mode, passable: (c: Cell) => boolean = () => true): Cell[] | null {
 	const prev = new Map<number, number>();
 	const start = cellIndex(layout, from);
 	prev.set(start, -1);
@@ -54,7 +55,7 @@ export function route(layout: Layout, from: Cell, to: Cell, mode: Mode): Cell[] 
 		}
 		for (const dir of [0, 1, 2, 3] as const) {
 			const n = step(layout, c, dir, mode);
-			if (!n || prev.has(cellIndex(layout, n))) continue;
+			if (!n || prev.has(cellIndex(layout, n)) || !passable(n)) continue;
 			prev.set(cellIndex(layout, n), cellIndex(layout, c));
 			queue.push(n);
 		}

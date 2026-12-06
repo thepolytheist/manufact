@@ -70,8 +70,10 @@ interface Node {
 	segment: Segment | null;
 }
 
-/** A departure is impossible for this run or any longer one: a cell on it is held forever. */
+/** A departure is impossible for this run or any longer one: a cell on it is held from now on, forever. */
 const BLOCKED = -1;
+/** Safe intervals of a run's last cell tried per run, the earliest included. */
+const MAX_INTERVALS = 8;
 
 export class CooperativeAStar implements PathPlanner {
 	readonly name = 'cooperative-astar';
@@ -126,8 +128,8 @@ export class CooperativeAStar implements PathPlanner {
 			const id = open.pop() as number;
 			const n = nodes[id] as Node;
 			if (best.get(`${cellIndex(layout, n.cell)}:${n.heading}:${n.ivStart}`) !== n.t) continue;
-			if (sameCell(n.cell, goal) && n.ivEnd === null) return this.build(req, goal, nodes, id);
 			if (n.t > deadline) continue;
+			if (sameCell(n.cell, goal) && n.ivEnd === null) return this.build(req, goal, nodes, id);
 
 			for (const dh of [1, 3] as const) {
 				const t = n.t + turnT;
@@ -144,34 +146,46 @@ export class CooperativeAStar implements PathPlanner {
 				cells.push(next);
 				at = next;
 				const off = offsets(k);
-				const d = this.depart(n, cells, off, reservations, robotId);
-				if (d === BLOCKED) break;
-				if (d === null) continue;
 				const last = cells[k - 1] as Cell;
-				const iv = reservations.safeInterval(last, d + (off[k - 1] as number), robotId);
-				if (!iv) continue;
-				const times = off.map((o) => d + o);
-				push({
-					cell: last,
-					heading: n.heading,
-					t: times[k] as number,
-					ivStart: iv.start,
-					ivEnd: iv.end,
-					parent: id,
-					segment: { kind: 'run', heading: n.heading, cells: [...cells], times }
-				});
+				const enter = off[k - 1] as number;
+				// The earliest arrival, then one in each later safe interval of the last cell: an early
+				// arrival can land in a stretch that ends, where a later one may rest for good.
+				let earliest = n.t;
+				let blocked = false;
+				for (let tries = 0; tries < MAX_INTERVALS; tries++) {
+					const d = this.depart(n, cells, off, reservations, robotId, earliest);
+					if (d === BLOCKED) blocked = true;
+					if (d === BLOCKED || d === null || d > deadline) break;
+					const iv = reservations.safeInterval(last, d + enter, robotId);
+					if (!iv) break;
+					const times = off.map((o) => d + o);
+					push({
+						cell: last,
+						heading: n.heading,
+						t: times[k] as number,
+						ivStart: iv.start,
+						ivEnd: iv.end,
+						parent: id,
+						segment: { kind: 'run', heading: n.heading, cells: [...cells], times }
+					});
+					if (iv.end === null) break;
+					earliest = iv.end + 1 - enter;
+				}
+				if (blocked) break;
 			}
 		}
 		return null;
 	}
 
 	/**
-	 * The earliest tick a run through `cells` can set off from node `n`, or null if it can't
-	 * within the node's safe interval, or BLOCKED if a cell on it is held forever.
+	 * The earliest tick, from `earliest` on, a run through `cells` can set off from node `n`; null
+	 * if it can't within the node's safe interval, or BLOCKED if a cell on it is already held
+	 * forever, so no run through it can ever pass. A hold that starts later and never ends gives
+	 * null instead: a longer run moves faster and may pass before it starts.
 	 */
-	private depart(n: Node, cells: Cell[], off: number[], res: Reservations, self: number): number | null {
+	private depart(n: Node, cells: Cell[], off: number[], res: Reservations, self: number, earliest: number): number | null {
 		const k = cells.length;
-		let d = n.t;
+		let d = Math.max(n.t, earliest);
 		for (let guard = 0; guard < 10_000; guard++) {
 			// The robot holds its start cell until it reaches the next centre.
 			if (n.ivEnd !== null && d + (off[1] as number) > n.ivEnd) return null;
@@ -181,7 +195,7 @@ export class CooperativeAStar implements PathPlanner {
 				const to = d + (off[i < k ? i + 1 : k] as number);
 				const hit = res.conflict(cells[i - 1] as Cell, from, to, self);
 				if (!hit) continue;
-				if (hit.to === null) return BLOCKED;
+				if (hit.to === null) return hit.from <= n.t ? BLOCKED : null;
 				d = hit.to + 1 - (off[i - 1] as number);
 				moved = true;
 				break;

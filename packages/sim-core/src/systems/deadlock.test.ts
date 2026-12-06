@@ -1,6 +1,6 @@
 import { type Cell, parseLayout } from '@manufact/layouts';
 import { describe, expect, it } from 'vitest';
-import { createSim, insert, rows, type Sim } from '../index';
+import { createSim, insert, parkingSpots, rows, type Sim } from '../index';
 import { STUCK_TICKS } from './deadlock';
 
 /**
@@ -19,8 +19,8 @@ X.X.T>Q^X.X.X.
 `);
 
 /** Two robots placed by hand, each with a park task to `goal`, or none. */
-function scene(a: { at: Cell; goal: Cell | null }, b: { at: Cell; goal: Cell | null }): Sim {
-	const sim = createSim({ seed: 1, layout, settings: { robots: 2, podVisitsPerHour: 0 } });
+function scene(a: { at: Cell; goal: Cell | null }, b: { at: Cell; goal: Cell | null }, floor = layout): Sim {
+	const sim = createSim({ seed: 1, layout: floor, settings: { robots: 2, podVisitsPerHour: 0 } });
 	const { world } = sim.state;
 	for (const charger of rows(world.charger)) charger.robotId = null;
 	[a, b].forEach(({ at, goal }, i) => {
@@ -71,5 +71,27 @@ describe('deadlock recovery', () => {
 		expect(sim.events.ofType('RobotYielded').map((e) => e.refs[0]?.id)).toEqual([2]);
 		expect(cellOf(sim, 1)).toEqual({ x: 5, z: 2 });
 		expect(rows(sim.state.world.robot).every((r) => r.plan === null && r.stuckSince === null)).toBe(true);
+	});
+
+	it('breaks a cycle with a robot that can get out, not just the highest ID', () => {
+		// Robot 2 is deep in the pocket and wants out; robot 1 blocks its way and wants robot 2's cell.
+		// Robot 2 can't leave past robot 1, so robot 1 gives way instead.
+		const sim = scene({ at: { x: 2, z: 3 }, goal: { x: 3, z: 3 } }, { at: { x: 3, z: 3 }, goal: { x: 5, z: 2 } });
+		sim.step(STUCK_TICKS + 900);
+		expect(sim.events.ofType('DeadlockDetected').map((e) => e.robots)).toEqual([[1, 2]]);
+		expect(sim.events.ofType('RobotYielded').map((e) => e.refs[0]?.id)).toEqual([1]);
+		expect(cellOf(sim, 2)).toEqual({ x: 5, z: 2 });
+	});
+
+	it('only parks robots where they can get to and back from', () => {
+		// Without the move north from (4, 5), the dead end at (4, 4) can't be reached.
+		const blind = JSON.parse(JSON.stringify(layout)) as typeof layout;
+		blind.ways[5 * blind.width + 4] = (blind.ways[5 * blind.width + 4] as number) & ~1;
+		expect(parkingSpots(blind)).not.toContainEqual({ x: 4, z: 4 });
+		expect(parkingSpots(blind)).toContainEqual({ x: 5, z: 2 });
+		const sim = scene({ at: { x: 0, z: 1 }, goal: { x: 3, z: 3 } }, { at: { x: 2, z: 3 }, goal: null }, blind);
+		sim.step(STUCK_TICKS + 600);
+		expect(cellOf(sim, 1)).toEqual({ x: 3, z: 3 });
+		expect(cellOf(sim, 2)).toEqual({ x: 5, z: 2 });
 	});
 });

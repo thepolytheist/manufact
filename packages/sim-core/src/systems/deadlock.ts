@@ -4,14 +4,14 @@
  * in a cycle. After STUCK_TICKS of failed plans:
  * - an idle or parked robot in the way (on the route the stuck robot would take if it were alone)
  *   is sent to a parking spot off that route (`RobotYielded`);
- * - if stuck robots wait on each other in a cycle (`DeadlockDetected`), the highest-ID one not
- *   carrying a pod gives up its task and yields.
+ * - if stuck robots wait on each other in a cycle (`DeadlockDetected`), the highest-ID one that
+ *   carries no pod and can drive out to a free parking spot gives up its task and yields.
  * A robot that has been helped waits another STUCK_TICKS before anything more is done for it.
  */
 import type { Cell } from '@manufact/layouts';
 import type { Robot } from '../model';
-import { route } from '../nav/graph';
-import { freeSpot, goalsFor } from '../tasks/progress';
+import { EMPTY, route } from '../nav/graph';
+import { freeSpots, goalsFor } from '../tasks/progress';
 import { assignNew, at, emit, releaseTask, robotRef, type SystemContext, taskOf } from './context';
 
 /** Failed-plan time, in ticks, before a robot counts as stuck: 30 s at the default tick. */
@@ -68,20 +68,39 @@ export function resolveDeadlocks(ctx: SystemContext): void {
 		if (!at_ || !chain.includes(at_)) continue;
 		const cycle = chain.slice(chain.indexOf(at_)).sort((a, b) => a.id - b.id);
 		emit(ctx, 'DeadlockDetected', cycle.map(robotRef), { robots: cycle.map((r) => r.id) });
-		const breaker = [...cycle].reverse().find((r) => r.podId === null && r.busyUntil === null);
-		if (breaker) {
+		// The highest-ID member that carries no pod and can actually get out to a free spot.
+		for (const breaker of [...cycle].reverse()) {
+			if (breaker.podId !== null || breaker.busyUntil !== null) continue;
+			const spot = escapeSpot(ctx, breaker, avoidAll);
+			if (!spot) continue;
 			const task = taskOf(ctx, breaker);
 			if (task) releaseTask(ctx, breaker, task, 'deadlock');
-			yieldRobot(ctx, breaker, (cycle.find((r) => r !== breaker) as Robot).id, avoidAll);
+			sendToSpot(ctx, breaker, spot, (cycle.find((r) => r !== breaker) as Robot).id);
+			break;
 		}
 		for (const r of cycle) r.stuckSince = ctx.now;
 	}
 }
 
-/** Sends `robot` to a free parking spot `avoid` doesn't rule out. Returns false if there is none. */
+/**
+ * The nearest free parking spot `avoid` doesn't rule out that `robot` can drive to past the robots
+ * resting where they are; null if there is none.
+ */
+function escapeSpot(ctx: SystemContext, robot: Robot, avoid: (c: Cell) => boolean): Cell | null {
+	const others = Object.values(ctx.state.world.robot.rows).filter((r) => r.id !== robot.id && r.plan === null);
+	const clear = (c: Cell) => !others.some((r) => at(r.cell, c));
+	return freeSpots(ctx, robot.cell, avoid).find((spot) => route(ctx.layout, robot.cell, spot, EMPTY, clear) !== null) ?? null;
+}
+
+/** Sends `robot` to a free parking spot it can reach. Returns false, changing nothing, if there is none. */
 function yieldRobot(ctx: SystemContext, robot: Robot, forRobot: number, avoid: (c: Cell) => boolean): boolean {
-	const spot = freeSpot(ctx, robot.cell, avoid);
+	const spot = escapeSpot(ctx, robot, avoid);
 	if (!spot) return false;
+	sendToSpot(ctx, robot, spot, forRobot);
+	return true;
+}
+
+function sendToSpot(ctx: SystemContext, robot: Robot, spot: Cell, forRobot: number): void {
 	const task = taskOf(ctx, robot);
 	if (task) delete ctx.state.world.task.rows[task.id];
 	robot.taskId = null;
@@ -89,5 +108,4 @@ function yieldRobot(ctx: SystemContext, robot: Robot, forRobot: number, avoid: (
 	robot.stuckSince = null;
 	assignNew(ctx, robot, 'yield', { phase: 'toSpot', spot });
 	emit(ctx, 'RobotYielded', [robotRef(robot), { kind: 'robot', id: forRobot }], { forRobot });
-	return true;
 }
