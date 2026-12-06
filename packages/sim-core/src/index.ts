@@ -32,6 +32,7 @@ export * from './seed';
 export * from './settings';
 export * from './store';
 export * from './tasks/allocator';
+export * from './tasks/spots';
 
 /** Version of the simulation engine, recorded in scenarios and replays. */
 export const ENGINE_VERSION = '0.1.0';
