@@ -1,6 +1,10 @@
 import { parseLayout, presetLayout } from '@manufact/layouts';
 import { describe, expect, it } from 'vitest';
 import { createSim, idleDrain, insert, type Plan, rows, runTicks, type SimEvent, type TaskAllocator } from '../index';
+import { createWorld } from '../model';
+import { Rng } from '../rng';
+import { seedWorld } from '../seed';
+import { DEFAULT_SETTINGS } from '../settings';
 import { parkingSpots } from './spots';
 
 const layout = presetLayout('small');
@@ -253,6 +257,15 @@ X.X.QvQ^X.X.
 X.X.T>Q^X.X.
 `);
 		expect(() => createSim({ seed: 2, layout: loop, settings: { robots: 2 } })).toThrow(/1 parking spots, too few for 2 robots/);
+	});
+
+	it('refuses a fleet before seeding anything, so the world and streams are untouched', () => {
+		const world = createWorld();
+		const rng = Rng.stream(1, 'inventory');
+		const before = [...rng.state];
+		expect(() => seedWorld(world, layout, { ...DEFAULT_SETTINGS, robots: 10_000 }, rng, Rng.stream(1, 'robots'))).toThrow(RangeError);
+		expect(world).toEqual(createWorld());
+		expect(rng.state).toEqual(before);
 	});
 
 	it('lets a robot resting on a free charger take that charger', () => {

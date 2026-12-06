@@ -20,7 +20,16 @@ const MAX_BIN_QTY = 20;
  */
 export function seedWorld(world: World, layout: Layout, settings: SimSettings, rng: Rng, robotRng: Rng): void {
 	validateSettings(settings);
+	// Every check that can refuse the inputs runs before anything is inserted or drawn, so a
+	// refused call leaves the world and both random streams untouched.
 	if (layout.stations.length === 0) throw new RangeError('layout has no stations');
+	const highway = layout.zones.flatMap((zone, i) => (zone === 'highway' ? [{ x: i % layout.width, z: Math.floor(i / layout.width) }] : []));
+	const starts = [...layout.chargers, ...highway];
+	if (settings.robots > starts.length) throw new RangeError(`layout has room for ${starts.length} robots, asked for ${settings.robots}`);
+	// Robots wait for work on parking spots. Chargers don't count: a robot that has finished
+	// charging must have a spot to leave for, or it blocks the charger for good.
+	const spots = parkingSpots(layout).length;
+	if (settings.robots > spots) throw new RangeError(`layout has ${spots} parking spots, too few for ${settings.robots} robots`);
 	layout.stations.forEach((spot, i) => {
 		insert(world.station, {
 			kind: 'pick',
@@ -54,13 +63,6 @@ export function seedWorld(world: World, layout: Layout, settings: SimSettings, r
 
 	// Robots start docked on chargers, then on highway cells in row-major order.
 	const chargers = Object.values(world.charger.rows);
-	const highway = layout.zones.flatMap((zone, i) => (zone === 'highway' ? [{ x: i % layout.width, z: Math.floor(i / layout.width) }] : []));
-	const starts = [...layout.chargers, ...highway];
-	if (settings.robots > starts.length) throw new RangeError(`layout has room for ${starts.length} robots, asked for ${settings.robots}`);
-	// Robots wait for work on parking spots. Chargers don't count: a robot that has finished
-	// charging must have a spot to leave for, or it blocks the charger for good.
-	const spots = parkingSpots(layout).length;
-	if (settings.robots > spots) throw new RangeError(`layout has ${spots} parking spots, too few for ${settings.robots} robots`);
 	for (let i = 0; i < settings.robots; i++) {
 		const cell = starts[i]!;
 		const charger = chargers[i];
