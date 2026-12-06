@@ -23,12 +23,13 @@ import { get, insert, rows, type Table } from '../store';
 import { emit, type SystemContext } from '../systems/context';
 import { FAULT_CATALOG, ITEM_FAULTS } from './catalog';
 import type { FaultHandler, FaultTarget } from './handlers';
+import { ROBOT_HANDLERS } from './robot';
 
 /** Technicians' walking speed, metres per second. */
 export const TECH_SPEED = 1.2;
 
-/** Hooks per fault type; types not listed use the defaults. Filled in by the fault modules. */
-export const HANDLERS: Partial<Record<FaultType, FaultHandler>> = {};
+/** Hooks per fault type; types not listed use the defaults. */
+export const HANDLERS: Partial<Record<FaultType, FaultHandler>> = { ...ROBOT_HANDLERS };
 
 const handler = (type: FaultType): FaultHandler => HANDLERS[type] ?? {};
 

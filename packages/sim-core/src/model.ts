@@ -205,8 +205,8 @@ export type FaultType =
  */
 export type FaultPhase = 'scheduled' | 'active' | 'detected' | 'recovering' | 'resolved';
 
-/** Who started it: a person (now or at a set tick), or the background fault rates. */
-export type FaultSource = 'manual' | 'scheduled' | 'random';
+/** Who started it: a person (now or at a set tick), the background fault rates, or the sim itself (a battery running flat). */
+export type FaultSource = 'manual' | 'scheduled' | 'random' | 'system';
 
 export interface Fault {
 	id: number;

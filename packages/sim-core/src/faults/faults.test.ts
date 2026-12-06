@@ -40,11 +40,18 @@ describe('fault lifecycle', () => {
 		const fault = get(s.state.world.fault, 1);
 		expect(fault?.phase).toBe('active');
 		until(s, () => fault?.phase === 'resolved');
-		expect(faultEvents(s)).toEqual(['FaultInjected', 'FaultDetected', 'TechnicianDispatched', 'FaultRecovering', 'FaultResolved']);
+		expect(faultEvents(s)).toEqual([
+			'FaultInjected',
+			'RobotStopped',
+			'FaultDetected',
+			'TechnicianDispatched',
+			'FaultRecovering',
+			'FaultResolved'
+		]);
 
 		const { tickMs } = s.state.clock;
 		const dispatched = s.events.ofType('TechnicianDispatched')[0];
-		expect(fault?.detectedTick).toBe(3 + ticksFor(s.state.settings.faultDetectMs, tickMs));
+		expect(fault?.detectedTick).toBe((fault?.startTick as number) + ticksFor(s.state.settings.faultDetectMs, tickMs));
 		expect(fault?.recoveringTick).toBe(dispatched?.arriveTick);
 		expect(fault?.resolvedTick).toBe((fault?.recoveringTick as number) + ticksFor(FAULT_CATALOG.robotStall.repairMs, tickMs));
 		expect(fault?.cancelled).toBe(false);
@@ -54,7 +61,7 @@ describe('fault lifecycle', () => {
 		expect(tech?.faultId).toBeNull();
 		expect(tech?.to).toEqual(tech?.home);
 
-		const minutes = (((fault?.resolvedTick as number) - 3) * tickMs) / 60_000;
+		const minutes = (((fault?.resolvedTick as number) - (fault?.startTick as number)) * tickMs) / 60_000;
 		expect(metricsSummary(s.state).faultMttrMinutes).toBe(Math.round(minutes * 10) / 10);
 	});
 
@@ -65,7 +72,7 @@ describe('fault lifecycle', () => {
 		const fault = get(s.state.world.fault, 1);
 		until(s, () => fault?.phase === 'resolved');
 		expect(fault?.technicianId).toBeNull();
-		expect(faultEvents(s)).toEqual(['FaultInjected', 'FaultDetected', 'FaultRecovering', 'FaultResolved']);
+		expect(faultEvents(s)).toEqual(['FaultInjected', 'RobotStopped', 'FaultDetected', 'FaultRecovering', 'FaultResolved']);
 	});
 
 	it('starts a scheduled fault at its tick', () => {

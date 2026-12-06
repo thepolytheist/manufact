@@ -66,6 +66,8 @@ export function describeEvent(event: SimEvent, subject: EntityRef | null = null)
 			return with_(`Charged to ${pct(event.battery)}`);
 		case 'BatteryDepleted':
 			return 'Battery ran flat';
+		case 'RobotStopped':
+			return with_(`Stopped: ${FAULT_CATALOG[event.fault].label.toLowerCase()}`);
 		case 'RobotStuck':
 			return `Stuck since tick ${event.sinceTick}`;
 		case 'DeadlockDetected':

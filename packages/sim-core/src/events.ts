@@ -43,6 +43,8 @@ export interface EventPayloads {
 	ChargingStarted: { battery: number };
 	ChargingFinished: { battery: number };
 	BatteryDepleted: Record<string, never>;
+	/** A robot fault took hold: the robot stopped where it came to rest. */
+	RobotStopped: { fault: FaultType };
 	/** A robot has failed to find a path for a while. */
 	RobotStuck: { sinceTick: number };
 	/** Robots waiting on each other in a cycle. */

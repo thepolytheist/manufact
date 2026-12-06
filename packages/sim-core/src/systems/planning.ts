@@ -4,6 +4,7 @@
  * before the next robot plans. A robot that can't find a path waits and tries again.
  */
 import { zoneAt } from '@manufact/layouts';
+import { effectiveKin } from '../faults/robot';
 import { Reservations } from '../nav/reservations';
 import { goalsFor } from '../tasks/progress';
 import { type SystemContext, taskOf } from './context';
@@ -27,7 +28,7 @@ export function planPaths(ctx: SystemContext): void {
 	for (const { robot, goals, mode } of needs) {
 		reservations.removeRobot(robot.id);
 		const plan = ctx.planner.plan(
-			{ robotId: robot.id, from: robot.cell, heading: robot.heading, now: ctx.now, goals, mode, kin: robot.kin },
+			{ robotId: robot.id, from: robot.cell, heading: robot.heading, now: ctx.now, goals, mode, kin: effectiveKin(ctx.state, robot) },
 			{ layout: ctx.layout, reservations, tickMs: clock.tickMs }
 		);
 		if (plan && plan.segments.length > 0) {

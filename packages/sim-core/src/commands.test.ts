@@ -192,11 +192,12 @@ describe('command intake', () => {
 				technicianId: null,
 				repairDue: null,
 				orderId: null,
-				cell: null
+				cell: { x: 9, z: 0 }
 			}
 		]);
 		expect(sim.state.world.robot.rows[2]?.faultId).toBe(1);
-		expect(sim.events.timeline({ kind: 'robot', id: 2 }).map((e) => e.type)).toEqual(['FaultInjected']);
+		// The robot was at rest, so it stopped as soon as the fault took effect.
+		expect(sim.events.timeline({ kind: 'robot', id: 2 }).map((e) => e.type)).toEqual(['FaultInjected', 'RobotStopped']);
 	});
 
 	it('records a command before emitting the events it causes', () => {
