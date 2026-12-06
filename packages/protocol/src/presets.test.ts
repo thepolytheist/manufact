@@ -1,3 +1,4 @@
+import { DEFAULT_SETTINGS } from '@manufact/sim-core';
 import { describe, expect, it } from 'vitest';
 import { matchingPreset, SCENARIO_PRESETS, scenarioPreset } from './presets';
 import { presetScenario } from './scenario';
@@ -22,5 +23,11 @@ describe('built-in scenarios', () => {
 		expect(matchingPreset(presetScenario('small'))?.id).toBe('small');
 		expect(matchingPreset({ ...faults, seed: 1 })).toBeUndefined();
 		expect(SCENARIO_PRESETS.every((p) => matchingPreset(p.scenario)?.id === p.id)).toBe(true);
+	});
+
+	it('match a setting restored to its default, but not a changed one', () => {
+		const small = presetScenario('small');
+		expect(matchingPreset({ ...small, settings: { ordersPerHour: DEFAULT_SETTINGS.ordersPerHour } })?.id).toBe('small');
+		expect(matchingPreset({ ...small, settings: { ordersPerHour: DEFAULT_SETTINGS.ordersPerHour + 60 } })).toBeUndefined();
 	});
 });

@@ -78,8 +78,13 @@ export function metricsCsv(series: readonly MetricSample[], tickMs: number): str
 		const from = i >= 60 ? hourAgo : series[0]?.minute === 1 ? undefined : series[0];
 		const spanHours = (s.minute - (from?.minute ?? 0)) / 60;
 		const rate = (key: 'ordersShipped' | 'picks') => (spanHours > 0 ? (s[key] - base(key, from)) / spanHours : null);
-		const shipped = s.ordersShipped - base('ordersShipped', prev);
-		const robots = (['robotWorking', 'robotCharging', 'robotFaulted', 'robotOther'] as const).map((k) => s[k] - base(k, prev));
+		// The minute before is known unless the series was capped: the first sample kept then has
+		// none, and its per-minute cells stay empty rather than counting from zero.
+		const known = prev !== undefined || s.minute === 1;
+		const shipped = known ? s.ordersShipped - base('ordersShipped', prev) : 0;
+		const robots = (['robotWorking', 'robotCharging', 'robotFaulted', 'robotOther'] as const).map((k) =>
+			known ? s[k] - base(k, prev) : 0
+		);
 		const robotTotal = robots.reduce((a, b) => a + b, 0);
 		const share = (n: number, total: number) => (total > 0 ? n / total : null);
 		return [
@@ -100,7 +105,7 @@ export function metricsCsv(series: readonly MetricSample[], tickMs: number): str
 			share(robots[0] as number, robotTotal),
 			share(robots[1] as number, robotTotal),
 			share(robots[2] as number, robotTotal),
-			share(s.stationIdle - base('stationIdle', prev), s.stationTicks - base('stationTicks', prev)),
+			known ? share(s.stationIdle - base('stationIdle', prev), s.stationTicks - base('stationTicks', prev)) : null,
 			s.faultsActive,
 			s.faultsResolved
 		];

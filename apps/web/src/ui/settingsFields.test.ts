@@ -1,3 +1,4 @@
+import { FLOOR_LIMITS, maxStations } from '@manufact/layouts';
 import { FLOOR_KEYS, presetScenario } from '@manufact/protocol';
 import { SETTING_KEYS } from '@manufact/sim-core';
 import { describe, expect, it } from 'vitest';
@@ -11,6 +12,7 @@ import {
 	pickersFrom,
 	readField,
 	rebase,
+	stationLimit,
 	toDisplay,
 	writeField
 } from './settingsFields';
@@ -45,6 +47,12 @@ describe('display units', () => {
 		expect(toDisplay(cutoff, 14_400_000)).toBe(4);
 		expect(fromDisplay(cutoff, 4)).toBe(14_400_000);
 	});
+
+	it('keeps exact values for fields with no unit conversion', () => {
+		const seed = field('run.seed');
+		expect(toDisplay(seed, 1234567890123)).toBe(1234567890123);
+		expect(fromDisplay(seed, 1234567890123)).toBe(1234567890123);
+	});
 });
 
 describe('draft logic', () => {
@@ -71,8 +79,17 @@ describe('draft logic', () => {
 	});
 
 	it('maps per-station pickers to and from the settings list', () => {
-		expect(pickerSlots(['arm'], 3)).toEqual(['arm', '', '']);
+		expect(pickerSlots(['arm'], 3, 8)).toEqual(['arm', '', '']);
 		expect(pickersFrom(['', 'arm', ''], 'human')).toEqual(['human', 'arm']);
 		expect(pickersFrom(['', ''], 'human')).toEqual([]);
+	});
+
+	it('gives no picker slots for a station count the floor cannot take', () => {
+		expect(pickerSlots([], 4294967296, 8)).toEqual([]);
+		expect(pickerSlots([], 9, 8)).toEqual([]);
+		expect(pickerSlots([], 0, 8)).toEqual([]);
+		expect(pickerSlots([], 2.5, 8)).toEqual([]);
+		expect(stationLimit(24)).toBe(maxStations(24));
+		expect(stationLimit(1e9)).toBe(maxStations(FLOOR_LIMITS.maxCells));
 	});
 });

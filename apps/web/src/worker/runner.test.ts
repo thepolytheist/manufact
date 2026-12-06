@@ -2,6 +2,7 @@ import { gridSize } from '@manufact/layouts';
 import { presetScenario, readRobot, robotCount, type Scenario, type WorkerMessage } from '@manufact/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { CADENCE, MAX_GAP_MS, Runner, STEP_BUDGET_MS } from './runner';
+import { orderCounts } from './views';
 
 /** Set to make the next `staticWorld` call throw, as a broken floor would. */
 const broken = vi.hoisted(() => ({ world: false }));
@@ -250,6 +251,30 @@ describe('Runner', () => {
 		).toEqual([]);
 	});
 
+	it('keeps order counts from events that match a full count, through faults and re-picks', () => {
+		let wall = 1000;
+		const diffs: Extract<WorkerMessage, { type: 'diff' }>[] = [];
+		const runner = new Runner({ post: (m) => m.type === 'diff' && diffs.push(m), now: () => wall });
+		const settings = { ...SCENARIO.settings, mislabelRate: 0.05, robotFaultsPerHour: 6, stationFaultsPerHour: 2, humanErrorRate: 0.02 };
+		runner.handle({ type: 'load', scenario: { ...SCENARIO, speed: 1000, settings } });
+		let checked = 0;
+		let exceptions = 0;
+		// Two sim-hours (a diff each 250 ms of wall time, about 28), comparing each diff with a full count of the state it was made from.
+		while ((runner.current?.state.clock.tick ?? 0) < 72_000) {
+			wall += 20;
+			const before = diffs.length;
+			runner.loop();
+			const state = runner.current?.state;
+			if (diffs.length > before && state) {
+				expect(diffs.at(-1)?.orderCounts).toEqual(orderCounts(state));
+				exceptions = Math.max(exceptions, state.metrics.ordersException);
+				checked++;
+			}
+		}
+		expect(checked).toBeGreaterThan(20);
+		expect(exceptions).toBeGreaterThan(0);
+	}, 60_000);
+
 	it('answers an export with the CSV asked for', () => {
 		const { loaded, run, runner, of } = setup();
 		loaded({ ...SCENARIO, speed: 100 });
@@ -307,6 +332,27 @@ describe('Runner', () => {
 		wall += 100;
 		runner.loop();
 		expect(runner.running).toBe(true);
+	});
+
+	it('stops when telling the page about an applied change fails, rather than calling it a refused command', () => {
+		let wall = 1000;
+		const posts: WorkerMessage[] = [];
+		const runner = new Runner({
+			post: (m) => {
+				if (m.type === 'scenario') throw new Error('postMessage failed');
+				posts.push(m);
+			},
+			now: () => wall
+		});
+		runner.handle({ type: 'load', scenario: SCENARIO });
+		runner.loop();
+		runner.handle({ type: 'updateSettings', settings: { ordersPerHour: 90 } });
+		wall += 100;
+		expect(() => runner.loop()).not.toThrow();
+		const errors = posts.filter((m): m is Extract<WorkerMessage, { type: 'error' }> => m.type === 'error');
+		expect(errors).toEqual([expect.objectContaining({ message: expect.stringContaining('postMessage failed'), fatal: true })]);
+		expect(errors[0]?.message).not.toContain('command refused');
+		expect(runner.running).toBe(false);
 	});
 
 	it('keeps the current run when a new one fails to build', () => {

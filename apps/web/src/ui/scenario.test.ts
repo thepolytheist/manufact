@@ -46,6 +46,13 @@ describe('parseScenario', () => {
 		expect(parseScenario('?chargeTarget=0.2').notices).toEqual([expect.stringContaining('above chargeThreshold')]);
 	});
 
+	it('reads values that depend on each other as a set, whatever their order', () => {
+		const settings = { chargeThreshold: 0.96, chargeTarget: 0.99 };
+		const scenario = { ...presetScenario('small'), settings };
+		expect(scenarioSearch(scenario)).toBe('?chargeThreshold=0.96&chargeTarget=0.99');
+		expect(parseScenario(scenarioSearch(scenario))).toEqual({ scenario, notices: [] });
+	});
+
 	it('refuses an order rate above one order per tick', () => {
 		expect(parseScenario('?ordersPerHour=36000').notices).toEqual([]);
 		expect(parseScenario('?ordersPerHour=36001').notices).toEqual([expect.stringContaining('at most 36000')]);

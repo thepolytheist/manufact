@@ -3,11 +3,19 @@
  * `?preset=large&width=120&robots=200&ordersPerHour=1000&seed=7`. `preset` picks the starting
  * floor; floor fields, `seed`, `speed`, `tickMs` and any setting override it. Anything missing
  * uses the default; anything the scenario schema refuses is ignored with a notice, so a typo
- * never leaves a blank page.
+ * never leaves a blank page. Parameters are checked together, so whatever `scenarioSearch`
+ * writes for a valid scenario reads back as the same scenario.
  */
 import { LAYOUT_PRESETS, type LayoutPreset, presetOptions } from '@manufact/layouts';
-import { parseScenario as checkScenario, FLOOR_KEYS, presetScenario, type Scenario } from '@manufact/protocol';
-import { SETTING_KEYS, type SimSettings } from '@manufact/sim-core';
+import {
+	parseScenario as checkScenario,
+	FLOOR_KEYS,
+	floorFieldProblem,
+	presetScenario,
+	runFieldProblem,
+	type Scenario
+} from '@manufact/protocol';
+import { SETTING_KEYS, type SimSettings, settingProblem } from '@manufact/sim-core';
 
 export const DEFAULT_SCENARIO: Scenario = presetScenario('small');
 
@@ -28,33 +36,79 @@ function settingValue(key: keyof SimSettings, raw: string): unknown {
 
 const numberValue = (raw: string): number => (raw.trim() === '' ? Number.NaN : Number(raw));
 
+/** One URL parameter, as the change it makes to a scenario. */
+interface Param {
+	name: string;
+	/** Where its problems are reported, as the schema names it: `seed`, `floor.width`, `settings.robots`. */
+	path: string;
+	problem: string | null;
+	apply: (scenario: Scenario) => Scenario;
+}
+
 export function parseScenario(search: string): ParsedScenario {
 	const params = new URLSearchParams(search);
 	const notices: string[] = [];
 	const preset = params.get('preset');
-	let scenario = DEFAULT_SCENARIO;
+	let base = DEFAULT_SCENARIO;
 	if (preset !== null) {
-		if ((LAYOUT_PRESETS as readonly string[]).includes(preset)) scenario = presetScenario(preset as LayoutPreset);
+		if ((LAYOUT_PRESETS as readonly string[]).includes(preset)) base = presetScenario(preset as LayoutPreset);
 		else notices.push(`Ignored preset=${preset}: use ${LAYOUT_PRESETS.join(', ')}.`);
 	}
-	// One parameter at a time, each checked with everything accepted before it, so a bad one is
-	// dropped alone. Floor first: whether a robot count fits depends on the floor.
-	const attempt = (name: string, next: Scenario) => {
-		const result = checkScenario(next);
-		if (result.ok) scenario = result.scenario;
-		else notices.push(`Ignored ${name}=${params.get(name)}: ${result.problems.join('; ')}.`);
-	};
+	const ignore = (name: string, problems: string) => notices.push(`Ignored ${name}=${params.get(name)}: ${problems}.`);
+
+	// Pass 1: each parameter on its own (type and range), without building a floor.
+	const found: Param[] = [];
 	for (const key of FLOOR_KEYS) {
 		const raw = params.get(key);
-		if (raw !== null) attempt(key, { ...scenario, floor: { ...scenario.floor, [key]: numberValue(raw) } });
+		if (raw === null) continue;
+		const value = numberValue(raw);
+		found.push({
+			name: key,
+			path: `floor.${key}`,
+			problem: floorFieldProblem(key, value),
+			apply: (s) => ({ ...s, floor: { ...s.floor, [key]: value } })
+		});
 	}
 	for (const key of RUN_KEYS) {
 		const raw = params.get(key);
-		if (raw !== null) attempt(key, { ...scenario, [key]: numberValue(raw) });
+		if (raw === null) continue;
+		const value = numberValue(raw);
+		found.push({ name: key, path: key, problem: runFieldProblem(key, value), apply: (s) => ({ ...s, [key]: value }) });
 	}
 	for (const key of SETTING_KEYS) {
 		const raw = params.get(key);
-		if (raw !== null) attempt(key, { ...scenario, settings: { ...scenario.settings, [key]: settingValue(key, raw) } });
+		if (raw === null) continue;
+		const value = settingValue(key, raw);
+		found.push({
+			name: key,
+			path: `settings.${key}`,
+			problem: settingProblem(key, value),
+			apply: (s) => ({ ...s, settings: { ...s.settings, [key]: value } })
+		});
+	}
+	const valid = found.filter((p) => {
+		if (p.problem !== null) ignore(p.name, `${p.path}: ${p.problem}`);
+		return p.problem === null;
+	});
+
+	// Pass 2: all of them together, so values that depend on each other (a charge threshold and
+	// target, robots and floor size) are judged as a set, and the floor is built once.
+	const whole = checkScenario(valid.reduce((s, p) => p.apply(s), base));
+	if (whole.ok) return { scenario: whole.scenario, notices };
+
+	// Some combination doesn't work: add them one at a time, each checked with everything accepted
+	// before it, so a bad one is dropped alone. One that fails is tried again at the end, after the
+	// values it may depend on (the floor comes first: whether a robot count fits depends on it).
+	let scenario = base;
+	const tryAdd = (p: Param) => {
+		const result = checkScenario(p.apply(scenario));
+		if (result.ok) scenario = result.scenario;
+		return result;
+	};
+	const retry = valid.filter((p) => !tryAdd(p).ok);
+	for (const p of retry) {
+		const result = tryAdd(p);
+		if (!result.ok) ignore(p.name, result.problems.join('; '));
 	}
 	return { scenario, notices };
 }

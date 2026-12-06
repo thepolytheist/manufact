@@ -97,6 +97,28 @@ describe('run exports', () => {
 		}
 	});
 
+	it('leaves per-minute cells empty for the first sample kept after the cap', () => {
+		const full = metricsCsv(sim.state.metrics.series, sim.state.clock.tickMs);
+		// As if the cap had dropped the first 30 minutes.
+		const capped = parseCsv(metricsCsv(sim.state.metrics.series.slice(30), sim.state.clock.tickMs));
+		const col = (name: (typeof METRICS_HEADER)[number]) => METRICS_HEADER.indexOf(name);
+		const first = capped[1] as string[];
+		expect(first[col('minute')]).toBe('31');
+		for (const name of [
+			'cycle_time_mean_min_shipped_this_minute',
+			'cycle_time_max_min_shipped_this_minute',
+			'robot_working_share_this_minute',
+			'station_idle_share_this_minute'
+		] as const) {
+			expect(first[col(name)]).toBe('');
+		}
+		// Every later row still has its minute before, and is as in the full file (but for the hourly
+		// rates, which can only look back as far as the samples kept).
+		const rates = [col('orders_per_hour_rolling_60min'), col('lines_per_hour_rolling_60min')];
+		const unrated = (rows: string[][]) => rows.map((r) => r.filter((_, i) => !rates.includes(i)));
+		expect(unrated(capped.slice(2))).toEqual(unrated(parseCsv(full).slice(32)));
+	});
+
 	it('the orders CSV has every order, from the sim state', () => {
 		const records = parseCsv(ordersCsv(sim.state));
 		expect(records[0]).toEqual([...ORDERS_HEADER]);

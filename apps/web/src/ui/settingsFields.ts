@@ -3,6 +3,7 @@
  * value is displayed, and whether changing it needs a restart. Also the pure draft logic the
  * panel uses: reading and writing a field of a scenario, and working out what an edit changes.
  */
+import { FLOOR_LIMITS, maxStations } from '@manufact/layouts';
 import { type FloorKey, floorFieldProblem, runFieldProblem, type Scenario } from '@manufact/protocol';
 import {
 	ALLOCATOR_NAMES,
@@ -168,14 +169,14 @@ export function fieldProblem(ref: FieldRef, value: unknown): string | null {
 	return settingProblem(ref.key, value);
 }
 
-/** A stored number as it is shown, rounded so unit conversions don't show float noise. */
+/** A stored number as it is shown, rounded so unit conversions don't show float noise. A field with no unit conversion shows its exact value. */
 export function toDisplay(field: Field, value: number): number {
-	return Number((value * (field.scale ?? 1)).toPrecision(12));
+	return field.scale === undefined ? value : Number((value * field.scale).toPrecision(12));
 }
 
-/** A typed number back in stored units. */
+/** A typed number back in stored units; exact for a field with no unit conversion (a 13-digit seed, say). */
 export function fromDisplay(field: Field, shown: number): number {
-	return Number((shown / (field.scale ?? 1)).toPrecision(12));
+	return field.scale === undefined ? shown : Number((shown / field.scale).toPrecision(12));
 }
 
 export interface Changes {
@@ -217,8 +218,15 @@ export function rebase(before: Scenario, draft: Scenario, after: Scenario): Scen
 }
 
 /** The pickers list for `stations` stations: one entry per station, '' meaning "use the default picker". */
-export function pickerSlots(pickers: readonly Picker[], stations: number): (Picker | '')[] {
+export function pickerSlots(pickers: readonly Picker[], stations: number, limit: number): (Picker | '')[] {
+	// A draft can hold any number while it is typed; only a valid station count gets one slot each.
+	if (!Number.isInteger(stations) || stations < 1 || stations > limit) return [];
 	return Array.from({ length: stations }, (_, i) => pickers[i] ?? '');
+}
+
+/** The most pick stations a draft floor can have: its width's limit, or the widest floor's while the width is invalid. */
+export function stationLimit(width: number): number {
+	return maxStations(floorFieldProblem('width', width) === null ? width : FLOOR_LIMITS.maxCells);
 }
 
 /** A pickers list from per-station choices, trimmed of trailing defaults. A default before a set entry takes the default picker. */

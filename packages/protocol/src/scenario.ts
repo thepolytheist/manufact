@@ -112,7 +112,13 @@ const SettingsSchema = z
 			[K in keyof SimSettings]: z.ZodOptional<z.ZodType<SimSettings[K]>>;
 		}
 	)
-	.strict();
+	.strict()
+	// A setting is either given or left out; one present as `undefined` would replace its default.
+	.superRefine((settings, ctx) => {
+		for (const [key, value] of Object.entries(settings)) {
+			if (value === undefined) ctx.addIssue({ code: 'custom', path: [key], message: 'must be a value; leave it out for the default' });
+		}
+	});
 
 /** The shape of a scenario, field by field. `ScenarioSchema` adds the checks across fields. */
 export const ScenarioShape = z

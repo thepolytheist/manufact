@@ -15,8 +15,10 @@ import {
 export interface Options {
 	preset: LayoutPreset;
 	seed: number;
-	/** How long to run, in ticks. `--hours` is converted to ticks. */
+	/** How long to run, in ticks. With `--hours`, this is the count at the default 100 ms tick; `run` recounts it for the scenario's tick. */
 	ticks: number;
+	/** How long to run in sim hours, from `--hours`. */
+	hours?: number;
 	/** Path of a JSONL command log to replay, one CommandRecord per line. */
 	commands?: string;
 	/** Settings over the defaults, from `--robots` and `--orders-per-hour`. */
@@ -61,7 +63,12 @@ const FLAGS = ['--preset', '--seed', '--ticks', '--hours', '--commands', '--robo
 const SCENARIO_FLAGS = ['--preset', '--seed', '--robots', '--orders-per-hour'];
 
 /** Ticks per simulated hour at the default 100 ms tick. */
-const TICKS_PER_HOUR = 36_000;
+const DEFAULT_TICK_MS = 100;
+
+/** Sim hours as whole ticks of `tickMs`. */
+export function hoursToTicks(hours: number, tickMs: number): number {
+	return Math.round((hours * 3_600_000) / tickMs);
+}
 
 function number(flag: string, value: string, check: (n: number) => boolean, what: string): number {
 	// Number('') and Number('  ') are 0, so reject blank operands before converting.
@@ -104,11 +111,13 @@ export function parseArgs(argv: readonly string[]): Options {
 		} else {
 			if (duration && duration !== flag) throw new Error(`Use --ticks or --hours, not both.\n${USAGE}`);
 			duration = flag;
-			opts.ticks =
-				flag === '--ticks'
-					? number(flag, value, (n) => Number.isSafeInteger(n) && n >= 0, 'a non-negative integer up to 2^53 - 1')
-					: Math.round(TICKS_PER_HOUR * number(flag, value, (n) => Number.isFinite(n) && n >= 0, 'a non-negative number'));
-			if (!Number.isSafeInteger(opts.ticks)) throw new Error(`${flag} ${value} is too long a run.\n${USAGE}`);
+			if (flag === '--ticks') {
+				opts.ticks = number(flag, value, (n) => Number.isSafeInteger(n) && n >= 0, 'a non-negative integer up to 2^53 - 1');
+			} else {
+				opts.hours = number(flag, value, (n) => Number.isFinite(n) && n >= 0, 'a non-negative number');
+				opts.ticks = hoursToTicks(opts.hours, DEFAULT_TICK_MS);
+				if (!Number.isSafeInteger(opts.ticks)) throw new Error(`${flag} ${value} is too long a run.\n${USAGE}`);
+			}
 		}
 	}
 	const clash = SCENARIO_FLAGS.find((f) => seen.has(f));
@@ -152,15 +161,17 @@ export function parseCommandLog(text: string): CommandRecord[] {
 
 /** Run a headless simulation of `scenario` (by default the one the flags describe) and return its summary. */
 export function run(opts: Options, replay: readonly CommandRecord[] = [], scenario: Scenario = scenarioFromFlags(opts)): Summary {
-	if (!Number.isSafeInteger(opts.ticks) || opts.ticks < 0) {
-		throw new RangeError(`ticks must be a non-negative safe integer, got ${opts.ticks}`);
+	// Hours count in the scenario's own tick, which a scenario file may set to something other than 100 ms.
+	const ticks = opts.hours === undefined ? opts.ticks : hoursToTicks(opts.hours, scenario.tickMs);
+	if (!Number.isSafeInteger(ticks) || ticks < 0) {
+		throw new RangeError(`ticks must be a non-negative safe integer, got ${ticks}`);
 	}
 	const sim = createSim({ ...simOptions(scenario), replay });
 	// A scenario's speed only paces a live view; headless runs as fast as it can, so it is ignored.
 	const lowest = () => Math.min(1, ...Object.values(sim.state.world.robot.rows).map((r) => r.battery));
 	let minBattery = lowest();
 	// One tick at a time, to catch the lowest battery level along the way.
-	for (let i = 0; i < opts.ticks; i++) {
+	for (let i = 0; i < ticks; i++) {
 		sim.step();
 		minBattery = Math.min(minBattery, lowest());
 	}

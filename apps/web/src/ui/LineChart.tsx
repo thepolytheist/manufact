@@ -1,5 +1,5 @@
 import { type PointerEvent, useState } from 'react';
-import { bandPath, downsample, linear, linePath, nearest, niceTicks, type Point, yDomain } from './charts';
+import { bandPath, downsampleIndexes, linear, linePath, nearest, niceTicks, type Point, yDomain } from './charts';
 import { formatClock } from './format';
 
 export interface ChartSeries {
@@ -14,8 +14,9 @@ interface Props {
 	title: string;
 	/** Unit of the y values, shown on the axis and in the tooltip. */
 	unit: string;
+	/** The lines, all with the same x values (they are thinned together, by the same indexes). */
 	series: readonly ChartSeries[];
-	/** A light wash from the first series up to these values (e.g. the maximum over the mean). */
+	/** A light wash from the first series up to these values (e.g. the maximum over the mean), at the same x values. */
 	band?: { label: string; upper: readonly Point[] };
 	/** The x range shown, in sim minutes. */
 	xDomain: readonly [number, number];
@@ -38,8 +39,12 @@ const M = { top: 6, right: 8, bottom: 18, left: 34 };
 export function LineChart(props: Props) {
 	const { title, unit, series, band, xDomain, format, tickMs, width, height } = props;
 	const [hover, setHover] = useState<number | null>(null);
-	const lines = series.map((s) => ({ ...s, points: downsample(s.points) }));
-	const upper = band ? downsample(band.upper) : null;
+	// One set of indexes for every line and the band, so they stay paired at the same x: chosen by
+	// the band's top when there is one, else by the first line.
+	const keep = downsampleIndexes(band?.upper ?? series[0]?.points ?? []);
+	const thin = (points: readonly Point[]) => keep.flatMap((i) => (points[i] ? [points[i] as Point] : []));
+	const lines = series.map((s) => ({ ...s, all: s.points, points: thin(s.points) }));
+	const upper = band ? thin(band.upper) : null;
 	const values = [...series.flatMap((s) => s.points.map((p) => p[1])), ...(band?.upper.map((p) => p[1]) ?? [])];
 	const [y0, y1] = props.yMax === undefined ? yDomain(values) : [0, props.yMax];
 	const x = linear(xDomain[0], xDomain[1], M.left, width - M.right);
@@ -56,6 +61,7 @@ export function LineChart(props: Props) {
 		const px = M.left + ((e.clientX - rect.left) / rect.width) * (width - M.left - M.right);
 		setHover(xDomain[0] + ((px - M.left) / (width - M.left - M.right)) * (xDomain[1] - xDomain[0]));
 	};
+	// Read from the full data, not the thinned lines.
 	const valueAt = (points: readonly Point[]) => {
 		if (hx === null) return null;
 		const p = points[nearest(points, hx)];
@@ -116,7 +122,7 @@ export function LineChart(props: Props) {
 						<g>
 							<line className="crosshair" x1={x(hx)} x2={x(hx)} y1={M.top} y2={height - M.bottom} />
 							{lines.map((s) => {
-								const v = valueAt(s.points);
+								const v = valueAt(s.all);
 								return v === null ? null : <circle key={s.key} cx={x(hx)} cy={y(v)} r={4} fill={s.color} className="dot" />;
 							})}
 						</g>
@@ -140,7 +146,7 @@ export function LineChart(props: Props) {
 					<div className="chart-tip" style={{ left: Math.min(x(hx) + 8, width - 140) }} role="status">
 						<div className="muted">{formatClock(hx * (60_000 / tickMs), tickMs)}</div>
 						{lines.map((s) => {
-							const v = valueAt(s.points);
+							const v = valueAt(s.all);
 							return (
 								<div key={s.key}>
 									<i style={{ background: s.color }} />
@@ -151,7 +157,7 @@ export function LineChart(props: Props) {
 						{band && upper && (
 							<div>
 								{band.label}: {(() => {
-									const v = valueAt(upper);
+									const v = valueAt(band.upper);
 									return v === null ? '–' : `${format(v)} ${unit}`;
 								})()}
 							</div>

@@ -100,6 +100,7 @@ describe('scenario files', () => {
 			preset: 'small',
 			seed: 1,
 			ticks: 36_000,
+			hours: 1,
 			scenario: 'peak.json'
 		});
 		for (const flag of ['--preset', '--seed', '--robots', '--orders-per-hour']) {
@@ -107,6 +108,15 @@ describe('scenario files', () => {
 			expect(() => parseArgs(['--scenario', 'peak.json', flag, value])).toThrow(new RegExp(`drop ${flag}`));
 		}
 		expect(() => parseArgs(['--scenario', ' '])).toThrow(/needs a file path/);
+	});
+
+	it("counts --hours in the scenario's own tick length", () => {
+		const scenario = { ...presetScenario('small'), tickMs: 200 };
+		const summary = run(parseArgs(['--scenario', 'slow.json', '--hours', '0.01']), [], scenario);
+		expect(summary.ticks).toBe(180);
+		expect(summary.simSeconds).toBe(36);
+		// --ticks stays a tick count, whatever the tick length.
+		expect(run(parseArgs(['--scenario', 'slow.json', '--ticks', '50']), [], scenario).ticks).toBe(50);
 	});
 
 	it('runs a scenario file exactly as the same flags', () => {

@@ -28,6 +28,7 @@ import {
 	robotFrames,
 	staticWorld,
 	stationViews,
+	tallyOrders,
 	technicianViews,
 	touched,
 	touchedOrders
@@ -62,6 +63,9 @@ export class Runner {
 	private seenEvents = 0;
 	/** The last metric sample's minute sent to the page. */
 	private sentMinute = 0;
+	/** Orders per status, kept up to date from events (see `tallyOrders`), and the event log length they cover. */
+	private counts = orderCounts(null);
+	private countedEvents = 0;
 	private selected: EntityRef | null = null;
 	private overlays = { paths: false, heat: false };
 	private due = { frame: 0, diff: 0, inspect: 0, overlay: 0 };
@@ -163,6 +167,8 @@ export class Runner {
 		this.lastWall = null;
 		this.seenEvents = 0;
 		this.sentMinute = 0;
+		this.counts = orderCounts(sim.state);
+		this.countedEvents = sim.events.length;
 		this.selected = null;
 		this.failed = false;
 		this.samples = [];
@@ -262,11 +268,13 @@ export class Runner {
 		while (first > 0 && (series[first - 1] as { minute: number }).minute > this.sentMinute) first--;
 		const samples = series.slice(first);
 		if (samples.length > 0) this.sentMinute = (samples.at(-1) as { minute: number }).minute;
+		tallyOrders(this.counts, sim.events.since(this.countedEvents));
+		this.countedEvents = sim.events.length;
 		this.host.post({
 			type: 'diff',
 			tick: sim.state.clock.tick,
 			orders,
-			orderCounts: orderCounts(sim.state),
+			orderCounts: { ...this.counts },
 			samples,
 			stations: stationViews(sim.state),
 			metrics: metricsSummary(sim.state),
@@ -302,14 +310,15 @@ export class Runner {
 		for (let refused = 0; ; refused++) {
 			try {
 				sim.flush();
-				this.followCommands(sim);
-				return;
+				break;
 			} catch (error) {
 				// Each refusal drops a live command, so this ends; a bound guards against one that doesn't.
 				if (refused >= MAX_REFUSALS) throw error;
 				this.error(`command refused: ${message(error)}`);
 			}
 		}
+		// Outside the refusal handling: failing to tell the page is a real failure, not a refused command.
+		this.followCommands(sim);
 	}
 
 	/** Folds settings and speed changes the sim has applied into the scenario, and tells the page. */

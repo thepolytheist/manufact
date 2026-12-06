@@ -4,6 +4,7 @@ import {
 	bandPath,
 	cycleTimes,
 	downsample,
+	downsampleIndexes,
 	linear,
 	linePath,
 	nearest,
@@ -85,6 +86,17 @@ describe('paths', () => {
 		).toBe('M0.0,3.0L1.0,5.0L1.0,2.0L0.0,1.0Z');
 	});
 
+	it('thins related series by the same indexes, so they keep the same x values', () => {
+		const mean: Point[] = Array.from({ length: 1000 }, (_, i) => [i, i % 7]);
+		const max: Point[] = Array.from({ length: 1000 }, (_, i) => [i, (i * 3) % 11]);
+		const keep = downsampleIndexes(max);
+		const xs = (points: Point[]) => keep.map((i) => (points[i] as Point)[0]);
+		expect(xs(mean)).toEqual(xs(max));
+		expect(keep.length).toBeLessThanOrEqual(300);
+		expect(keep[0]).toBe(0);
+		expect(keep.at(-1)).toBe(999);
+	});
+
 	it('downsamples to the limit, keeping the ends and the peaks', () => {
 		const points: Point[] = Array.from({ length: 1000 }, (_, i) => [i, i === 500 ? 99 : 1]);
 		const out = downsample(points, 100);
@@ -93,6 +105,13 @@ describe('paths', () => {
 		expect(out.at(-1)).toEqual([999, 1]);
 		expect(out).toContainEqual([500, 99]);
 		expect(downsample(points.slice(0, 5), 100)).toHaveLength(5);
+		// A first stride whose second point is higher still keeps the first point.
+		const rising: Point[] = Array.from({ length: 1000 }, (_, i) => [i, i === 1 ? 50 : 1]);
+		const thinned = downsample(rising, 100);
+		expect(thinned[0]).toEqual([0, 1]);
+		expect(thinned).toContainEqual([1, 50]);
+		expect(thinned.at(-1)).toEqual([999, 1]);
+		expect(thinned.length).toBeLessThanOrEqual(100);
 	});
 
 	it('finds the nearest point', () => {
@@ -133,5 +152,9 @@ describe('series from samples', () => {
 		expect(shares.charging.map(([, v]) => v)).toEqual([10, 10]);
 		const idle = series.map((s) => ({ ...s, ordersShipped: 0, cycleSum: 0 }));
 		expect(cycleTimes(idle, idle.slice(0, 5), 100)).toEqual({ mean: [], max: [] });
+		// A capped series has no sample before its first: that bucket is left out, not counted from zero.
+		const capped = series.slice(14);
+		expect(cycleTimes(capped, capped.slice(0, 15), 100).mean.map(([m]) => m)).toEqual([29]);
+		expect(robotShares(capped, capped.slice(0, 15)).working.map(([m]) => m)).toEqual([29]);
 	});
 });

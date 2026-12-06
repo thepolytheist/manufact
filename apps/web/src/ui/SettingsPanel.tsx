@@ -17,6 +17,7 @@ import {
 	pickersFrom,
 	readField,
 	rebase,
+	stationLimit,
 	toDisplay,
 	writeField
 } from './settingsFields';
@@ -171,9 +172,10 @@ function FieldRow(props: {
 		);
 	} else if (field.kind === 'pickers') {
 		const picker = (draft.settings.picker ?? DEFAULT_SETTINGS.picker) as Picker;
-		const slots = pickerSlots(value as Picker[], draft.floor.stations);
+		const slots = pickerSlots(value as Picker[], draft.floor.stations, stationLimit(draft.floor.width));
 		input = (
 			<span className="pickers" id={id}>
+				{slots.length === 0 && <span className="muted">Set a valid number of pick stations first.</span>}
 				{slots.map((slot, i) => (
 					<select
 						// biome-ignore lint/suspicious/noArrayIndexKey: one select per station, by position

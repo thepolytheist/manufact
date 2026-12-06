@@ -37,23 +37,30 @@ export function yDomain(values: readonly (number | null)[], floor = 1): [number,
 }
 
 /**
- * At most `max` points, keeping the first and the last. Longer series keep every k-th point,
- * plus, within each stride, the highest one, so peaks survive.
+ * The indexes of at most `max` points to draw (`max` ≥ 3), always the first and the last. The
+ * points between are split into strides, and each stride keeps its highest point, so peaks survive.
  */
-export function downsample(points: readonly Point[], max = 300): Point[] {
-	if (points.length <= max) return [...points];
-	const stride = Math.ceil(points.length / (max - 1));
-	const out: Point[] = [];
-	for (let i = 0; i < points.length - 1; i += stride) {
-		let best = points[i] as Point;
-		for (let j = i + 1; j < Math.min(i + stride, points.length - 1); j++) {
-			const p = points[j] as Point;
-			if (p[1] !== null && (best[1] === null || p[1] > best[1])) best = p;
+export function downsampleIndexes(points: readonly Point[], max = 300): number[] {
+	const n = points.length;
+	if (n <= max) return Array.from({ length: n }, (_, i) => i);
+	const stride = Math.ceil((n - 2) / (max - 2));
+	const out = [0];
+	for (let i = 1; i < n - 1; i += stride) {
+		let best = i;
+		for (let j = i + 1; j < Math.min(i + stride, n - 1); j++) {
+			const p = (points[j] as Point)[1];
+			const b = (points[best] as Point)[1];
+			if (p !== null && (b === null || p > b)) best = j;
 		}
 		out.push(best);
 	}
-	out.push(points.at(-1) as Point);
+	out.push(n - 1);
 	return out;
+}
+
+/** At most `max` of the points: see `downsampleIndexes`. */
+export function downsample(points: readonly Point[], max = 300): Point[] {
+	return downsampleIndexes(points, max).map((i) => points[i] as Point);
 }
 
 /** An SVG path through the points; a null y breaks the line. */
@@ -140,7 +147,13 @@ function buckets<T>(
 		if (!end) continue;
 		const members = shown.slice(start, i + 1);
 		const firstIndex = index.get((members[0] as MetricSample).minute) ?? 0;
-		out.push([s.minute, fn(all[firstIndex - 1], s, members)]);
+		const prev = all[firstIndex - 1];
+		// With no sample before it (the series was capped), a bucket can't be told from the whole run so far.
+		if (prev === undefined && (members[0] as MetricSample).minute !== 1) {
+			start = i + 1;
+			continue;
+		}
+		out.push([s.minute, fn(prev, s, members)]);
 		start = i + 1;
 	}
 	return out;

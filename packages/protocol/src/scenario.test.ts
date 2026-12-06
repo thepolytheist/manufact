@@ -35,6 +35,11 @@ describe('parseScenario', () => {
 		expect(problems({ ...base, settings: null })).toEqual([expect.stringMatching(/^settings: /)]);
 	});
 
+	it('refuses a setting given as undefined, but allows one left out', () => {
+		expect(problems(withSettings({ robots: undefined }))).toEqual(['settings.robots: must be a value; leave it out for the default']);
+		expect(problems(withSettings({}))).toEqual([]);
+	});
+
 	it('rejects unknown keys, wherever they are', () => {
 		expect(problems({ ...base, colour: 'red' })).toEqual([expect.stringMatching(/colour/)]);
 		expect(problems(withSettings({ robotz: 3 }))).toEqual([expect.stringMatching(/^settings: .*robotz/)]);

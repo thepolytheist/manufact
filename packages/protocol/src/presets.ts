@@ -3,7 +3,7 @@
  * scenario, so it can be exported, edited and imported like any other.
  */
 import { hashValue } from '@manufact/sim-core';
-import { presetScenario, type Scenario } from './scenario';
+import { effectiveSettings, presetScenario, type Scenario } from './scenario';
 
 export interface ScenarioPreset {
 	/** Stable id, for menus and tests. */
@@ -59,7 +59,8 @@ export function scenarioPreset(id: string): ScenarioPreset | undefined {
 	return SCENARIO_PRESETS.find((p) => p.id === id);
 }
 
-const comparable = ({ name: _n, engine: _e, speed: _s, ...rest }: Scenario) => hashValue(rest);
+// Settings compare by their effect: a setting restored to its default matches one left out.
+const comparable = ({ name: _n, engine: _e, speed: _s, ...rest }: Scenario) => hashValue({ ...rest, settings: effectiveSettings(rest) });
 
 /** The built-in scenario this one is, ignoring its name, engine and speed; undefined once anything else differs. */
 export function matchingPreset(scenario: Scenario): ScenarioPreset | undefined {
