@@ -15,6 +15,7 @@ import {
 	writeTransform,
 	yawOf
 } from './layout3d';
+import { selectOnClick } from './pick';
 
 const { robot } = DIMENSIONS;
 
@@ -73,7 +74,17 @@ export function Robots({ grid, count, bridge }: { grid: FloorGrid; count: number
 
 	return (
 		<group name="robots">
-			<instancedMesh ref={body} args={[geometries.body, undefined, count]} frustumCulled={false}>
+			<instancedMesh
+				ref={body}
+				args={[geometries.body, undefined, count]}
+				frustumCulled={false}
+				name="robot-bodies"
+				onClick={selectOnClick((e) => {
+					const robots = bridge.frames.curr?.robots;
+					if (e.instanceId === undefined || !robots) return null;
+					return { kind: 'robot', id: robots[e.instanceId * ROBOT_STRIDE + F.id] as number };
+				})}
+			>
 				<meshStandardMaterial roughness={0.5} />
 			</instancedMesh>
 			<instancedMesh ref={marker} args={[geometries.marker, undefined, count]} frustumCulled={false}>

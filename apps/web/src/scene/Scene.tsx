@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS } from '@manufact/sim-core';
 import type { Bridge } from '../state/bridge';
 import { Fixtures } from './Fixtures';
 import { Floor } from './Floor';
+import { Highlights } from './Highlights';
 import { Pods } from './Pods';
 import { Robots } from './Robots';
 
@@ -18,6 +19,7 @@ export function Scene({ ready, bridge }: { ready: ReadyMessage; bridge: Bridge }
 			<Fixtures world={world} />
 			<Pods world={world} bridge={bridge} />
 			<Robots grid={world.layout} count={robots} bridge={bridge} />
+			<Highlights world={world} bridge={bridge} />
 		</>
 	);
 }

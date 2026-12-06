@@ -6,6 +6,7 @@ import { Scene } from './scene/Scene';
 import { type Bridge, startBridge } from './state/bridge';
 import { useApp } from './state/store';
 import { ControlBar } from './ui/ControlBar';
+import { Inspector } from './ui/Inspector';
 import { Messages } from './ui/Messages';
 import { parseScenario } from './ui/scenario';
 
@@ -24,12 +25,13 @@ export function App() {
 		<div className="app">
 			<ControlBar />
 			<div className="stage">
-				<Canvas camera={{ fov: CAMERA_FOV, near: 0.1, far: 2000, position: [30, 35, 40] }}>
+				<Canvas camera={{ fov: CAMERA_FOV, near: 0.1, far: 2000, position: [30, 35, 40] }} onPointerMissed={() => bridge?.select(null)}>
 					<color attach="background" args={['#0f1115']} />
 					{ready && bridge && <Scene ready={ready} bridge={bridge} />}
 					<CameraRig layout={ready?.world.layout ?? null} bridge={bridge} />
 				</Canvas>
 				<Messages />
+				<Inspector />
 			</div>
 		</div>
 	);

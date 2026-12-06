@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import { BoxGeometry, type InstancedMesh } from 'three';
 import type { Bridge } from '../state/bridge';
 import { blendFactor, blendRobot, DIMENSIONS, floorSphere, podY, worldX, worldZ, writeTransform, yawOf } from './layout3d';
+import { selectOnClick } from './pick';
 
 /**
  * Every pod as one instanced mesh. A pod stands on its home cell unless a robot carries it; then
@@ -48,7 +49,15 @@ export function Pods({ world, bridge }: { world: StaticWorld; bridge: Bridge }) 
 	});
 
 	return (
-		<instancedMesh ref={ref} args={[geometry, undefined, pods.length]} name="pods">
+		<instancedMesh
+			ref={ref}
+			args={[geometry, undefined, pods.length]}
+			name="pods"
+			onClick={selectOnClick((e) => {
+				const pod = e.instanceId === undefined ? undefined : pods[e.instanceId];
+				return pod ? { kind: 'pod', id: pod.id } : null;
+			})}
+		>
 			<meshStandardMaterial color="#b9925e" roughness={0.8} />
 		</instancedMesh>
 	);

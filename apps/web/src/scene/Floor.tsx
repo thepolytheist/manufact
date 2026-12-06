@@ -2,6 +2,7 @@ import { cellIndex, type Layout } from '@manufact/layouts';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { Color, type InstancedMesh, PlaneGeometry } from 'three';
 import { worldX, worldZ, writeTransform, ZONE_COLORS } from './layout3d';
+import { clearOnClick } from './pick';
 
 /** One tile per cell, coloured by zone, in a single instanced mesh. */
 export function Floor({ layout }: { layout: Layout }) {
@@ -26,7 +27,7 @@ export function Floor({ layout }: { layout: Layout }) {
 	}, [layout]);
 
 	return (
-		<instancedMesh ref={ref} args={[geometry, undefined, count]} name="floor">
+		<instancedMesh ref={ref} args={[geometry, undefined, count]} name="floor" onClick={clearOnClick}>
 			<meshStandardMaterial roughness={0.9} />
 		</instancedMesh>
 	);

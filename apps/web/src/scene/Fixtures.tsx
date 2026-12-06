@@ -1,12 +1,20 @@
 import type { StaticWorld } from '@manufact/protocol';
+import type { EntityRef } from '@manufact/sim-core';
 import { STATION_COLORS, worldX, worldZ } from './layout3d';
+import { selectOnClick } from './pick';
+
+/** Selects the fixture whose group or mesh carries a `ref` in its userData. */
+const onClick = selectOnClick((e) => {
+	for (let o: typeof e.object | null = e.object; o; o = o.parent) if (o.userData.ref) return o.userData.ref as EntityRef;
+	return null;
+});
 
 /** Stations and chargers: a few plain meshes each. */
 export function Fixtures({ world }: { world: StaticWorld }) {
 	const { layout } = world;
 	const size = layout.cellSize;
 	return (
-		<group name="fixtures">
+		<group name="fixtures" onClick={onClick}>
 			{world.stations.map((s) => {
 				const x = worldX(layout, s.cell.x);
 				const z = worldZ(layout, s.cell.z);
