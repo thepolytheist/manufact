@@ -66,7 +66,8 @@ describe('reduce', () => {
 	});
 
 	it('keeps the last few errors', () => {
-		let s = initialState();
+		const ready = { type: 'ready', scenario: { preset: 'small', seed: 1, settings: {}, speed: 1 } } as unknown as ReadyMessage;
+		let s = apply(initialState(), ready);
 		for (let i = 0; i < 8; i++) s = apply(s, { type: 'error', message: `e${i}` });
 		expect(s.errors).toEqual(['e3', 'e4', 'e5', 'e6', 'e7']);
 		expect(s.stopped).toBe(false);
@@ -78,6 +79,13 @@ describe('reduce', () => {
 		expect(s.clock.paused).toBe(true);
 		const ready = { type: 'ready', scenario: { preset: 'small', seed: 1, settings: {}, speed: 1 } } as unknown as ReadyMessage;
 		expect(apply(s, ready).stopped).toBe(false);
+	});
+
+	it('counts any error before the first ready as a failed start, but not one after it', () => {
+		const refused = { type: 'error' as const, message: "can't load the scenario: broken floor" };
+		expect(apply(initialState(), refused).stopped).toBe(true);
+		const ready = { type: 'ready', scenario: { preset: 'small', seed: 1, settings: {}, speed: 1 } } as unknown as ReadyMessage;
+		expect(apply(initialState(), ready, refused).stopped).toBe(false);
 	});
 
 	it('clears the overlay when both are off', () => {

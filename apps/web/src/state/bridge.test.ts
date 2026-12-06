@@ -82,4 +82,21 @@ describe('Bridge', () => {
 		expect(useApp.getState().errors).toEqual([expect.stringMatching(/failed to start or crashed: SyntaxError: bad module\. Reload/)]);
 		expect(useApp.getState().stopped).toBe(true);
 	});
+
+	it("clears the worker's selection when a new floor is ready", () => {
+		const { worker, sent, emit } = fakeWorker();
+		const bridge = new Bridge(worker);
+		// A click on the old floor while the load is in flight.
+		bridge.select({ kind: 'robot', id: 3 });
+		sent.length = 0;
+		emit({
+			type: 'ready',
+			engineVersion: '0',
+			scenario: { preset: 'small', seed: 1, settings: {}, speed: 1 },
+			tickMs: 100,
+			world: { layout: { width: 1, depth: 1, cellSize: 1, cells: [], ways: [] }, stations: [], chargers: [], pods: [] }
+		});
+		expect(useApp.getState().selection).toBeNull();
+		expect(sent).toEqual([{ type: 'select', ref: null }]);
+	});
 });

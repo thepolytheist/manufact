@@ -109,9 +109,10 @@ export function reduce(state: AppState, message: WorkerMessage): Partial<AppStat
 		case 'overlay':
 			return { overlay: message.paths === null && message.heat === null ? null : message };
 		case 'error':
+			// Before the first ready there is no run to keep: even a refused load means nothing started.
 			return {
 				errors: [...state.errors, message.message].slice(-MAX_ERRORS),
-				...(message.fatal ? { stopped: true, clock: { ...state.clock, paused: true, actualSpeed: 0 } } : {})
+				...(message.fatal || state.ready === null ? { stopped: true, clock: { ...state.clock, paused: true, actualSpeed: 0 } } : {})
 			};
 	}
 }

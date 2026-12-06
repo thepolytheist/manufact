@@ -80,6 +80,9 @@ export class Bridge {
 		if (message.type === 'ready') {
 			this.frames.prev = null;
 			this.frames.curr = null;
+			// The store clears the selection on ready. A click on the old floor while the load was in
+			// flight reached the worker after the load, so it selected something in the new run: clear it there too.
+			this.send({ type: 'select', ref: null });
 		}
 		dispatch(message);
 	}

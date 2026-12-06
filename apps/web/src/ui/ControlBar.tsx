@@ -45,7 +45,19 @@ export function ControlBar() {
 	const selection = useApp((s) => s.selection);
 	const overlays = useApp((s) => s.overlays);
 	const stopped = useApp((s) => s.stopped);
-	if (!ready) return <div className="topbar">{stopped ? 'The simulation could not start.' : 'Loading…'}</div>;
+	if (!ready) {
+		if (!stopped) return <div className="topbar">Loading…</div>;
+		return (
+			<div className="topbar" role="toolbar" aria-label="Simulation controls">
+				The simulation could not start. Try a floor:
+				{LAYOUT_PRESETS.map((p) => (
+					<button key={p} type="button" onClick={() => loadPreset(p)}>
+						{p}
+					</button>
+				))}
+			</div>
+		);
+	}
 	const tickMs = ready.tickMs;
 	const send = (command: Parameters<ReturnType<typeof bridge>['send']>[0]) => bridge().send(command);
 	return (
