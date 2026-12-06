@@ -64,8 +64,9 @@ scanned again. The fault resolves when the order ships.
   so a run with faults off draws exactly the same numbers as before faults existed.
 - A dropped pod's cell is walled off from the drop. Robots whose plans already cross it finish
   them (plans are never redrawn mid-move), but no plan made afterwards goes through it.
-- Only an item fault ends at the desk or when its order ships. An arm's grasp failure also
-  spoils an order, but it is over only when its technician has finished recalibrating.
+- An item fault starts recovering when its tote reaches the desk, and is resolved only when its
+  order ships. An arm's grasp failure also spoils an order, but neither the desk nor shipping
+  touches it: it is over when its technician has finished recalibrating.
 - Units are never created or destroyed by a fault: bins + totes + shipped + written off + lost
   always equals the stock seeded plus the stock restocked. `items.test.ts` checks this.
 - An injected fault whose target can no longer take it when it is due (a pod that was put down,

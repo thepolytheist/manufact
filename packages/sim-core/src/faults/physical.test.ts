@@ -138,6 +138,45 @@ describe('station down', () => {
 		});
 	}, 60_000);
 
+	it('splits a shared trip when only one of its orders fits on the other put wall', () => {
+		const s = createSim({ layout, seed: 9, settings: { ordersPerHour: 900, slotsPerStation: 4 } });
+		const isOpen = (o: { status: string }) => o.status === 'allocated' || o.status === 'picking';
+		const openAt = (id: number) => rows(s.state.world.order).filter((o) => o.stationId === id && isOpen(o));
+		// A trip to station 1 whose undone picks serve its oldest open order and one other.
+		const shared = () => {
+			const oldest = openAt(1)[0];
+			if (!oldest) return undefined;
+			return rows(s.state.world.task).find((t) => {
+				if (t.kind !== 'fetchPod' || t.stationId !== 1 || t.phase === 'atStation') return false;
+				const orders = new Set(t.picks.filter((p) => !p.done).map((p) => p.orderId));
+				return orders.size === 2 && orders.has(oldest.id);
+			});
+		};
+		until(s, () => shared() !== undefined);
+		const task = shared() as NonNullable<ReturnType<typeof shared>>;
+		const lead = openAt(1)[0]?.id as number;
+		const other = task.picks.find((p) => !p.done && p.orderId !== lead)?.orderId as number;
+		// Leave exactly one free slot on station 2's put wall.
+		s.enqueue({ type: 'updateSettings', settings: { slotsPerStation: openAt(2).length + 1 } });
+		s.enqueue({ type: 'injectFault', fault: 'stationDown', target: { kind: 'station', id: 1 } });
+		s.step();
+
+		expect(s.events.ofType('OrderRerouted')).toHaveLength(1);
+		expect(get(s.state.world.order, lead)?.stationId).toBe(2);
+		expect(get(s.state.world.order, other)?.stationId).toBe(1);
+		expect(task.stationId).toBe(2);
+		const left = task.picks.filter((p) => !p.done);
+		expect(left.length).toBeGreaterThan(0);
+		expect(left.every((p) => p.orderId === lead)).toBe(true);
+		// The other order's picks are off the trip and waiting to be booked again.
+		const otherOrder = get(s.state.world.order, other);
+		const unbooked = otherOrder?.lines.flatMap((l) => l.allocs).filter((a) => !a.scheduled) ?? [];
+		expect(unbooked.length).toBeGreaterThan(0);
+
+		until(s, () => [lead, other].every((id) => get(s.state.world.order, id)?.status === 'shipped'));
+		expect(fault(s)?.phase).toBe('resolved');
+	}, 60_000);
+
 	it('moves its orders and trips to another station; none are released to it until repaired', () => {
 		// Room on the other station's put wall for everything that moves.
 		const s = createSim({ layout, seed: 9, settings: { ordersPerHour: 600, slotsPerStation: 20 } });

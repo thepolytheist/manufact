@@ -96,6 +96,7 @@ export function applyPick(
 		// A re-pick goes to the problem-solve desk, where the order's held tote waits for it.
 		const held = rows(world.tote).some((t) => t.orderId === order.id && t.status === 'held');
 		tote.status = held ? 'toDesk' : 'conveyor';
+		if (held) tote.stationId = rows(world.station).find((s) => s.kind === 'exception')?.id ?? null;
 		tote.dueTick = ctx.now + ticksFor(settings.conveyorMs, clock.tickMs);
 		setStatus(ctx, order, 'packing', [toteRef(tote)]);
 	}

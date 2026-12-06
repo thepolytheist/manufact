@@ -122,6 +122,19 @@ describe('pack stations', () => {
 		);
 	});
 
+	it('count a re-pick tote at the desk, not at the pick station that filled it', () => {
+		const sim = createSim({ seed: 3, layout: presetLayout('small'), settings: { robots: 8, ordersPerHour: 1200, mislabelRate: 0.2 } });
+		const held = () => new Set(rows(sim.state.world.tote).flatMap((t) => (t.status === 'held' ? [t.orderId] : [])));
+		const repick = () => rows(sim.state.world.tote).find((t) => t.status === 'atDesk' && held().has(t.orderId));
+		for (let i = 0; i < 3000 && repick() === undefined; i++) sim.step(100);
+		const tote = repick();
+		if (tote === undefined) throw new Error('no re-pick tote reached the desk');
+		const desk = rows(sim.state.world.station).find((s) => s.kind === 'exception');
+		expect(tote.stationId).toBe(desk?.id);
+		const atDesk = rows(sim.state.world.tote).filter((t) => t.stationId === desk?.id && ['atDesk', 'solving', 'held'].includes(t.status));
+		expect(stationViews(sim.state).find((s) => s.id === desk?.id)?.openOrders).toBe(atDesk.length);
+	}, 60_000);
+
 	it('list their orders oldest first, whatever the tote order', () => {
 		const sim = createSim({ seed: 3, layout: presetLayout('small'), settings: { robots: 8, ordersPerHour: 1200 } });
 		const held = (s: number) =>
