@@ -37,25 +37,36 @@ export function yDomain(values: readonly (number | null)[], floor = 1): [number,
 }
 
 /**
- * The indexes of at most `max` points to draw (`max` ≥ 3), always the first and the last. The
- * points between are split into strides, and each stride keeps its highest point, so peaks survive.
+ * The indexes of the points to draw from one or more series sharing the same x values, always the
+ * first and the last. The points between are split into strides of `max − 2` per series, and each
+ * stride keeps every series' own highest point, so no line loses its peaks. With k series the result
+ * has at most k × `max` indexes, sorted, one set for all of them so the lines stay paired.
  */
-export function downsampleIndexes(points: readonly Point[], max = 300): number[] {
-	const n = points.length;
+export function downsampleIndexes(series: readonly Point[] | readonly (readonly Point[])[], max = 300): number[] {
+	const all = (isSeries(series) ? [series] : series) as readonly (readonly Point[])[];
+	const n = all.reduce((m, s) => Math.max(m, s.length), 0);
 	if (n <= max) return Array.from({ length: n }, (_, i) => i);
 	const stride = Math.ceil((n - 2) / (max - 2));
-	const out = [0];
+	const keep = new Set<number>([0, n - 1]);
 	for (let i = 1; i < n - 1; i += stride) {
-		let best = i;
-		for (let j = i + 1; j < Math.min(i + stride, n - 1); j++) {
-			const p = (points[j] as Point)[1];
-			const b = (points[best] as Point)[1];
-			if (p !== null && (b === null || p > b)) best = j;
+		const end = Math.min(i + stride, n - 1);
+		for (const points of all) {
+			let best = i;
+			for (let j = i + 1; j < end; j++) {
+				const p = points[j]?.[1] ?? null;
+				const b = points[best]?.[1] ?? null;
+				if (p !== null && (b === null || p > b)) best = j;
+			}
+			keep.add(best);
 		}
-		out.push(best);
 	}
-	out.push(n - 1);
-	return out;
+	return [...keep].sort((a, b) => a - b);
+}
+
+/** True for one series (a list of points), false for a list of series. */
+function isSeries(value: readonly Point[] | readonly (readonly Point[])[]): value is readonly Point[] {
+	const first = value[0];
+	return first === undefined || typeof first[0] === 'number';
 }
 
 /** At most `max` of the points: see `downsampleIndexes`. */

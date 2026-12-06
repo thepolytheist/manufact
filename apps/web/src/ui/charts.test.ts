@@ -97,6 +97,25 @@ describe('paths', () => {
 		expect(keep.at(-1)).toBe(999);
 	});
 
+	it('keeps every series its own peaks when thinning several together', () => {
+		// A flat first line, and a second whose only spike is at index 2: one line's choice would drop it.
+		const flat: Point[] = Array.from({ length: 301 }, (_, i) => [i, 5]);
+		const spike: Point[] = Array.from({ length: 301 }, (_, i) => [i, i === 2 ? 9 : 0]);
+		expect(downsampleIndexes(flat)).not.toContain(2);
+		const keep = downsampleIndexes([flat, spike]);
+		expect(keep).toContain(2);
+		expect([...keep].sort((a, b) => a - b)).toEqual(keep);
+		expect(new Set(keep).size).toBe(keep.length);
+		// Three series of 1,000 points, each with peaks elsewhere: all their peaks survive, within k × max.
+		const peaks = [137, 512, 888];
+		const three = peaks.map((at) => Array.from({ length: 1000 }, (_, i): Point => [i, i === at ? 50 : i % 3]));
+		const kept = downsampleIndexes(three, 100);
+		for (const at of peaks) expect(kept).toContain(at);
+		expect(kept.length).toBeLessThanOrEqual(3 * 100);
+		expect(kept[0]).toBe(0);
+		expect(kept.at(-1)).toBe(999);
+	});
+
 	it('downsamples to the limit, keeping the ends and the peaks', () => {
 		const points: Point[] = Array.from({ length: 1000 }, (_, i) => [i, i === 500 ? 99 : 1]);
 		const out = downsample(points, 100);
