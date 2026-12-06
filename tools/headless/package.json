@@ -9,6 +9,7 @@
 	},
 	"dependencies": {
 		"@manufact/layouts": "workspace:*",
+		"@manufact/protocol": "workspace:*",
 		"@manufact/sim-core": "workspace:*"
 	},
 	"devDependencies": {

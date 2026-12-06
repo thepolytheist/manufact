@@ -79,3 +79,32 @@ test('a setting applied from the settings panel changes the running scenario and
 	await expect(page).toHaveURL(/robots=6/);
 	expect(errors).toEqual([]);
 });
+
+test('a built-in scenario exports to a file that imports back to the same scenario', async ({ page }) => {
+	const errors: string[] = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	await page.goto('/?e2e=1');
+	await expect(page.getByTestId('clock')).toBeVisible();
+	const picker = page.getByLabel('Scenario');
+	await picker.selectOption({ label: 'Faults on' });
+	await expect(page).toHaveURL(/robotFaultsPerHour=6/);
+	await page.getByRole('button', { name: 'Settings' }).click();
+	const panel = page.getByTestId('settings');
+	const [download] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Export scenario' }).click()]);
+	expect(download.suggestedFilename()).toBe('manufact-faults-on-seed42.json');
+	const file = await download.path();
+
+	// Back to the small floor, then import the file: the faults scenario is running again.
+	await picker.selectOption({ label: 'Small floor' });
+	await expect(page).not.toHaveURL(/robotFaultsPerHour/);
+	await panel.getByTestId('import-scenario').setInputFiles(file);
+	await expect(page).toHaveURL(/robotFaultsPerHour=6/);
+	await expect(picker.locator('option:checked')).toHaveText('Faults on');
+
+	// A bad file is refused with the problems listed, and the run carries on.
+	await panel
+		.getByTestId('import-scenario')
+		.setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{"seed": 1.5}') });
+	await expect(page.getByText(/Can't import bad\.json: format: /)).toBeVisible();
+	expect(errors).toEqual([]);
+});

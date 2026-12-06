@@ -12,6 +12,9 @@
 		},
 		{
 			"path": "../packages/layouts"
+		},
+		{
+			"path": "../packages/protocol"
 		}
 	]
 }

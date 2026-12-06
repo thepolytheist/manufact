@@ -26,6 +26,7 @@
 	"devDependencies": {
 		"@biomejs/biome": "2.6.10",
 		"@manufact/layouts": "workspace:*",
+		"@manufact/protocol": "workspace:*",
 		"@manufact/sim-core": "workspace:*",
 		"@playwright/test": "1.63.0",
 		"@types/node": "^22.0.0",

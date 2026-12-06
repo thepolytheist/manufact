@@ -1,8 +1,9 @@
 import { parseScenario, type Scenario } from '@manufact/protocol';
 import { DEFAULT_SETTINGS, type Picker } from '@manufact/sim-core';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { bridge } from '../state/bridge';
-import { useApp } from '../state/store';
+import { dispatch, useApp } from '../state/store';
+import { downloadText, readScenarioFile, scenarioFile } from './files';
 import {
 	changes,
 	FIELDS,
@@ -99,6 +100,7 @@ function SettingsForm({ current }: { current: Scenario }) {
 						Reset
 					</button>
 				</div>
+				<ScenarioFiles current={current} />
 			</div>
 			{diff.restart.length > 0 && (
 				<p className="muted" data-testid="needs-restart">
@@ -223,6 +225,49 @@ function FieldRow(props: {
 					{message}
 				</span>
 			)}
+		</div>
+	);
+}
+
+/**
+ * Export the running scenario as a file, or import one and restart with it. The export holds the
+ * settings as they stand now, so its run starts with any changes applied along the way.
+ */
+function ScenarioFiles({ current }: { current: Scenario }) {
+	const input = useRef<HTMLInputElement>(null);
+	const exportFile = () => {
+		const { filename, text } = scenarioFile(current);
+		downloadText(filename, text, 'application/json');
+	};
+	const importFile = async (file: File) => {
+		const read = readScenarioFile(await file.text(), file.name);
+		if (!read.ok) {
+			dispatch({ type: 'error', message: read.message });
+			return;
+		}
+		useApp.setState({ notice: read.notice });
+		bridge().send({ type: 'load', scenario: read.scenario });
+	};
+	return (
+		<div className="settings-actions">
+			<button type="button" onClick={exportFile} title="Save the scenario as it stands now; its run starts with today's settings">
+				Export scenario
+			</button>
+			<button type="button" onClick={() => input.current?.click()} title="Load a scenario file and restart with it">
+				Import scenario…
+			</button>
+			<input
+				ref={input}
+				type="file"
+				accept=".json,application/json"
+				hidden
+				data-testid="import-scenario"
+				onChange={(e) => {
+					const file = e.target.files?.[0];
+					e.target.value = '';
+					if (file) void importFile(file);
+				}}
+			/>
 		</div>
 	);
 }

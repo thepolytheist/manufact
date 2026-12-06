@@ -29,6 +29,7 @@ import {
 import { isScenario, type Scenario } from './scenario';
 
 export type { SimCommand } from '@manufact/sim-core';
+export * from './presets';
 export * from './scenario';
 
 // ---------------------------------------------------------------------------------------------
