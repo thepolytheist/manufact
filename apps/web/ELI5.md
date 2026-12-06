@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=a687d24 -->
+<!-- eli5:generated commit=5972a7b -->
 # apps/web
 
 The browser app: it runs the simulation in a Web Worker and draws the warehouse in 3D, with
@@ -53,8 +53,9 @@ resume, speed, settings, inject and resolve faults), which the sim records so re
 - `frame` about 30 times a second: the clock plus one `Float32Array` with `ROBOT_STRIDE`
   numbers per robot (id, x, z, heading, lift, state code, battery, carried pod). It is sent as
   a transferable buffer, and the scene reads it straight into instance matrices.
-- `diff` about 4 times a second: orders and faults changed since the last one (found from new
-  events), station views, technicians, dropped pods and the metrics summary.
+- `diff` about 4 times a second: orders changed since the last one (found from new events),
+  every open fault and those just resolved, station views (a pack station or the problem-solve
+  desk counts the totes it holds), technicians, dropped pods and the metrics summary.
 - `inspect` about 4 times a second while something is selected, and `overlay` about twice a
   second while an overlay is on. The worker computes these only when they are wanted.
 - `error` when the sim throws: the loop stops until the next load, and the page shows it.

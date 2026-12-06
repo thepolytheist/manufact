@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=a687d24 -->
+<!-- eli5:generated commit=5972a7b -->
 # Faults
 
 How things break and get fixed. Robots stall, pods fall off, stations go down and items get
@@ -40,7 +40,8 @@ stay in the table, so MTTR and the panel's history can read them.
 - `robot.ts`: motor stall, localization loss and comms loss stop a robot at its next rest;
   slow robot and battery fault degrade it. A battery that runs flat becomes a battery fault.
 - `physical.ts`: a dropped pod lies where it fell until a technician carries it home; a station
-  that is down hands its orders, totes and incoming pods to another pick station.
+  that is down hands its open orders to the pick stations with free put-wall slots, as many as
+  fit, and its pod trips follow them. Orders with nowhere to go wait for the repair.
 - `items.ts`: mispick, wrong quantity, mislabeled item and arm grasp failure spoil a station's
   next pick; inventory discrepancy makes units vanish from a bin, and a pick that finds the bin
   short starts a cycle count.
@@ -61,8 +62,10 @@ scanned again. The fault resolves when the order ships.
   and are used up one per pick.
 - Background draws use their own `'faults'` random stream and skip the draw when a rate is 0,
   so a run with faults off draws exactly the same numbers as before faults existed.
-- A dropped pod's cell is walled off only once every plan already crossing it has ended, so
-  robots already on their way through finish safely.
+- A dropped pod's cell is walled off from the drop. Robots whose plans already cross it finish
+  them (plans are never redrawn mid-move), but no plan made afterwards goes through it.
+- Only an item fault ends at the desk or when its order ships. An arm's grasp failure also
+  spoils an order, but it is over only when its technician has finished recalibrating.
 - Units are never created or destroyed by a fault: bins + totes + shipped + written off + lost
   always equals the stock seeded plus the stock restocked. `items.test.ts` checks this.
 - An injected fault whose target can no longer take it when it is due (a pod that was put down,
