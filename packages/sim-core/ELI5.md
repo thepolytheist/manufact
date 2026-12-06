@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=7c3016c -->
+<!-- eli5:generated commit=7ac0f46 -->
 # sim-core
 
 The simulation engine: it holds everything that exists in the warehouse and moves it forward
@@ -9,6 +9,8 @@ in fixed time steps, the same way every time for the same inputs.
 - Up one level: [project overview](../../ELI5.md).
 - Relies on [layouts](../layouts/ELI5.md) for the floor plan it builds the starting world
   from.
+- Robots find their way with [nav](src/nav/ELI5.md): the move graph, the reservation
+  timetable and the path planner.
 - Used by `tools/headless` (runs it in Node and prints a summary), by `packages/protocol`
   (which reuses its command types), and by the repo test `test/determinism.test.ts`. The web
   page only reads its version number for now; in M4 a Web Worker will run it.
@@ -25,10 +27,20 @@ event log.
   whole number of ticks without losing any to rounding.
 - `rng.ts`: the seeded random number generator, with named streams such as `'inventory'`.
 - `model.ts`: the entity types (robots, pods, SKUs, orders, totes, stations, chargers,
-  faults) and the `World`, one table per kind.
+  faults, tasks) and the `World`, one table per kind.
+- `settings.ts`: fleet size, robot speeds, battery rates, the allocator name and the demand
+  rate, with the ranges `updateSettings` checks against.
 - `store.ts`: those tables: plain objects keyed by numeric ID.
-- `seed.ts`: builds the starting world from a layout. The stock fill is random for now; M3
-  replaces it with real slotting.
+- `seed.ts`: builds the starting world from a layout and checks there is somewhere to park
+  every robot. The stock fill is random for now; M3 replaces it with real slotting.
+- `systems/`: what happens inside a tick, in a fixed order: placeholder demand, the charging
+  policy, allocation, task progress, path planning, deadlock recovery, motion, then charging
+  energy. Each turns the state at tick `now` into the state at `now + 1`.
+- `tasks/`: tasks (fetch a pod, charge, park, yield) and their phases, the `TaskAllocator`
+  strategy (greedy nearest idle robot by default) and the parking spots, storage cells that
+  are no pod's home.
+- `robots/kinematics.ts`: speed profiles, turn and lift times, and battery drain.
+- `nav/`: see its guide above.
 - `commands.ts` and `intake.ts`: what a command can be, how one is checked, and how it is
   applied and recorded.
 - `events.ts`: the append-only event log, with per-entity timelines and subscribers.
@@ -73,5 +85,10 @@ next tick boundary.
 - During a replay the log already holds every command. A subscriber that enqueues in
   reaction to events would add them a second time, so don't. Making replay the only source
   of commands is M7 work (#47).
-- No systems run inside a tick yet; `step` applies commands and counts ticks. Movement,
-  orders and charging slot into that loop from M2.
+- Work comes from placeholder demand (`systems/demand.ts`): random "bring pod P to station
+  S" trips at `podVisitsPerHour`. M3's orders replace it.
+- Finished tasks leave the task table; their history lives only in the event log.
+- Events from systems are stamped `now + 1`, the tick they produce, while command events
+  carry the boundary they were applied at.
+- Idle robots park off the highway. A robot below `chargeThreshold` finishes a trip it is
+  carrying before charging, and one that empties its battery is faulted.
