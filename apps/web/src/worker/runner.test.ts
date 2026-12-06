@@ -1,5 +1,5 @@
 import { gridSize } from '@manufact/layouts';
-import { readRobot, robotCount, type Scenario, type WorkerMessage } from '@manufact/protocol';
+import { presetScenario, readRobot, robotCount, type Scenario, type WorkerMessage } from '@manufact/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { CADENCE, MAX_GAP_MS, Runner, STEP_BUDGET_MS } from './runner';
 
@@ -16,7 +16,7 @@ vi.mock('./views', async (importOriginal) => {
 	};
 });
 
-const SCENARIO: Scenario = { preset: 'small', seed: 7, settings: { robots: 6, ordersPerHour: 600 }, speed: 1 };
+const SCENARIO: Scenario = { ...presetScenario('small'), seed: 7, settings: { robots: 6, ordersPerHour: 600 } };
 
 /** A runner on a fake clock. `tickClock` makes every clock read advance time, to exhaust the step budget. */
 function setup(opts: { tickClock?: number } = {}) {
@@ -67,7 +67,7 @@ describe('Runner', () => {
 		expect(of('error').map((e) => e.message)).toEqual([
 			expect.stringContaining('no scenario loaded'),
 			expect.stringContaining('malformed'),
-			expect.stringContaining("can't load")
+			expect.stringContaining("can't load the scenario: settings.robots: must be a whole number")
 		]);
 		expect(runner.running).toBe(false);
 	});
@@ -230,6 +230,25 @@ describe('Runner', () => {
 		expect(tick()).toBe(10);
 	});
 
+	it('follows the settings and speed changes the sim applies, and only those', () => {
+		const { loaded, run, runner, of } = setup();
+		loaded();
+		expect(of('scenario')).toHaveLength(0);
+		runner.handle({ type: 'updateSettings', settings: { ordersPerHour: 90 } });
+		runner.handle({ type: 'setSpeed', speed: 2 });
+		run(100);
+		const after = { ...SCENARIO, speed: 2, settings: { ...SCENARIO.settings, ordersPerHour: 90 } };
+		expect(of('scenario').at(-1)?.scenario).toEqual(after);
+		expect(runner.loaded).toEqual(after);
+		const sent = of('scenario').length;
+		// Refused by the sim, so the scenario doesn't change and nothing is sent.
+		runner.handle({ type: 'updateSettings', settings: { chargeTarget: 0.1 } });
+		runner.handle({ type: 'pause' });
+		run(100);
+		expect(of('scenario')).toHaveLength(sent);
+		expect(runner.loaded).toEqual(after);
+	});
+
 	it('stops, without throwing, when posting a view fails, and runs again after a load', () => {
 		let wall = 1000;
 		const posts: WorkerMessage[] = [];
@@ -265,7 +284,7 @@ describe('Runner', () => {
 		const readies = of('ready').length;
 		broken.world = true;
 		try {
-			runner.handle({ type: 'load', scenario: { ...SCENARIO, preset: 'medium' } });
+			runner.handle({ type: 'load', scenario: presetScenario('medium') });
 		} finally {
 			broken.world = false;
 		}

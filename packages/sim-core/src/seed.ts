@@ -16,6 +16,34 @@ const POD_FACES = 4;
 export const FULL_BIN_QTY = 20;
 const MIN_SEED_QTY = 5;
 
+/** Why a layout can't take some settings, and the setting at fault (null when it is the layout itself). */
+export interface SeedProblem {
+	key: 'robots' | 'skus' | null;
+	problem: string;
+}
+
+/**
+ * Why `settings` can't be seeded on `layout`, or null if they can. Cheap: it reads the layout
+ * without building anything, so a settings form can call it as the user types.
+ */
+export function seedProblem(layout: Layout, settings: SimSettings): SeedProblem | null {
+	if (layout.stations.length === 0) return { key: null, problem: 'layout has no stations' };
+	const highway = layout.zones.reduce((n, zone) => n + (zone === 'highway' ? 1 : 0), 0);
+	const starts = layout.chargers.length + highway;
+	if (settings.robots > starts) return { key: 'robots', problem: `layout has room for ${starts} robots, asked for ${settings.robots}` };
+	// Robots wait for work on parking spots. Chargers don't count: a robot that has finished
+	// charging must have a spot to leave for, or it blocks the charger for good.
+	const spots = parkingSpots(layout).length;
+	if (settings.robots > spots)
+		return { key: 'robots', problem: `layout has ${spots} parking spots, too few for ${settings.robots} robots` };
+	// A floor without pods (for movement tests) stocks nothing; any other must hold every SKU.
+	const stocked = stockedBins(layout, settings);
+	if (layout.pods.length > 0 && stocked < settings.skus) {
+		return { key: 'skus', problem: `layout stocks ${stocked} bins at binFill ${settings.binFill}, too few for ${settings.skus} SKUs` };
+	}
+	return null;
+}
+
 /**
  * Fills an empty world from `layout`. `rng` is the 'inventory' stream; robot batteries use
  * `robotRng`. Entities are created in a fixed order, so the same inputs give the same IDs.
@@ -24,19 +52,8 @@ export function seedWorld(world: World, layout: Layout, settings: SimSettings, r
 	validateSettings(settings);
 	// Every check that can refuse the inputs runs before anything is inserted or drawn, so a
 	// refused call leaves the world and both random streams untouched.
-	if (layout.stations.length === 0) throw new RangeError('layout has no stations');
-	const highway = layout.zones.flatMap((zone, i) => (zone === 'highway' ? [{ x: i % layout.width, z: Math.floor(i / layout.width) }] : []));
-	const starts = [...layout.chargers, ...highway];
-	if (settings.robots > starts.length) throw new RangeError(`layout has room for ${starts.length} robots, asked for ${settings.robots}`);
-	// Robots wait for work on parking spots. Chargers don't count: a robot that has finished
-	// charging must have a spot to leave for, or it blocks the charger for good.
-	const spots = parkingSpots(layout).length;
-	if (settings.robots > spots) throw new RangeError(`layout has ${spots} parking spots, too few for ${settings.robots} robots`);
-	// A floor without pods (for movement tests) stocks nothing; any other must hold every SKU.
-	const stocked = stockedBins(layout, settings);
-	if (layout.pods.length > 0 && stocked < settings.skus) {
-		throw new RangeError(`layout stocks ${stocked} bins at binFill ${settings.binFill}, too few for ${settings.skus} SKUs`);
-	}
+	const problem = seedProblem(layout, settings);
+	if (problem) throw new RangeError(problem.problem);
 	layout.stations.forEach((spot, i) => {
 		insert(world.station, {
 			kind: 'pick',
@@ -75,6 +92,8 @@ export function seedWorld(world: World, layout: Layout, settings: SimSettings, r
 	slot(world, layout, settings, rng);
 
 	// Robots start docked on chargers, then on highway cells in row-major order.
+	const highway = layout.zones.flatMap((zone, i) => (zone === 'highway' ? [{ x: i % layout.width, z: Math.floor(i / layout.width) }] : []));
+	const starts = [...layout.chargers, ...highway];
 	const chargers = Object.values(world.charger.rows);
 	for (let i = 0; i < settings.robots; i++) {
 		const cell = starts[i]!;

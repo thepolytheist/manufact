@@ -7,7 +7,7 @@
  * Robot poses travel as a flat Float32Array, `ROBOT_STRIDE` numbers per robot in the order of
  * `F`, so a frame is one transferable buffer and the 3D view reads it without allocating.
  */
-import { type Cell, LAYOUT_PRESETS, type Layout, type LayoutPreset } from '@manufact/layouts';
+import type { Cell, Layout } from '@manufact/layouts';
 import {
 	ENTITY_KINDS,
 	type EntityKind,
@@ -16,44 +16,20 @@ import {
 	type FaultSource,
 	type FaultType,
 	isSimCommand,
-	isValidSpeed,
 	type MetricsSummary,
 	type OrderStatus,
 	type Picker,
 	type RobotState,
 	type SimCommand,
 	type SimEvent,
-	type SimSettings,
 	type StationKind,
 	type TaskKind,
 	type TaskPhase
 } from '@manufact/sim-core';
+import { isScenario, type Scenario } from './scenario';
 
 export type { SimCommand } from '@manufact/sim-core';
-
-// ---------------------------------------------------------------------------------------------
-// Scenarios
-
-/** What to run: a floor preset, a seed, settings over the defaults, and the starting speed. */
-export interface Scenario {
-	preset: LayoutPreset;
-	seed: number;
-	settings: Partial<SimSettings>;
-	speed: number;
-}
-
-/** Shape check only; the sim validates the settings themselves when it is created. */
-export function isScenario(value: unknown): value is Scenario {
-	if (!isObject(value)) return false;
-	const { preset, seed, settings, speed } = value as Record<string, unknown>;
-	return (
-		typeof preset === 'string' &&
-		(LAYOUT_PRESETS as readonly string[]).includes(preset) &&
-		Number.isInteger(seed) &&
-		isObject(settings) &&
-		isValidSpeed(speed)
-	);
-}
+export * from './scenario';
 
 // ---------------------------------------------------------------------------------------------
 // UI → worker
@@ -344,6 +320,15 @@ export interface ReadyMessage {
 	world: StaticWorld;
 }
 
+/**
+ * The scenario as it now stands: the one loaded, plus every settings and speed change the sim
+ * has applied since. Sent after each change, so the settings panel and the URL follow the run.
+ */
+export interface ScenarioMessage {
+	type: 'scenario';
+	scenario: Scenario;
+}
+
 export interface FrameMessage {
 	type: 'frame';
 	/** Ticks done, plus how far into the next tick the frame is drawn (0 to 1). */
@@ -395,9 +380,9 @@ export interface ErrorMessage {
 	fatal?: boolean;
 }
 
-export type WorkerMessage = ReadyMessage | FrameMessage | DiffMessage | InspectMessage | OverlayMessage | ErrorMessage;
+export type WorkerMessage = ReadyMessage | ScenarioMessage | FrameMessage | DiffMessage | InspectMessage | OverlayMessage | ErrorMessage;
 
-const WORKER_TYPES = new Set<WorkerMessage['type']>(['ready', 'frame', 'diff', 'inspect', 'overlay', 'error']);
+const WORKER_TYPES = new Set<WorkerMessage['type']>(['ready', 'scenario', 'frame', 'diff', 'inspect', 'overlay', 'error']);
 
 /** Narrow a message from the worker. Checks the envelope and the fields the UI indexes into. */
 export function isWorkerMessage(value: unknown): value is WorkerMessage {
@@ -407,6 +392,8 @@ export function isWorkerMessage(value: unknown): value is WorkerMessage {
 	switch (v.type as WorkerMessage['type']) {
 		case 'ready':
 			return isScenario(v.scenario) && isObject(v.world) && typeof v.tickMs === 'number';
+		case 'scenario':
+			return isScenario(v.scenario);
 		case 'frame':
 			return (
 				v.robots instanceof Float32Array &&

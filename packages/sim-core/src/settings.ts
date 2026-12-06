@@ -237,35 +237,69 @@ export function runtimeSettingProblem(key: string, value: unknown): string | nul
 	return ok ? null : `must be a ${whole ? 'whole number' : 'number'} in ${minInclusive ? '[' : '('}${min}, ${max}]`;
 }
 
+/** Settings that shape the world and apply only when a run starts. */
+export const START_SETTINGS = ['robots', 'skus', 'binsPerFace', 'binFill', 'packers', 'technicians'] as const;
+export type StartSetting = (typeof START_SETTINGS)[number];
+
+/** Allowed range of each start-only setting. All but `binFill` are whole numbers. */
+export const START_RANGES: Record<StartSetting, { min: number; max: number }> = {
+	robots: { min: 1, max: 10_000 },
+	skus: { min: 1, max: 1_000_000 },
+	binsPerFace: { min: 1, max: 20 },
+	binFill: { min: 0, max: 1 },
+	packers: { min: 1, max: 50 },
+	technicians: { min: 1, max: 100 }
+};
+
+export const isStartSetting = (key: string): key is StartSetting => (START_SETTINGS as readonly string[]).includes(key);
+
+/** Why `value` is not a valid value for start-only setting `key`, or null if it is. */
+export function startSettingProblem(key: string, value: unknown): string | null {
+	if (!isStartSetting(key)) return 'is not a start setting';
+	const { min, max } = START_RANGES[key];
+	const whole = key !== 'binFill';
+	const ok = typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max && (!whole || Number.isInteger(value));
+	return ok ? null : `must be a ${whole ? 'whole number' : 'number'} in [${min}, ${max}]`;
+}
+
+/** Why `value` is not valid for setting `key` (start-only or runtime), or null if it is. */
+export function settingProblem(key: string, value: unknown): string | null {
+	return isStartSetting(key) ? startSettingProblem(key, value) : runtimeSettingProblem(key, value);
+}
+
+/** Every settings key, start-only ones first. */
+export const SETTING_KEYS = Object.keys(DEFAULT_SETTINGS) as (keyof SimSettings)[];
+
 /**
- * Throws a RangeError if a full settings object is invalid, including the start-only settings.
- * Given the sim's `tickMs`, it also checks the order and background fault rates are ones the sim
- * can produce: each makes at most one per tick, so a higher rate would be silently clipped. The sim passes
- * `tickMs` only when it has a floor; without one, no orders are generated.
+ * Cross-setting rules a single field can't check: why a full settings object is invalid, or
+ * null. Given the sim's `tickMs`, it also checks the order and background fault rates are ones the sim
+ * can produce: each makes at most one per tick, so a higher rate would be silently clipped.
  */
-export function validateSettings(s: SimSettings, tickMs?: number): void {
-	const positiveInt = (name: string, v: number) => {
-		if (!Number.isInteger(v) || v < 1) throw new RangeError(`${name} must be a positive integer, got ${v}`);
-	};
-	positiveInt('robots', s.robots);
-	positiveInt('skus', s.skus);
-	positiveInt('binsPerFace', s.binsPerFace);
-	positiveInt('packers', s.packers);
-	positiveInt('technicians', s.technicians);
-	if (!(s.binFill >= 0 && s.binFill <= 1)) throw new RangeError(`binFill must be in [0, 1], got ${s.binFill}`);
-	for (const key of [...Object.keys(RUNTIME_RANGES), 'picker', 'pickers', 'allocator', 'skuSkew']) {
-		const problem = runtimeSettingProblem(key, s[key as keyof RuntimeSettings]);
-		if (problem) throw new RangeError(`${key} ${problem}, got ${JSON.stringify(s[key as keyof RuntimeSettings])}`);
-	}
+export function crossSettingProblem(s: SimSettings, tickMs?: number): { key: keyof SimSettings; problem: string } | null {
 	if (s.chargeTarget <= s.chargeThreshold) {
-		throw new RangeError(`chargeTarget (${s.chargeTarget}) must be above chargeThreshold (${s.chargeThreshold})`);
+		return { key: 'chargeTarget', problem: `must be above chargeThreshold (${s.chargeThreshold}), got ${s.chargeTarget}` };
 	}
 	if (tickMs !== undefined) {
 		// Each of these is one chance per tick, so it can't happen more than once a tick.
 		for (const key of ['ordersPerHour', 'robotFaultsPerHour', 'podDropsPerHour', 'stationFaultsPerHour'] as const) {
 			if (s[key] * tickMs > 3_600_000) {
-				throw new RangeError(`${key} ${s[key]} is more than one per ${tickMs} ms tick; at most ${Math.floor(3_600_000 / tickMs)}`);
+				return { key, problem: `${s[key]} is more than one per ${tickMs} ms tick; at most ${Math.floor(3_600_000 / tickMs)}` };
 			}
 		}
 	}
+	return null;
+}
+
+/**
+ * Throws a RangeError if a full settings object is invalid, including the start-only settings.
+ * `tickMs` adds the per-tick rate check (see `crossSettingProblem`). The sim passes it only when
+ * it has a floor; without one, no orders are generated.
+ */
+export function validateSettings(s: SimSettings, tickMs?: number): void {
+	for (const key of SETTING_KEYS) {
+		const problem = settingProblem(key, s[key]);
+		if (problem) throw new RangeError(`${key} ${problem}, got ${JSON.stringify(s[key])}`);
+	}
+	const cross = crossSettingProblem(s, tickMs);
+	if (cross) throw new RangeError(`${cross.key} ${cross.problem}`);
 }

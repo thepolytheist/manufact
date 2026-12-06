@@ -60,3 +60,22 @@ test('the app loads, the sim runs, clicking a robot opens its inspector, and a f
 	await expect(inspector.getByRole('button', { name: 'Resolve now' })).toBeVisible();
 	expect(errors).toEqual([]);
 });
+
+test('a setting applied from the settings panel changes the running scenario and the URL', async ({ page }) => {
+	const errors: string[] = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	await page.goto('/?e2e=1');
+	await expect(page.getByTestId('clock')).toBeVisible();
+	await page.getByRole('button', { name: 'Settings' }).click();
+	const panel = page.getByTestId('settings');
+	await panel.getByLabel('Orders per hour').fill('90');
+	await panel.getByRole('button', { name: 'Apply now' }).click();
+	await expect(page).toHaveURL(/ordersPerHour=90/);
+	// A start-only setting can't apply now: the panel says a restart is needed.
+	await panel.getByLabel(/^Robots/).fill('6');
+	await expect(panel.getByTestId('needs-restart')).toHaveText(/Robots/);
+	await expect(panel.getByRole('button', { name: 'Apply now' })).toBeDisabled();
+	await panel.getByRole('button', { name: 'Restart with these settings' }).click();
+	await expect(page).toHaveURL(/robots=6/);
+	expect(errors).toEqual([]);
+});

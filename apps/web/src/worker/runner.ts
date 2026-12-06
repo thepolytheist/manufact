@@ -8,9 +8,12 @@
  * the budget it drops the backlog (keeping the part-tick, which places robots between ticks), so
  * a floor too busy for the asked speed runs as fast as it can, and the frame says how fast that is.
  * Pausing and speed are sim commands: they are recorded and replayable, and apply at tick boundaries.
+ *
+ * The runner keeps the scenario as it now stands: the one loaded, plus each `updateSettings` and
+ * `setSpeed` the sim applied (read from its command log, so a refused change never shows). It
+ * posts a `scenario` message whenever that changes.
  */
-import { presetLayout } from '@manufact/layouts';
-import { type Command, isCommand, type Scenario, type WorkerMessage } from '@manufact/protocol';
+import { type Command, isCommand, parseScenario, type Scenario, simOptions, type WorkerMessage } from '@manufact/protocol';
 import { createSim, ENGINE_VERSION, type EntityRef, get, metricsSummary, rows, type Sim } from '@manufact/sim-core';
 import {
 	droppedPods,
@@ -48,6 +51,8 @@ const MAX_REFUSALS = 1000;
 export class Runner {
 	private sim: Sim | null = null;
 	private scenario: Scenario | null = null;
+	/** Sim commands already folded into `scenario`. */
+	private seenCommands = 0;
 	/** Ticks owed to wall time, including the part-tick robots are drawn at. */
 	private owed = 0;
 	private lastWall: number | null = null;
@@ -73,6 +78,14 @@ export class Runner {
 	}
 
 	handle(message: unknown): void {
+		// A load whose scenario fails the schema says which fields are wrong, not just "malformed".
+		if (typeof message === 'object' && message !== null && (message as { type?: unknown }).type === 'load') {
+			const parsed = parseScenario((message as { scenario?: unknown }).scenario);
+			if (!parsed.ok) {
+				this.error(`can't load the scenario: ${parsed.problems.join('; ')}`);
+				return;
+			}
+		}
 		if (!isCommand(message)) {
 			this.error(`malformed command: ${JSON.stringify(message)}`);
 			return;
@@ -119,7 +132,7 @@ export class Runner {
 		let sim: Sim;
 		let ready: WorkerMessage;
 		try {
-			sim = createSim({ seed: scenario.seed, layout: presetLayout(scenario.preset), settings: scenario.settings });
+			sim = createSim(simOptions(scenario));
 			if (scenario.speed !== 1) sim.setSpeed(scenario.speed);
 			sim.flush();
 			ready = {
@@ -135,6 +148,7 @@ export class Runner {
 		}
 		this.sim = sim;
 		this.scenario = scenario;
+		this.seenCommands = sim.state.commands.length;
 		this.owed = 0;
 		this.lastWall = null;
 		this.seenEvents = 0;
@@ -269,6 +283,7 @@ export class Runner {
 		for (let refused = 0; ; refused++) {
 			try {
 				sim.flush();
+				this.followCommands(sim);
 				return;
 			} catch (error) {
 				// Each refusal drops a live command, so this ends; a bound guards against one that doesn't.
@@ -276,6 +291,21 @@ export class Runner {
 				this.error(`command refused: ${message(error)}`);
 			}
 		}
+	}
+
+	/** Folds settings and speed changes the sim has applied into the scenario, and tells the page. */
+	private followCommands(sim: Sim): void {
+		const { commands } = sim.state;
+		if (this.seenCommands >= commands.length || !this.scenario) return;
+		let scenario = this.scenario;
+		for (const { command } of commands.slice(this.seenCommands)) {
+			if (command.type === 'updateSettings') scenario = { ...scenario, settings: { ...scenario.settings, ...command.settings } };
+			else if (command.type === 'setSpeed') scenario = { ...scenario, speed: command.speed };
+		}
+		this.seenCommands = commands.length;
+		if (scenario === this.scenario) return;
+		this.scenario = scenario;
+		this.host.post({ type: 'scenario', scenario });
 	}
 
 	/** Runs `body`; a throw is posted as an error and stops the loop until the next load. Never swallowed. */

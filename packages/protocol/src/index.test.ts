@@ -5,6 +5,7 @@ import {
 	isEntityRef,
 	isScenario,
 	isWorkerMessage,
+	presetScenario,
 	ROBOT_STATES,
 	ROBOT_STRIDE,
 	type RobotFrame,
@@ -14,7 +15,7 @@ import {
 	stateCode
 } from './index';
 
-const SCENARIO: Scenario = { preset: 'small', seed: 42, settings: { robots: 12 }, speed: 1 };
+const SCENARIO: Scenario = { ...presetScenario('small'), settings: { robots: 12 } };
 
 describe('isCommand', () => {
 	it('accepts well-formed commands', () => {
@@ -39,7 +40,7 @@ describe('isCommand', () => {
 		expect(isCommand({ type: 'setSpeed', multiplier: 2 })).toBe(false);
 		expect(isCommand({ type: 'setSpeed', speed: 0 })).toBe(false);
 		expect(isCommand({ type: 'setSpeed', speed: Number.NaN })).toBe(false);
-		expect(isCommand({ type: 'load', scenario: { ...SCENARIO, preset: 'huge' } })).toBe(false);
+		expect(isCommand({ type: 'load', scenario: { ...SCENARIO, floor: { ...SCENARIO.floor, preset: 'huge' } } })).toBe(false);
 		expect(isCommand({ type: 'load' })).toBe(false);
 		expect(isCommand({ type: 'select', ref: { kind: 'robot' } })).toBe(false);
 		expect(isCommand({ type: 'select', ref: { kind: 'dragon', id: 1 } })).toBe(false);

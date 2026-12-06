@@ -1,4 +1,4 @@
-import type { OrderView, ReadyMessage } from '@manufact/protocol';
+import { type OrderView, presetScenario, type ReadyMessage } from '@manufact/protocol';
 import { describe, expect, it } from 'vitest';
 import { type AppState, initialState, reduce } from './store';
 
@@ -99,5 +99,16 @@ describe('reduce', () => {
 
 	it('clears the overlay when both are off', () => {
 		expect(reduce(initialState(), { type: 'overlay', paths: null, heat: null, horizonTicks: 300 })).toEqual({ overlay: null });
+	});
+});
+
+describe('scenario messages', () => {
+	it('keep the scenario the run is on now, starting from the one loaded', () => {
+		const loaded = presetScenario('small');
+		let s = { ...initialState(), ...reduce(initialState(), { type: 'ready', scenario: loaded } as unknown as ReadyMessage) };
+		expect(s.scenario).toBe(loaded);
+		const changed = { ...loaded, settings: { ordersPerHour: 90 } };
+		s = { ...s, ...reduce(s, { type: 'scenario', scenario: changed }) };
+		expect(s.scenario).toBe(changed);
 	});
 });

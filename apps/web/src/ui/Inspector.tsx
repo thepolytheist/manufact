@@ -225,7 +225,8 @@ export function Inspector({ order }: { order?: (view: Extract<EntityView, { enti
 	const tick = useApp((s) => s.clock.tick);
 	const tickMs = useApp((s) => s.ready?.tickMs ?? 100);
 	const camera = useApp((s) => s.camera);
-	if (!selection) return null;
+	const settingsOpen = useApp((s) => s.settingsOpen);
+	if (!selection || settingsOpen) return null;
 	const view = inspect?.view;
 	return (
 		<aside className="inspector" aria-label="Inspector" data-testid="inspector">

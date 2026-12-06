@@ -10,6 +10,7 @@ import type {
 	OrderView,
 	OverlayMessage,
 	ReadyMessage,
+	Scenario,
 	StationView,
 	TechnicianView,
 	WorkerMessage
@@ -30,6 +31,10 @@ export interface ClockView {
 
 export interface AppState {
 	ready: ReadyMessage | null;
+	/** The scenario as it now stands: the loaded one plus the settings and speed changes applied since. */
+	scenario: Scenario | null;
+	/** The settings panel is open (it takes the inspector's place). */
+	settingsOpen: boolean;
 	clock: ClockView;
 	orders: ReadonlyMap<number, OrderView>;
 	/** Orders per status, kept in step with `orders`. */
@@ -62,6 +67,8 @@ const zeroCounts = (): Record<OrderStatus, number> => Object.fromEntries(ORDER_S
 export function initialState(): AppState {
 	return {
 		ready: null,
+		scenario: null,
+		settingsOpen: false,
 		clock: { tick: 0, paused: false, speed: 1, actualSpeed: 0 },
 		orders: new Map(),
 		counts: zeroCounts(),
@@ -89,6 +96,7 @@ export function reduce(state: AppState, message: WorkerMessage): Partial<AppStat
 		case 'ready':
 			return {
 				ready: message,
+				scenario: message.scenario,
 				clock: { tick: 0, paused: false, speed: message.scenario.speed, actualSpeed: 0 },
 				orders: new Map(),
 				counts: zeroCounts(),
@@ -105,6 +113,8 @@ export function reduce(state: AppState, message: WorkerMessage): Partial<AppStat
 				// Nothing is selected on the new floor, so there is no robot to follow: frame the floor instead.
 				...(state.camera === 'follow' ? { camera: 'orbit' as const } : {})
 			};
+		case 'scenario':
+			return { scenario: message.scenario };
 		case 'frame':
 			return { clock: { tick: message.tick, paused: message.paused, speed: message.speed, actualSpeed: message.actualSpeed } };
 		case 'diff': {

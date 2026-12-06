@@ -1,4 +1,5 @@
 import { presetLayout } from '@manufact/layouts';
+import { presetScenario } from '@manufact/protocol';
 import { parkingSpots } from '@manufact/sim-core';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SCENARIO, parseScenario, scenarioSearch } from './scenario';
@@ -8,45 +9,62 @@ describe('parseScenario', () => {
 		expect(parseScenario('')).toEqual({ scenario: DEFAULT_SCENARIO, notices: [] });
 	});
 
-	it('reads every parameter', () => {
+	it('reads the preset, the run fields and settings', () => {
 		expect(parseScenario('?preset=large&robots=200&seed=7&ordersPerHour=1000&speed=2')).toEqual({
-			scenario: { preset: 'large', seed: 7, settings: { robots: 200, ordersPerHour: 1000 }, speed: 2 },
+			scenario: { ...presetScenario('large'), seed: 7, speed: 2, settings: { robots: 200, ordersPerHour: 1000 } },
 			notices: []
 		});
 	});
 
-	it('ignores bad values with a notice and keeps the rest', () => {
+	it('reads any setting, of any type, and the floor fields', () => {
+		const { scenario, notices } = parseScenario('?width=30&stations=3&picker=arm&pickers=human,arm&chargeTarget=0.9&tickMs=50');
+		expect(notices).toEqual([]);
+		expect(scenario.floor).toEqual({ ...presetScenario('small').floor, width: 30, stations: 3 });
+		expect(scenario.tickMs).toBe(50);
+		expect(scenario.settings).toEqual({ picker: 'arm', pickers: ['human', 'arm'], chargeTarget: 0.9 });
+	});
+
+	it('ignores bad values with a notice naming the problem, and keeps the rest', () => {
 		const { scenario, notices } = parseScenario('?preset=huge&seed=1.5&robots=abc&ordersPerHour=-3&speed=0&e2e=1');
 		expect(scenario).toEqual(DEFAULT_SCENARIO);
 		expect(notices).toEqual([
 			expect.stringContaining('preset=huge'),
-			expect.stringContaining('seed=1.5'),
-			expect.stringContaining('speed=0'),
-			expect.stringContaining('robots=abc'),
-			expect.stringContaining('ordersPerHour=-3')
+			'Ignored seed=1.5: seed: must be a whole number.',
+			expect.stringContaining('speed=0: speed: must be above 0'),
+			expect.stringContaining('robots=abc: settings.robots: must be a whole number'),
+			expect.stringContaining('ordersPerHour=-3: settings.ordersPerHour: must be a number in [0, 100000]')
 		]);
 	});
 
-	it('refuses more robots than the floor can park, per preset', () => {
+	it('checks each value against the ones before it', () => {
 		const small = parkingSpots(presetLayout('small')).length;
 		expect(parseScenario(`?robots=${small}`).scenario.settings.robots).toBe(small);
-		expect(parseScenario(`?robots=${small + 1}`).notices).toEqual([expect.stringContaining(`1 to ${small}`)]);
+		expect(parseScenario(`?robots=${small + 1}`).notices).toEqual([expect.stringContaining(`${small} parking spots`)]);
 		expect(parseScenario(`?preset=large&robots=${small + 1}`).notices).toEqual([]);
+		expect(parseScenario('?stations=12').notices).toEqual([expect.stringContaining('floor.stations: must be between 1 and 8')]);
+		expect(parseScenario('?width=40&stations=12').notices).toEqual([]);
+		expect(parseScenario('?chargeTarget=0.2').notices).toEqual([expect.stringContaining('above chargeThreshold')]);
 	});
 
 	it('refuses an order rate above one order per tick', () => {
 		expect(parseScenario('?ordersPerHour=36000').notices).toEqual([]);
-		expect(parseScenario('?ordersPerHour=36001').notices).toEqual([expect.stringContaining('0 to 36000')]);
+		expect(parseScenario('?ordersPerHour=36001').notices).toEqual([expect.stringContaining('at most 36000')]);
 		expect(parseScenario('?ordersPerHour=').notices).toHaveLength(1);
 	});
 });
 
 describe('scenarioSearch', () => {
-	it('writes only what differs from the defaults, and parses back', () => {
+	it('writes only what differs from the preset and the defaults, and parses back', () => {
 		expect(scenarioSearch(DEFAULT_SCENARIO)).toBe('');
-		const scenario = { preset: 'medium' as const, seed: 9, settings: { robots: 30, ordersPerHour: 500 }, speed: 4 };
+		const scenario = {
+			...presetScenario('medium'),
+			seed: 9,
+			speed: 4,
+			floor: { ...presetScenario('medium').floor, depth: 40 },
+			settings: { robots: 30, pickers: ['arm' as const, 'human' as const], ordersPerHour: 500 }
+		};
 		const search = scenarioSearch(scenario);
-		expect(search).toBe('?preset=medium&seed=9&robots=30&ordersPerHour=500&speed=4');
-		expect(parseScenario(search).scenario).toEqual(scenario);
+		expect(search).toBe('?preset=medium&depth=40&seed=9&speed=4&robots=30&pickers=arm%2Chuman&ordersPerHour=500');
+		expect(parseScenario(search)).toEqual({ scenario, notices: [] });
 	});
 });

@@ -1,4 +1,4 @@
-import { ROBOT_STRIDE } from '@manufact/protocol';
+import { presetScenario, ROBOT_STRIDE } from '@manufact/protocol';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Bridge, type WorkerLike } from './bridge';
 import { initialState, useApp } from './store';
@@ -92,7 +92,7 @@ describe('Bridge', () => {
 		emit({
 			type: 'ready',
 			engineVersion: '0',
-			scenario: { preset: 'small', seed: 1, settings: {}, speed: 1 },
+			scenario: presetScenario('small'),
 			tickMs: 100,
 			world: { layout: { width: 1, depth: 1, cellSize: 1, cells: [], ways: [] }, stations: [], chargers: [], pods: [] }
 		});

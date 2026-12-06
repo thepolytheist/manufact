@@ -53,7 +53,8 @@ export class Bridge {
 	}
 
 	select(ref: EntityRef | null): void {
-		useApp.setState({ selection: ref, inspect: null });
+		// Selecting something shows it in the inspector, which shares the settings panel's place.
+		useApp.setState({ selection: ref, inspect: null, ...(ref ? { settingsOpen: false } : {}) });
 		this.send({ type: 'select', ref });
 	}
 
