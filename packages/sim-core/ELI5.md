@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=79875ce -->
+<!-- eli5:generated commit=28d2cea -->
 # sim-core
 
 The simulation engine: it holds everything that exists in the warehouse and moves it forward
@@ -65,5 +65,9 @@ next tick boundary.
 - `pause`, `resume` and `setSpeed` only queue commands: the change shows up at the next
   `step`, `advance` or `flush`, not immediately. Inside one `advance`, a pause or speed change
   reached at a tick boundary affects the rest of that frame.
+- Speed is capped at 1000× (`MAX_SPEED`), so one `advance` call can't take forever.
+- During a replay the log already holds every command. A subscriber that enqueues in
+  reaction to events would add them a second time, so don't. Making replay the only source
+  of commands is M7 work (#47).
 - No systems run inside a tick yet; `step` applies commands and counts ticks. Movement,
   orders and charging slot into that loop from M2.
