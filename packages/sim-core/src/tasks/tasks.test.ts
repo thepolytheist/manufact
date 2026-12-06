@@ -1,6 +1,6 @@
 import { presetLayout } from '@manufact/layouts';
 import { describe, expect, it } from 'vitest';
-import { createSim, type Plan, rows, runTicks, type SimEvent, type TaskAllocator } from '../index';
+import { createSim, insert, type Plan, rows, runTicks, type SimEvent, type TaskAllocator } from '../index';
 import { parkingSpots } from './spots';
 
 const layout = presetLayout('small');
@@ -99,5 +99,65 @@ describe('tasks', () => {
 		const metres = (robot?.odometer as number) - before.odometer;
 		expect(metres).toBeGreaterThan(0);
 		expect(robot?.battery).toBeLessThan(before.battery - metres * sim.state.settings.drainPerMeter + 1e-9);
+	});
+});
+
+describe('charging policy', () => {
+	/** A sim with robot 5 (on the highway, not docked) given a pod trip in `phase`, at `battery`. */
+	function setup(phase: 'toPod' | 'toStation', battery: number) {
+		const sim = createSim({ seed: 1, layout, settings: { podVisitsPerHour: 0 } });
+		const { world } = sim.state;
+		const robot = world.robot.rows[5]!;
+		const pod = rows(world.pod)[0]!;
+		const task = insert(world.task, {
+			kind: 'fetchPod',
+			status: 'assigned',
+			robotId: robot.id,
+			phase,
+			podId: pod.id,
+			stationId: 1,
+			chargerId: null,
+			spot: null,
+			createdTick: 0
+		});
+		if (phase === 'toStation') {
+			robot.podId = pod.id;
+			pod.carriedBy = robot.id;
+		}
+		robot.taskId = task.id;
+		robot.battery = battery;
+		return { sim, robot, task };
+	}
+
+	it('hands back a trip to a pod when the battery is very low, and goes to charge', () => {
+		const { sim, robot, task } = setup('toPod', 0.1);
+		sim.step();
+		expect(sim.events.ofType('TaskReleased').map((e) => e.refs[0]?.id)).toEqual([task.id]);
+		// Back in the pool, so the allocator may already have given it to another robot.
+		expect(sim.state.world.task.rows[task.id]?.robotId).not.toBe(robot.id);
+		expect(sim.state.world.task.rows[robot.taskId as number]?.kind).toBe('charge');
+	});
+
+	it('finishes a trip with a pod on board before charging', () => {
+		const { sim, robot, task } = setup('toStation', 0.1);
+		sim.step();
+		expect(sim.events.ofType('TaskReleased')).toEqual([]);
+		expect(robot.taskId).toBe(task.id);
+	});
+
+	it('sends a low idle robot to the nearest free charger, then back to work when full', () => {
+		const sim = createSim({ seed: 1, layout, settings: { podVisitsPerHour: 0 } });
+		const robot = sim.state.world.robot.rows[5]!;
+		robot.battery = 0.25;
+		let started = false;
+		let finished = false;
+		for (let i = 0; i < 40_000 && !finished; i++) {
+			sim.step();
+			started ||= sim.events.ofType('ChargingStarted').some((e) => e.refs[0]?.id === 5);
+			finished = sim.events.ofType('ChargingFinished').some((e) => e.refs[0]?.id === 5);
+		}
+		expect(started && finished).toBe(true);
+		expect(robot.battery).toBeGreaterThanOrEqual(sim.state.settings.chargeTarget);
+		expect(rows(sim.state.world.charger).some((c) => c.robotId === 5)).toBe(false);
 	});
 });
