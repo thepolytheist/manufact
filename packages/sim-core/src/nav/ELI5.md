@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=8554a7f -->
+<!-- eli5:generated commit=52ee9fe -->
 # nav
 
 How robots find their way across the floor without ever bumping into each other: a map of
@@ -25,10 +25,15 @@ through that timetable.
   robot can get out to.
 - `plan.ts`: a `Plan` is plain JSON with absolute ticks: a list of turns and straight runs,
   starting and ending at rest. `occupancy` lists the cells a plan holds and when; `poseAt`
-  says where the robot is at a given tick.
+  says where the robot is at a given tick. (`../robots/pose.ts` does the same at fractional
+  ticks, for drawing.)
 - `reservations.ts`: the timetable. For each cell, the stretches of time robots hold it, and
   the free gaps between them (safe intervals).
-- `planner.ts`: `CooperativeAStar`, the first `PathPlanner`, with search limits.
+- `planner.ts`: `CooperativeAStar`, the first `PathPlanner`, with search limits. Before
+  searching, it checks with `route` whether the goal can be reached at all past robots that
+  will be resting in the way by the time this one could get there; if not, it skips the
+  search. On a crowded floor most of the planning time used to go on searches that were bound
+  to fail.
 - `heap.ts`: a priority queue whose ties break by insertion order, so searches give the
   same answer on every engine.
 

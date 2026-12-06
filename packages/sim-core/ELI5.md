@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=51af5cc -->
+<!-- eli5:generated commit=52ee9fe -->
 # sim-core
 
 The simulation engine: it holds everything that exists in the warehouse and moves it forward
@@ -14,8 +14,9 @@ in fixed time steps, the same way every time for the same inputs.
 - Orders flow through [order flow](src/orders/ELI5.md): arrival, stock booking, picking,
   packing and shipping.
 - Used by `tools/headless` (runs it in Node and prints a summary), by `packages/protocol`
-  (which reuses its command types), and by the repo test `test/determinism.test.ts`. The web
-  page only reads its version number for now; in M4 a Web Worker will run it.
+  (which reuses its command and entity types), by the repo test `test/determinism.test.ts`,
+  and by the [web app](../../apps/web/ELI5.md), whose Web Worker runs it and reads the state
+  to build what the page shows.
 
 A run is `createSim({ seed, layout, settings })`. From then on, the only ways in are commands
 (`enqueue`) and time (`step` or `advance`). The ways out are the state, its hash and the
@@ -51,6 +52,9 @@ event log.
   strategy (greedy nearest idle robot by default) and the parking spots: storage cells that
   are no pod's home and that an empty robot can reach and leave.
 - `robots/kinematics.ts`: speed profiles, turn and lift times, and battery drain.
+- `robots/pose.ts`: `robotPose` says where a robot is at a fractional tick (part-way along
+  a run, part-way through a turn, a pod half raised), so the 3D view moves smoothly between
+  ticks. It only reads the state.
 - `nav/`: see its guide above.
 - `commands.ts` and `intake.ts`: what a command can be, how one is checked, and how it is
   applied and recorded.
@@ -71,8 +75,9 @@ last tick (a closing pause, say) without running another tick. `replayRemaining`
 much of the log the run has not applied yet. A record the sim refuses (a settings change that
 fails validation) stays unapplied, so a replay that hit one never reads as complete.
 
-**Sim → observers (events):** systems call `events.emit`, and subscribers (later, the worker
-forwarding to the page) see each event as it happens. Events are a record, not state: they
+**Sim → observers (events):** systems call `events.emit`, and subscribers see each event as
+it happens. The web worker reads the log with `events.since(seq)` to find which orders changed
+and `timeline(ref)` for the inspector. Events are a record, not state: they
 are left out of the state hash. The log stores frozen copies, so a subscriber can't change
 history. A subscriber that throws can't break the sim either: the others still run, and
 `step`, `advance` or `flush` throws the errors together as a `SubscriberError` once the state

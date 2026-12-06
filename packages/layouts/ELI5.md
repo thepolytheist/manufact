@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=369abdb -->
+<!-- eli5:generated commit=52ee9fe -->
 # layouts
 
 Draws the warehouse floor: which grid cells hold pods, where robots may drive, and where the
@@ -10,7 +10,8 @@ stations and chargers are.
 - Used by [sim-core](../sim-core/ELI5.md), which turns a layout into stations, chargers,
   pods and robots when a run starts and whose [nav](../sim-core/src/nav/ELI5.md) code
   plans routes along its lanes, and by `tools/headless`, which picks a preset by name.
-  The web page uses only the preset's floor size so far.
+  The [web app](../../apps/web/ELI5.md) draws each cell's zone as a coloured floor tile, and
+  its floor picker lists the presets.
 - Relies on nothing else in the repo, and uses no randomness: the same options always draw
   the same floor.
 
