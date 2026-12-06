@@ -6,6 +6,7 @@ import { progress } from '../tasks/progress';
 import { allocate } from './allocate';
 import { chargeEnergy, chargingPolicy } from './charging';
 import type { SystemContext } from './context';
+import { resolveDeadlocks } from './deadlock';
 import { demand } from './demand';
 import { move } from './motion';
 import { planPaths } from './planning';
@@ -18,6 +19,7 @@ export function runSystems(ctx: SystemContext): void {
 	allocate(ctx);
 	progress(ctx);
 	planPaths(ctx);
+	resolveDeadlocks(ctx);
 	move(ctx);
 	chargeEnergy(ctx);
 }

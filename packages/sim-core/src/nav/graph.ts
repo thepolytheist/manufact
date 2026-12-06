@@ -33,3 +33,31 @@ export const sameCell = (a: Cell, b: Cell): boolean => a.x === b.x && a.z === b.
 export const cellKey = (layout: Layout, cell: Cell): number => cellIndex(layout, cell);
 
 export const manhattan = (a: Cell, b: Cell): number => Math.abs(a.x - b.x) + Math.abs(a.z - b.z);
+
+/**
+ * A shortest route by cell count from `from` to `to`, ignoring other robots; null if there is
+ * none. Used to see who is in a stuck robot's way, not to plan.
+ */
+export function route(layout: Layout, from: Cell, to: Cell, mode: Mode): Cell[] | null {
+	const prev = new Map<number, number>();
+	const start = cellIndex(layout, from);
+	prev.set(start, -1);
+	const queue: Cell[] = [from];
+	for (let head = 0; head < queue.length; head++) {
+		const c = queue[head] as Cell;
+		if (sameCell(c, to)) {
+			const path: Cell[] = [];
+			for (let i = cellIndex(layout, c); i !== -1; i = prev.get(i) as number) {
+				path.push({ x: i % layout.width, z: Math.floor(i / layout.width) });
+			}
+			return path.reverse();
+		}
+		for (const dir of [0, 1, 2, 3] as const) {
+			const n = step(layout, c, dir, mode);
+			if (!n || prev.has(cellIndex(layout, n))) continue;
+			prev.set(cellIndex(layout, n), cellIndex(layout, c));
+			queue.push(n);
+		}
+	}
+	return null;
+}
