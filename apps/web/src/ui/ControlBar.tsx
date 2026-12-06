@@ -1,0 +1,118 @@
+import { LAYOUT_PRESETS, type LayoutPreset } from '@manufact/layouts';
+import type { Scenario } from '@manufact/protocol';
+import { bridge } from '../state/bridge';
+import { type CameraMode, useApp } from '../state/store';
+import { formatClock, formatSpeed, lagging } from './format';
+import { DEFAULT_SCENARIO, parseScenario, scenarioSearch } from './scenario';
+
+export const SPEEDS = [0.5, 1, 2, 5, 10, 25, 50, 100] as const;
+
+const CAMERAS: { mode: CameraMode; label: string }[] = [
+	{ mode: 'orbit', label: 'Orbit' },
+	{ mode: 'top', label: 'Top' },
+	{ mode: 'follow', label: 'Follow' }
+];
+
+/** Loads a preset: the URL changes to match, so a reload or a shared link gives the same run. */
+export function loadPreset(preset: LayoutPreset): void {
+	const current = useApp.getState().ready?.scenario;
+	// Keep the other parameters where the new floor accepts them; parseScenario drops the rest with a notice.
+	const { scenario, notices } = parseScenario(scenarioSearch({ ...(current ?? DEFAULT_SCENARIO), preset }));
+	window.history.replaceState(null, '', urlFor(scenario));
+	useApp.setState({ notice: notices.join(' ') || null });
+	bridge().send({ type: 'load', scenario });
+}
+
+/** The page URL for a scenario, keeping the test hook if it is on. */
+function urlFor(scenario: Scenario): string {
+	const params = new URLSearchParams(scenarioSearch(scenario));
+	if (new URLSearchParams(window.location.search).get('e2e') === '1') params.set('e2e', '1');
+	const query = params.toString();
+	return `${window.location.pathname}${query === '' ? '' : `?${query}`}`;
+}
+
+/** Play, step, speed, the sim clock, headline figures, camera and preset. Every control sends a command. */
+export function ControlBar() {
+	const clock = useApp((s) => s.clock);
+	const ready = useApp((s) => s.ready);
+	const metrics = useApp((s) => s.metrics);
+	const open = useApp((s) => s.counts.pending + s.counts.allocated + s.counts.picking + s.counts.packing);
+	const camera = useApp((s) => s.camera);
+	const selection = useApp((s) => s.selection);
+	if (!ready) return <div className="topbar">Loading…</div>;
+	const tickMs = ready.tickMs;
+	const send = (command: Parameters<ReturnType<typeof bridge>['send']>[0]) => bridge().send(command);
+	return (
+		<div className="topbar" role="toolbar" aria-label="Simulation controls">
+			<strong className="brand">Manufact</strong>
+			<button type="button" onClick={() => send({ type: clock.paused ? 'resume' : 'pause' })} aria-label={clock.paused ? 'Play' : 'Pause'}>
+				{clock.paused ? '▶ Play' : '❚❚ Pause'}
+			</button>
+			<button type="button" disabled={!clock.paused} onClick={() => send({ type: 'step', ticks: 1 })} title="One tick">
+				+1 tick
+			</button>
+			<button
+				type="button"
+				disabled={!clock.paused}
+				onClick={() => send({ type: 'step', ticks: Math.round(1000 / tickMs) })}
+				title="One second"
+			>
+				+1 s
+			</button>
+			<label>
+				Speed{' '}
+				<select value={clock.speed} onChange={(e) => send({ type: 'setSpeed', speed: Number(e.target.value) })}>
+					{(SPEEDS.includes(clock.speed as (typeof SPEEDS)[number]) ? SPEEDS : [...SPEEDS, clock.speed].sort((a, b) => a - b)).map((s) => (
+						<option key={s} value={s}>
+							{formatSpeed(s)}
+						</option>
+					))}
+				</select>
+			</label>
+			<span className="clock" data-testid="clock">
+				{formatClock(clock.tick, tickMs)}
+			</span>
+			{!clock.paused && lagging(clock.speed, clock.actualSpeed) && clock.actualSpeed > 0 && (
+				<span className="lag" title="The floor is too busy to run at the speed asked for">
+					running at {formatSpeed(clock.actualSpeed)}
+				</span>
+			)}
+			<span className="figures">
+				{metrics ? (
+					<>
+						<span title="Orders shipped per hour, over the last hour">{metrics.ordersPerHour} orders/h</span>
+						<span title="Lines picked per hour, over the last hour">{metrics.linesPerHour} lines/h</span>
+						<span title="Orders shipped so far">{metrics.ordersShipped} shipped</span>
+						<span title="Orders not yet shipped">{open} open</span>
+					</>
+				) : null}
+			</span>
+			<fieldset className="group">
+				<legend className="sr-only">Camera</legend>
+				{CAMERAS.map(({ mode, label }) => (
+					<button
+						key={mode}
+						type="button"
+						aria-pressed={camera === mode}
+						className={camera === mode ? 'on' : ''}
+						disabled={mode === 'follow' && selection?.kind !== 'robot'}
+						title={mode === 'follow' && selection?.kind !== 'robot' ? 'Select a robot to follow it' : undefined}
+						onClick={() => useApp.setState({ camera: mode })}
+					>
+						{label}
+					</button>
+				))}
+			</fieldset>
+			<label>
+				Floor{' '}
+				<select value={ready.scenario.preset} onChange={(e) => loadPreset(e.target.value as LayoutPreset)}>
+					{LAYOUT_PRESETS.map((p) => (
+						<option key={p} value={p}>
+							{p}
+						</option>
+					))}
+				</select>
+			</label>
+		</div>
+	);
+}

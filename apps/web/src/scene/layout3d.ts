@@ -148,3 +148,17 @@ export const DIMENSIONS = {
 
 /** Height of a pod's centre for a lift amount from 0 to 1. */
 export const podY = (lift: number): number => DIMENSIONS.pod.clearance + DIMENSIONS.pod.height / 2 + lift * DIMENSIONS.podLift;
+
+/** Position of robot `id` in a frame buffer, or -1. */
+export function findRobot(buf: Float32Array, id: number): number {
+	for (let i = 0; i * ROBOT_STRIDE < buf.length; i++) if (buf[i * ROBOT_STRIDE + F.id] === id) return i;
+	return -1;
+}
+
+/** Camera height that shows the whole floor looking straight down, at a viewport aspect and vertical fov (degrees). */
+export function topDownHeight(grid: FloorGrid, aspect: number, fov: number): number {
+	const halfTan = Math.tan((fov * Math.PI) / 360);
+	const depth = grid.depth * grid.cellSize;
+	const width = grid.width * grid.cellSize;
+	return (Math.max(depth, width / Math.max(aspect, 1e-6)) / (2 * halfTan)) * 1.08;
+}

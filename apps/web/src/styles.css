@@ -1,28 +1,153 @@
+:root {
+	--bg: #0f1115;
+	--panel: #171a21;
+	--panel-2: #1e222b;
+	--line: #2b303b;
+	--text: #e6e6e6;
+	--muted: #9aa3b2;
+	--accent: #3d8bfd;
+	--warn: #ff8c42;
+	--bad: #e5484d;
+	--good: #4cc790;
+}
+
 html,
 body,
 #root {
 	margin: 0;
 	height: 100%;
-	background: #0f1115;
-	color: #e6e6e6;
-	font-family: system-ui, sans-serif;
+	background: var(--bg);
+	color: var(--text);
+	font:
+		13px / 1.4 system-ui,
+		sans-serif;
 }
 
-.overlay {
-	position: absolute;
-	top: 16px;
-	left: 16px;
-	pointer-events: none;
+button,
+select,
+input {
+	font: inherit;
+	color: var(--text);
+	background: var(--panel-2);
+	border: 1px solid var(--line);
+	border-radius: 4px;
+	padding: 3px 8px;
 }
 
-.overlay h1 {
-	margin: 0;
-	font-size: 20px;
+button:not(:disabled) {
+	cursor: pointer;
+}
+
+button:disabled {
+	opacity: 0.45;
+}
+
+button.on {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: #fff;
+}
+
+button:not(:disabled):hover {
+	border-color: var(--accent);
+}
+
+.app {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+}
+
+.topbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+	padding: 8px 12px;
+	background: var(--panel);
+	border-bottom: 1px solid var(--line);
+}
+
+.topbar .brand {
+	font-size: 15px;
+	margin-right: 4px;
+}
+
+.topbar .clock {
+	font-variant-numeric: tabular-nums;
 	font-weight: 600;
 }
 
-.overlay p {
-	margin: 4px 0 0;
-	font-size: 13px;
-	opacity: 0.7;
+.topbar .lag {
+	color: var(--warn);
+}
+
+.topbar .figures {
+	display: flex;
+	gap: 12px;
+	color: var(--muted);
+	font-variant-numeric: tabular-nums;
+	margin-left: auto;
+}
+
+.topbar .group {
+	display: inline-flex;
+	border: 0;
+	margin: 0;
+	padding: 0;
+}
+
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+.topbar .group button {
+	border-radius: 0;
+}
+
+.topbar .group button:first-child {
+	border-radius: 4px 0 0 4px;
+}
+
+.topbar .group button:last-child {
+	border-radius: 0 4px 4px 0;
+}
+
+.stage {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+}
+
+.messages {
+	position: absolute;
+	top: 12px;
+	left: 50%;
+	transform: translateX(-50%);
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	max-width: min(640px, 90%);
+}
+
+.messages .notice,
+.messages .error {
+	padding: 6px 10px;
+	border-radius: 4px;
+	background: var(--panel-2);
+	border: 1px solid var(--warn);
+}
+
+.messages .error {
+	border-color: var(--bad);
+}
+
+.dismiss {
+	margin-left: 8px;
+	padding: 0 6px;
 }

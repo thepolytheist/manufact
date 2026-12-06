@@ -7,9 +7,11 @@ import {
 	blendHeading,
 	blendRobot,
 	cellAt,
+	findRobot,
 	podY,
 	robotColor,
 	STATE_COLORS,
+	topDownHeight,
 	worldX,
 	worldZ,
 	writeTransform,
@@ -118,5 +120,23 @@ describe('writeTransform', () => {
 
 	it('raises a lifted pod', () => {
 		expect(podY(1) - podY(0)).toBeCloseTo(0.12);
+	});
+});
+
+describe('cameras', () => {
+	it('finds a robot in a frame by id', () => {
+		const buf = encodeRobots(
+			[3, 5, 8].map((id) => ({ id, x: 0, z: 0, heading: 0, lift: 0, state: 'idle' as const, battery: 1, pod: null }))
+		);
+		expect(findRobot(buf, 5)).toBe(1);
+		expect(findRobot(buf, 4)).toBe(-1);
+	});
+
+	it('rises high enough to see the whole floor from above', () => {
+		const h = topDownHeight(grid, 16 / 9, 50);
+		const halfTan = Math.tan((50 * Math.PI) / 360);
+		expect(h * halfTan * 2).toBeGreaterThanOrEqual(grid.depth * grid.cellSize);
+		expect(h * halfTan * 2 * (16 / 9)).toBeGreaterThanOrEqual(grid.width * grid.cellSize);
+		expect(topDownHeight(grid, 0.5, 50)).toBeGreaterThan(h);
 	});
 });
