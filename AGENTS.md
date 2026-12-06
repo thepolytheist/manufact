@@ -36,17 +36,17 @@ Run `pnpm verify` before you call a change done.
 
 ## Repo map
 
-| Path                | What it is                                                               |
-| ------------------- | ------------------------------------------------------------------------ |
-| `packages/sim-core` | Deterministic simulation engine. No DOM, no Node APIs.                   |
-| `packages/protocol` | Message types between the UI thread and the sim worker.                  |
-| `packages/layouts`  | Facility layout presets and generators.                                  |
-| `apps/web`          | Vite + React + React Three Fiber app (the 3D view and panels).           |
-| `tools/headless`    | Node CLI that runs the sim without a browser (benchmarks, CI).           |
-| `test/`             | Repo-level tests: workspace wiring, determinism rules and replay checks. |
-| `biome/`            | Custom Biome (GritQL) lint plugins.                                      |
-| `docs/`             | Architecture and roadmap.                                                |
-| `scripts/`          | Maintenance scripts: the backlog creator and the vendored ELI5 checker.  |
+| Path                | What it is                                                                    |
+| ------------------- | ----------------------------------------------------------------------------- |
+| `packages/sim-core` | Deterministic simulation engine. No DOM, no Node APIs.                        |
+| `packages/protocol` | Message types between the UI thread and the sim worker.                       |
+| `packages/layouts`  | Facility layout presets and generators.                                       |
+| `apps/web`          | Vite + React + React Three Fiber app (the 3D view and panels).                |
+| `tools/headless`    | Node CLI that runs the sim without a browser (benchmarks, CI).                |
+| `test/`             | Repo-level tests: workspace wiring, determinism rules and replay checks.      |
+| `biome/`            | Custom Biome (GritQL) lint plugins.                                           |
+| `docs/`             | Architecture and roadmap.                                                     |
+| `scripts/`          | Backlog creator, vendored ELI5 checker and the SHA-pinned agent-ready grader. |
 
 Workspace packages export their TypeScript source directly (`"exports": "./src/index.ts"`);
 there is no per-package build step. Import them by name, e.g. `@manufact/sim-core`.
