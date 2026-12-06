@@ -43,6 +43,9 @@ describe('isCommand', () => {
 		expect(isCommand({ type: 'overlays', paths: true, heat: false })).toBe(true);
 		expect(isCommand({ type: 'export', what: 'metrics' })).toBe(true);
 		expect(isCommand({ type: 'export', what: 'robots' })).toBe(false);
+		expect(isCommand({ type: 'seek', tick: 1200 })).toBe(true);
+		expect(isCommand({ type: 'seek', tick: -1 })).toBe(false);
+		expect(isCommand({ type: 'seek', tick: 1.5 })).toBe(false);
 	});
 
 	it('rejects malformed messages', () => {
@@ -103,7 +106,17 @@ describe('isWorkerMessage', () => {
 		const metrics = {};
 		const messages = [
 			{ type: 'ready', engineVersion: '0', scenario: SCENARIO, tickMs: 100, world: {} },
-			{ type: 'frame', tick: 1, paused: false, speed: 1, actualSpeed: 1, robots: new Float32Array(ROBOT_STRIDE) },
+			{
+				type: 'frame',
+				tick: 1,
+				paused: false,
+				speed: 1,
+				actualSpeed: 1,
+				head: 1,
+				replaying: false,
+				seekTarget: null,
+				robots: new Float32Array(ROBOT_STRIDE)
+			},
 			{
 				type: 'diff',
 				tick: 1,
@@ -129,10 +142,24 @@ describe('isWorkerMessage', () => {
 		expect(isWorkerMessage({ type: 'nope' })).toBe(false);
 		expect(isWorkerMessage({ type: 'frame', tick: 1, robots: new Float32Array(3) })).toBe(false);
 		expect(isWorkerMessage({ type: 'frame', tick: 1, robots: [1, 2] })).toBe(false);
-		const frame = { type: 'frame', tick: 1, paused: false, speed: 1, actualSpeed: 1, robots: new Float32Array(ROBOT_STRIDE) };
+		const frame = {
+			type: 'frame',
+			tick: 1,
+			paused: false,
+			speed: 1,
+			actualSpeed: 1,
+			head: 1,
+			replaying: false,
+			seekTarget: null,
+			robots: new Float32Array(ROBOT_STRIDE)
+		};
 		expect(isWorkerMessage({ ...frame, paused: undefined })).toBe(false);
 		expect(isWorkerMessage({ ...frame, speed: '1' })).toBe(false);
 		expect(isWorkerMessage({ ...frame, actualSpeed: undefined })).toBe(false);
+		expect(isWorkerMessage({ ...frame, head: 1.5 })).toBe(false);
+		expect(isWorkerMessage({ ...frame, replaying: 'no' })).toBe(false);
+		expect(isWorkerMessage({ ...frame, seekTarget: 40 })).toBe(true);
+		expect(isWorkerMessage({ ...frame, seekTarget: -0.5 })).toBe(false);
 		expect(isWorkerMessage({ type: 'overlay', paths: [], heat: null })).toBe(false);
 		expect(isWorkerMessage({ type: 'error' })).toBe(false);
 		expect(isWorkerMessage({ type: 'error', message: 'x', fatal: 'yes' })).toBe(false);

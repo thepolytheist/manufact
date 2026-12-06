@@ -1,5 +1,6 @@
 import { gridSize } from '@manufact/layouts';
-import { presetScenario, readRobot, robotCount, type Scenario, type WorkerMessage } from '@manufact/protocol';
+import { presetScenario, readRobot, robotCount, type Scenario, simOptions, type WorkerMessage } from '@manufact/protocol';
+import { createSim } from '@manufact/sim-core';
 import { describe, expect, it, vi } from 'vitest';
 import { CADENCE, MAX_GAP_MS, Runner, type RunnerOptions, STEP_BUDGET_MS } from './runner';
 import { orderCounts } from './views';
@@ -473,5 +474,140 @@ describe('Runner recording', () => {
 		expect(sim().state.metrics.ordersShipped).toBeGreaterThan(400);
 		expect(runner.recorder.checkpoints.length).toBeGreaterThan(runner.recorder.kept.length);
 		expect(runner.recorder.head).toBe(sim().state.clock.tick);
+	});
+});
+
+describe('Runner seeking', () => {
+	const MINUTE = 600;
+	const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+	/** A run recorded for 10 sim-minutes at speed 1000, a snapshot every sim-minute, with commands along the way, then paused. */
+	async function recorded() {
+		const t = setup({ runner: { recorder: { minSimMs: 60_000, maxSimMs: 60_000 } } });
+		const { runner, loaded, run } = t;
+		loaded({ ...SCENARIO, speed: 1000 });
+		const sim = () => runner.current as NonNullable<typeof runner.current>;
+		let changed = false;
+		let faulted = false;
+		while (sim().state.clock.tick < 10 * MINUTE) {
+			run(20, 20);
+			await settle();
+			if (!changed && sim().state.clock.tick > 2 * MINUTE) {
+				send(runner, { type: 'updateSettings', settings: { ordersPerHour: 900 } });
+				changed = true;
+			}
+			if (!faulted && sim().state.clock.tick > 4 * MINUTE) {
+				send(runner, { type: 'injectFault', fault: 'robotStall', target: { kind: 'robot', id: 2 } });
+				faulted = true;
+			}
+		}
+		send(runner, { type: 'pause' });
+		runner.loop();
+		await settle();
+		const head = sim().state.clock.tick;
+		expect(runner.recorder.head).toBe(head);
+		expect(runner.recorder.log.map((r) => r.command.type)).toEqual(['setSpeed', 'updateSettings', 'injectFault', 'pause']);
+		return { ...t, sim, head, headHash: sim().hash() };
+	}
+
+	/** Sends a seek and loops until it lands. */
+	async function seek(runner: Runner, tick: number) {
+		send(runner, { type: 'seek', tick });
+		for (let i = 0; i < 100 && runner.seekTarget !== null; i++) {
+			await settle();
+			runner.loop();
+		}
+		expect(runner.seekTarget).toBeNull();
+	}
+
+	/** The state hash a straight replay of the recording reaches at `tick`. */
+	function straight(runner: Runner, tick: number): string {
+		const sim = createSim({ ...simOptions({ ...SCENARIO, speed: 1000 }), replay: runner.recorder.log });
+		sim.step(tick);
+		sim.flush();
+		return sim.hash();
+	}
+
+	it('seeks back to the same state as a straight run, and plays on to the same head', { timeout: 60_000 }, async () => {
+		const { runner, sim, head, headHash, of } = await recorded();
+		for (const target of [3 * MINUTE + 17, MINUTE, 0, 7 * MINUTE]) {
+			await seek(runner, target);
+			expect(sim().state.clock.tick).toBe(target);
+			expect(sim().hash()).toBe(straight(runner, target));
+			expect(runner.isReplaying).toBe(true);
+			const frame = of('frame').at(-1);
+			expect(frame).toMatchObject({ replaying: true, head, seekTarget: null, paused: true });
+		}
+		// The full diff holds nothing from after the target.
+		const full = of('diff')
+			.filter((d) => d.full)
+			.at(-1);
+		expect(full?.samples.at(-1)?.minute).toBe(7);
+		expect(full?.orders.length).toBeGreaterThan(0);
+		expect(full?.orders.every((o) => o.createdTick <= 7 * MINUTE)).toBe(true);
+		// Step on to the head: the same state as before, and live again.
+		send(runner, { type: 'step', ticks: head - sim().state.clock.tick });
+		expect(sim().state.clock.tick).toBe(head);
+		expect(sim().hash()).toBe(headHash);
+		expect(runner.isReplaying).toBe(false);
+		expect(runner.recorder.log).toHaveLength(4);
+	});
+
+	it('plays and pauses while replaying without changing the recording', { timeout: 60_000 }, async () => {
+		const { runner, sim, run, of, head } = await recorded();
+		await seek(runner, 2 * MINUTE);
+		send(runner, { type: 'setSpeed', speed: 500 });
+		send(runner, { type: 'resume' });
+		run(200, 20);
+		expect(sim().state.clock.tick).toBeGreaterThan(2 * MINUTE);
+		expect(of('frame').at(-1)).toMatchObject({ paused: false, speed: 500, replaying: true });
+		expect(of('notice')).toEqual([]);
+		expect(runner.recorder.log).toHaveLength(4);
+		// Playing on reaches the head and carries on live at the chosen speed, the recorded pause passed over.
+		while (sim().state.clock.tick <= head) run(50, 50);
+		expect(runner.isReplaying).toBe(false);
+		expect(sim().state.clock).toMatchObject({ paused: false, speed: 500 });
+		expect(runner.recorder.log.slice(4).map((r) => [r.tick, r.command.type])).toEqual([
+			[head, 'setSpeed'],
+			[head, 'resume']
+		]);
+	});
+
+	it('branches when a change is made while replaying', { timeout: 60_000 }, async () => {
+		const { runner, sim, of } = await recorded();
+		await seek(runner, 3 * MINUTE);
+		const before = runner.recorder.kept.length;
+		send(runner, { type: 'updateSettings', settings: { ordersPerHour: 100 } });
+		runner.loop();
+		expect(of('notice').at(-1)?.message).toMatch(/^Branched at Day 1 · 00:03:00: the recorded run after this point was discarded\.$/);
+		expect(runner.isReplaying).toBe(false);
+		expect(sim().replayRemaining).toBe(0);
+		expect(runner.recorder.head).toBe(3 * MINUTE);
+		expect(runner.recorder.kept.length).toBeLessThan(before);
+		expect(runner.recorder.kept.every((k) => k.tick <= 3 * MINUTE)).toBe(true);
+		// The recording now holds what came before, then the branch: the transport's pause, then the change.
+		expect(runner.recorder.log.map((r) => [r.tick, r.command.type])).toEqual([
+			[0, 'setSpeed'],
+			[expect.any(Number), 'updateSettings'],
+			[3 * MINUTE, 'pause'],
+			[3 * MINUTE, 'updateSettings']
+		]);
+		expect(sim().state.settings.ordersPerHour).toBe(100);
+	});
+
+	it('lets a newer seek replace one in progress, and refuses other changes meanwhile', { timeout: 60_000 }, async () => {
+		const { runner, sim, of } = await recorded();
+		send(runner, { type: 'seek', tick: 2 * MINUTE });
+		send(runner, { type: 'updateSettings', settings: { ordersPerHour: 100 } });
+		expect(of('notice').at(-1)?.message).toBe('Wait for the seek to finish.');
+		await seek(runner, 5 * MINUTE);
+		await settle();
+		runner.loop();
+		expect(sim().state.clock.tick).toBe(5 * MINUTE);
+		expect(sim().state.settings.ordersPerHour).toBe(900);
+		// Past the head is clamped to it.
+		await seek(runner, 99 * MINUTE);
+		expect(sim().state.clock.tick).toBe(runner.recorder.head);
+		expect(runner.isReplaying).toBe(false);
 	});
 });

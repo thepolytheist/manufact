@@ -90,8 +90,13 @@ export class Bridge {
 			this.frames.prev = this.frames.curr;
 			this.frames.curr = { robots: message.robots, tick: message.tick, at };
 			const clock = useApp.getState().clock;
-			// Throttle clock renders, but never sit on a pause or speed change.
-			if (at - this.lastClock < CLOCK_EVERY_MS && clock.paused === message.paused && clock.speed === message.speed) return;
+			// Throttle clock renders, but never sit on a pause, speed or replay change.
+			const same =
+				clock.paused === message.paused &&
+				clock.speed === message.speed &&
+				clock.replaying === message.replaying &&
+				clock.seekTarget === message.seekTarget;
+			if (at - this.lastClock < CLOCK_EVERY_MS && same) return;
 			this.lastClock = at;
 		}
 		if (message.type === 'export') {

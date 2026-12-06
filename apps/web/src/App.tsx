@@ -14,6 +14,7 @@ import { OrderDetail } from './ui/OrderDetail';
 import { OrdersPanel } from './ui/OrdersPanel';
 import { SettingsPanel } from './ui/SettingsPanel';
 import { parseScenario } from './ui/scenario';
+import { Timeline } from './ui/Timeline';
 
 export function App() {
 	const [bridge, setBridge] = useState<Bridge | null>(null);
@@ -35,6 +36,7 @@ export function App() {
 	return (
 		<div className="app">
 			<ControlBar />
+			<Timeline />
 			<div className="stage">
 				<Canvas camera={{ fov: CAMERA_FOV, near: 0.1, far: 2000, position: [30, 35, 40] }} onPointerMissed={() => bridge?.select(null)}>
 					<color attach="background" args={['#0f1115']} />

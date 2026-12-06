@@ -16,11 +16,30 @@
  * Every command arrives stamped with the run it was meant for (`Envelope`); one for an older run is
  * dropped. A `Recorder` follows the run: its command log, its head, and snapshots to go back to.
  * The event log keeps the newest `RETAIN_EVENTS` events, so memory stays bounded on long runs.
+ *
+ * Going back: `seek` restores the snapshot nearest before the target and re-runs the recorded
+ * commands up to it, a budget's worth of ticks per loop so the page stays responsive. Behind the
+ * head the runner is replaying: play, pause and speed are its own (`transport`), so they don't
+ * change the recording, and the sim's recorded pauses are passed over. Any other command branches
+ * the run: the recorded future is dropped and the command applies from here. Reaching the head
+ * returns to live control, with the sim's clock set to match what the user had chosen.
  */
 import { type Command, isEnvelope, parseScenario, type Scenario, simOptions, type WorkerMessage } from '@manufact/protocol';
-import { createSim, ENGINE_VERSION, type EntityRef, get, metricsSummary, rows, type Sim, type SimState } from '@manufact/sim-core';
+import {
+	type CommandRecord,
+	createSim,
+	ENGINE_VERSION,
+	type EntityRef,
+	get,
+	metricsSummary,
+	restoreSim,
+	rows,
+	type Sim,
+	type SimState
+} from '@manufact/sim-core';
+import { formatClock } from '../ui/format';
 import { metricsCsv, ordersCsv } from './csv';
-import { type Codec, Recorder, type RecorderOptions } from './recorder';
+import { type Codec, Recorder, type RecorderOptions, type SnapshotInfo } from './recorder';
 import {
 	droppedPods,
 	entityView,
@@ -66,6 +85,8 @@ export const HEAT_HORIZON_TICKS = 300;
 const MAX_REFUSALS = 1000;
 /** Events the worker keeps (for timelines): about 10 hours of the small floor. Older ones are forgotten. */
 export const RETAIN_EVENTS = 50_000;
+/** Orders a full diff carries (the newest), matching what the page keeps. */
+export const FULL_DIFF_ORDERS = 5000;
 
 export class Runner {
 	private sim: Sim | null = null;
@@ -93,6 +114,16 @@ export class Runner {
 	private run = -1;
 	readonly recorder: Recorder;
 	private readonly retainEvents: number;
+	/** The scenario as loaded: the recorded command log replays every change from it. */
+	private loadedScenario: Scenario | null = null;
+	/** Behind the head, replaying the recording; `transport` then holds play, pause and speed. */
+	private replaying = false;
+	private transport = { playing: true, speed: 1 };
+	/** A seek in progress: `ready` once the sim to step from is in place. */
+	private seeking: { target: number; id: number; ready: boolean } | null = null;
+	private seeks = 0;
+	/** The next diff is a full one (after a seek). */
+	private fullDiff = false;
 
 	constructor(
 		private readonly host: RunnerHost,
@@ -109,6 +140,16 @@ export class Runner {
 	/** The sim, for tests. */
 	get current(): Sim | null {
 		return this.sim;
+	}
+
+	/** Where a seek in progress is heading, or null. */
+	get seekTarget(): number | null {
+		return this.seeking?.target ?? null;
+	}
+
+	/** Behind the head, replaying the recording. */
+	get isReplaying(): boolean {
+		return this.replaying;
 	}
 
 	handle(data: unknown): void {
@@ -144,12 +185,23 @@ export class Runner {
 		switch (command.type) {
 			case 'step':
 				if (this.failed) return;
+				if (this.seeking) {
+					this.notice('Wait for the seek to finish.');
+					return;
+				}
 				this.flush(sim);
-				sim.step(command.ticks);
-				this.flush(sim);
+				for (let i = 0; i < command.ticks; i++) {
+					// Stop at the head so a step past it returns to live control first.
+					sim.step(1);
+					this.flush(sim);
+					this.afterTick(sim);
+				}
 				this.owed = 0;
 				this.postFrame();
 				this.postDiff();
+				return;
+			case 'seek':
+				this.seek(sim, command.tick);
 				return;
 			case 'select':
 				this.selected = command.ref;
@@ -171,8 +223,149 @@ export class Runner {
 				return;
 			}
 			default:
+				if (this.replaying) {
+					// Play, pause and speed while replaying are the runner's own: they don't change the recording.
+					if (command.type === 'pause' || command.type === 'resume') {
+						this.transport.playing = command.type === 'resume';
+						this.owed = 0;
+						this.postFrame();
+						return;
+					}
+					if (command.type === 'setSpeed') {
+						this.transport.speed = command.speed;
+						this.postFrame();
+						return;
+					}
+					if (this.seeking) {
+						this.notice('Wait for the seek to finish.');
+						return;
+					}
+					this.branch(sim);
+				}
 				sim.enqueue(command);
 		}
+	}
+
+	/** Pause and speed as the page sees them: the transport's while replaying, else the sim clock's. */
+	private play(sim: Sim): { paused: boolean; speed: number } {
+		const { clock } = sim.state;
+		return this.replaying ? { paused: !this.transport.playing, speed: this.transport.speed } : { paused: clock.paused, speed: clock.speed };
+	}
+
+	/** True while there is recorded run ahead of the sim. */
+	private behind(sim: Sim): boolean {
+		return sim.state.clock.tick < this.recorder.head || sim.replayRemaining > 0;
+	}
+
+	/** After each tick boundary while replaying: at the head, hand control back to the sim clock. */
+	private afterTick(sim: Sim): void {
+		if (this.replaying && !this.behind(sim)) this.goLive(sim);
+	}
+
+	/** Leaves replay: the sim clock takes over, set to the play state the user had chosen. */
+	private goLive(sim: Sim): void {
+		this.replaying = false;
+		const { clock } = sim.state;
+		if (clock.speed !== this.transport.speed) sim.setSpeed(this.transport.speed);
+		if (clock.paused === this.transport.playing) {
+			if (this.transport.playing) sim.resume();
+			else sim.pause();
+		}
+		this.flush(sim);
+	}
+
+	/** A change made while replaying: drop the recorded future and carry on live from here. */
+	private branch(sim: Sim): void {
+		const { tick, tickMs } = sim.state.clock;
+		sim.endReplay();
+		this.recorder.truncate(tick, sim.state.commands.length);
+		this.notice(`Branched at ${formatClock(tick, tickMs)}: the recorded run after this point was discarded.`);
+		this.goLive(sim);
+	}
+
+	/** Starts going to `tick` (clamped to the recording); the loop finishes it. */
+	private seek(sim: Sim, tick: number): void {
+		const target = Math.min(Math.max(0, tick), this.recorder.head);
+		const id = ++this.seeks;
+		// Play state carries over: the transport takes over from wherever it was.
+		const { paused, speed } = this.play(sim);
+		this.transport = { playing: !paused, speed };
+		this.replaying = true;
+		this.owed = 0;
+		this.seeking = { target, id, ready: false };
+		const snapshot = this.recorder.nearest(target);
+		const now = sim.state.clock.tick;
+		// Stepping on from here is cheaper than restoring when no snapshot is closer.
+		if (now <= target && (snapshot === null || snapshot.tick <= now)) {
+			this.seeking.ready = true;
+			return;
+		}
+		if (snapshot === null) {
+			this.seeking = null;
+			this.error(`can't seek: no snapshot before ${formatClock(target, sim.state.clock.tickMs)}`);
+			return;
+		}
+		const run = this.run;
+		this.recorder.load(snapshot.tick).then(
+			(state) => {
+				if (this.seeking?.id !== id || this.run !== run || this.failed) return;
+				this.attempt(() => this.restore(state, snapshot));
+				if (this.seeking) this.seeking.ready = true;
+			},
+			(error) => {
+				if (this.seeking?.id !== id) return;
+				this.seeking = null;
+				this.error(`can't seek: ${message(error)}`);
+			}
+		);
+	}
+
+	/** Puts a sim restored from `snapshot` in place of the current one. */
+	private restore(state: Omit<SimState, 'layout'>, snapshot: SnapshotInfo): void {
+		const old = this.sim as Sim;
+		// Events before the snapshot, for timelines, if the current log holds them all the way up to it.
+		const held = old.events.since(old.events.firstSeq).filter((e) => e.seq < snapshot.nextEventSeq);
+		const events = held.at(-1)?.seq === snapshot.nextEventSeq - 1 ? held : [];
+		const sim = restoreSim(
+			{ ...state, layout: null },
+			{
+				...(old.state.layout ? { layout: old.state.layout } : {}),
+				replay: this.recorder.log.slice(snapshot.commands) as CommandRecord[],
+				events,
+				nextEventSeq: snapshot.nextEventSeq,
+				retainEvents: this.retainEvents
+			}
+		);
+		this.sim = sim;
+		this.seenEvents = sim.events.length;
+		this.counts = orderCounts(sim.state);
+		this.countedEvents = sim.events.length;
+		this.samples = [];
+		// The scenario as it stood at the snapshot: the one loaded plus the changes applied by then.
+		this.seenCommands = 0;
+		this.scenario = this.loadedScenario;
+		this.followCommands(sim);
+		if (this.scenario) this.host.post({ type: 'scenario', scenario: this.scenario });
+	}
+
+	/** Steps a seek towards its target within the loop's budget, and finishes it there. */
+	private stepSeek(sim: Sim, stop: number): void {
+		const seeking = this.seeking as { target: number };
+		while (sim.state.clock.tick < seeking.target) {
+			const before = this.host.now();
+			sim.step(1);
+			this.recorder.addWork(this.host.now() - before);
+			this.flush(sim);
+			if (this.host.now() >= stop) return;
+		}
+		this.flush(sim);
+		this.seeking = null;
+		this.fullDiff = true;
+		this.replaying = true;
+		this.afterTick(sim);
+		this.due.diff = 0;
+		this.postFrame();
+		this.postDiff();
 	}
 
 	private load(scenario: Scenario, run: number): void {
@@ -198,6 +391,11 @@ export class Runner {
 		this.sim = sim;
 		this.run = run;
 		this.scenario = scenario;
+		this.loadedScenario = scenario;
+		this.replaying = false;
+		this.seeking = null;
+		this.fullDiff = false;
+		this.transport = { playing: true, speed: scenario.speed };
 		this.recorder.reset();
 		this.recorder.observe(sim);
 		this.seenCommands = sim.state.commands.length;
@@ -226,14 +424,24 @@ export class Runner {
 		const gap = this.lastWall === null ? 0 : Math.min(MAX_GAP_MS, Math.max(0, wall - this.lastWall));
 		this.lastWall = wall;
 		if (!sim || this.failed) return;
+		const seeking = this.seeking;
+		if (seeking) {
+			// Waiting for the snapshot, or re-running towards the target: no pacing, just the budget.
+			if (seeking.ready) this.attempt(() => this.stepSeek(this.sim as Sim, wall + STEP_BUDGET_MS));
+			if (this.failed) return;
+			this.attempt(() => {
+				if (this.host.now() >= this.due.frame) this.postFrame();
+			});
+			return;
+		}
 		this.attempt(() => {
 			this.flush(sim);
-			const { clock } = sim.state;
-			if (clock.paused) {
+			let { paused, speed } = this.play(sim);
+			if (paused) {
 				this.owed = 0;
 				return;
 			}
-			this.owed += (gap * clock.speed) / clock.tickMs;
+			this.owed += (gap * speed) / sim.state.clock.tickMs;
 			const stop = wall + STEP_BUDGET_MS;
 			while (this.owed >= 1) {
 				const before = this.host.now();
@@ -241,7 +449,9 @@ export class Runner {
 				this.recorder.addWork(this.host.now() - before);
 				this.owed -= 1;
 				this.flush(sim);
-				if (sim.state.clock.paused) {
+				this.afterTick(sim);
+				({ paused, speed } = this.play(sim));
+				if (paused) {
 					this.owed = 0;
 					break;
 				}
@@ -265,7 +475,7 @@ export class Runner {
 	/** The tick robots are drawn at: ticks done plus the part-tick owed. */
 	private drawTick(): number {
 		const sim = this.sim as Sim;
-		return sim.state.clock.tick + (sim.state.clock.paused ? 0 : Math.min(this.owed, 0.999));
+		return sim.state.clock.tick + (this.play(sim).paused ? 0 : Math.min(this.owed, 0.999));
 	}
 
 	private postFrame(): void {
@@ -273,15 +483,27 @@ export class Runner {
 		const now = this.host.now();
 		this.due.frame = next(this.due.frame, CADENCE.frame, now);
 		const { clock } = sim.state;
+		const { paused, speed } = this.play(sim);
 		this.samples.push({ wall: now, tick: clock.tick });
 		while (this.samples.length > 2 && (this.samples[0] as { wall: number }).wall < now - 1000) this.samples.shift();
 		const first = this.samples[0] as { wall: number; tick: number };
 		const span = now - first.wall;
-		const actualSpeed = clock.paused ? 0 : span > 0 ? ((clock.tick - first.tick) * clock.tickMs) / span : clock.speed;
+		const actualSpeed = paused ? 0 : span > 0 ? ((clock.tick - first.tick) * clock.tickMs) / span : speed;
 		const robots = robotFrames(sim.state, this.drawTick());
-		this.host.post({ type: 'frame', tick: this.drawTick(), paused: clock.paused, speed: clock.speed, actualSpeed, robots }, [
-			robots.buffer
-		]);
+		this.host.post(
+			{
+				type: 'frame',
+				tick: this.drawTick(),
+				paused,
+				speed,
+				actualSpeed,
+				head: this.recorder.head,
+				replaying: this.replaying,
+				seekTarget: this.seeking?.target ?? null,
+				robots
+			},
+			[robots.buffer]
+		);
 	}
 
 	private postDiff(): void {
@@ -289,13 +511,21 @@ export class Runner {
 		this.due.diff = next(this.due.diff, CADENCE.diff, this.host.now());
 		const events = sim.events.since(this.seenEvents);
 		this.seenEvents = sim.events.length;
-		const orders = touchedOrders(events).flatMap((id) => {
+		const full = this.fullDiff;
+		this.fullDiff = false;
+		// A full diff (after a seek) carries the newest orders and every fault, replacing the page's.
+		const orderIds = full
+			? rows(sim.state.world.order)
+					.slice(-FULL_DIFF_ORDERS)
+					.map((o) => o.id)
+			: touchedOrders(events);
+		const orders = orderIds.flatMap((id) => {
 			const order = get(sim.state.world.order, id);
 			return order ? [orderView(order)] : [];
 		});
 		// Faults named by new events, and every open one: a fault can change without an event (a
 		// pick using up an item fault sets its order and start), and there are only ever a few open.
-		const open = rows(sim.state.world.fault).flatMap((f) => (f.phase === 'resolved' ? [] : [f.id]));
+		const open = rows(sim.state.world.fault).flatMap((f) => (full || f.phase !== 'resolved' ? [f.id] : []));
 		const faults = [...new Set([...touched(events, 'fault'), ...open])]
 			.sort((a, b) => a - b)
 			.flatMap((id) => {
@@ -305,14 +535,17 @@ export class Runner {
 		// Samples newer than the last one sent; the series is in minute order, so walk back from its end.
 		const { series } = sim.state.metrics;
 		let first = series.length;
-		while (first > 0 && (series[first - 1] as { minute: number }).minute > this.sentMinute) first--;
+		while (!full && first > 0 && (series[first - 1] as { minute: number }).minute > this.sentMinute) first--;
+		if (full) first = 0;
 		const samples = series.slice(first);
-		if (samples.length > 0) this.sentMinute = (samples.at(-1) as { minute: number }).minute;
+		if (full) this.sentMinute = samples.at(-1)?.minute ?? 0;
+		else if (samples.length > 0) this.sentMinute = (samples.at(-1) as { minute: number }).minute;
 		tallyOrders(this.counts, sim.events.since(this.countedEvents));
 		this.countedEvents = sim.events.length;
 		this.host.post({
 			type: 'diff',
 			tick: sim.state.clock.tick,
+			...(full ? { full } : {}),
 			orders,
 			orderCounts: { ...this.counts },
 			samples,

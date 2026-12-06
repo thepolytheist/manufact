@@ -21,6 +21,9 @@ const frame = (tick: number, paused = false) => ({
 	paused,
 	speed: 1,
 	actualSpeed: 1,
+	head: 0,
+	replaying: false,
+	seekTarget: null,
 	robots: new Float32Array(ROBOT_STRIDE)
 });
 

@@ -127,3 +127,29 @@ test('the metrics dashboard charts the run and exports it as CSV', async ({ page
 	expect(text.split('\r\n').length).toBeGreaterThan(2);
 	expect(errors).toEqual([]);
 });
+
+test('the replay scrubber goes back in the run, and Live returns to the head', async ({ page }) => {
+	const errors: string[] = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	await page.goto('/?e2e=1&speed=50');
+	const clock = page.getByTestId('clock');
+	// At 50× the run passes two sim-minutes in about 2.5 s.
+	await expect(clock).toHaveText(/00:0[2-9]:\d\d$/, { timeout: 15_000 });
+	await page.getByRole('button', { name: 'Pause' }).click();
+	const scrubber = page.getByTestId('scrubber');
+	const head = Number(await scrubber.getAttribute('max'));
+	expect(head).toBeGreaterThanOrEqual(1200);
+	// Home goes to the start, then the arrow key a sim-minute on.
+	await scrubber.focus();
+	await page.keyboard.press('Home');
+	await expect(clock).toHaveText(/00:00:00$/);
+	await page.keyboard.press('ArrowRight');
+	await expect(clock).toHaveText(/00:01:00$/);
+	await expect(page.getByText('Replay · a change here branches the run')).toBeVisible();
+	// The recording keeps its length while replaying.
+	expect(Number(await scrubber.getAttribute('max'))).toBe(head);
+	await page.getByRole('button', { name: 'Live ⏭' }).click();
+	await expect(page.getByText('Replay · a change here branches the run')).toBeHidden();
+	expect(Number(await scrubber.inputValue())).toBe(head);
+	expect(errors).toEqual([]);
+});

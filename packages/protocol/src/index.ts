@@ -50,7 +50,12 @@ export type RunnerCommand =
 	/** Which overlays to compute. */
 	| { type: 'overlays'; paths: boolean; heat: boolean }
 	/** Build a CSV file of the run: the metrics per minute, or every order. Answered with an `export` message. */
-	| { type: 'export'; what: ExportKind };
+	| { type: 'export'; what: ExportKind }
+	/**
+	 * Go to this tick of the recorded run (clamped to 0 … the head): the worker restores the nearest
+	 * snapshot before it and re-runs the recorded commands up to it. Play, pause and speed carry over.
+	 */
+	| { type: 'seek'; tick: number };
 
 /** What an export holds. */
 export type ExportKind = 'metrics' | 'orders';
@@ -99,6 +104,8 @@ export function isCommand(value: unknown): value is Command {
 			return typeof v.paths === 'boolean' && typeof v.heat === 'boolean';
 		case 'export':
 			return (EXPORT_KINDS as readonly unknown[]).includes(v.what);
+		case 'seek':
+			return Number.isSafeInteger(v.tick) && (v.tick as number) >= 0;
 		default:
 			return isSimCommand(value);
 	}
@@ -367,12 +374,26 @@ export interface FrameMessage {
 	/** The speed asked for, and the speed reached over the last second (lower when the sim can't keep up). */
 	speed: number;
 	actualSpeed: number;
+	/** The furthest tick recorded on this branch of the run. */
+	head: number;
+	/**
+	 * Behind the head, replaying the recorded run: play, pause and speed don't change the recording,
+	 * and any other change branches the run there.
+	 */
+	replaying: boolean;
+	/** The tick a seek in progress is heading for, or null. */
+	seekTarget: number | null;
 	robots: Float32Array;
 }
 
 export interface DiffMessage {
 	type: 'diff';
 	tick: number;
+	/**
+	 * A complete picture rather than changes, after a seek: `orders` holds the newest orders in the
+	 * run, `samples` the whole series and `faults` every fault, and they replace what the page has.
+	 */
+	full?: boolean;
 	/** Orders created or changed since the last diff. */
 	orders: OrderView[];
 	/** Every order in the run, by status (the page may keep fewer than all of them). */
@@ -467,7 +488,10 @@ export function isWorkerMessage(value: unknown): value is WorkerMessage {
 				typeof v.tick === 'number' &&
 				typeof v.paused === 'boolean' &&
 				Number.isFinite(v.speed) &&
-				Number.isFinite(v.actualSpeed)
+				Number.isFinite(v.actualSpeed) &&
+				Number.isSafeInteger(v.head) &&
+				typeof v.replaying === 'boolean' &&
+				(v.seekTarget === null || Number.isSafeInteger(v.seekTarget))
 			);
 		case 'diff':
 			return (
@@ -478,7 +502,8 @@ export function isWorkerMessage(value: unknown): value is WorkerMessage {
 				isObject(v.metrics) &&
 				Array.isArray(v.faults) &&
 				Array.isArray(v.technicians) &&
-				Array.isArray(v.droppedPods)
+				Array.isArray(v.droppedPods) &&
+				(v.full === undefined || typeof v.full === 'boolean')
 			);
 		case 'inspect':
 			return isEntityRef(v.ref) && Array.isArray(v.timeline);
