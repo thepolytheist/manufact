@@ -424,6 +424,23 @@ th {
 	border-radius: 6px;
 }
 
+/* Too narrow to sit between the side panels: span the bottom instead, over the orders list. */
+@media (max-width: 1300px) {
+	.faults,
+	.faults-tab {
+		left: 12px;
+		right: 12px;
+	}
+
+	.faults {
+		width: auto;
+	}
+
+	.faults-tab {
+		right: auto;
+	}
+}
+
 .faults header {
 	display: flex;
 	align-items: center;

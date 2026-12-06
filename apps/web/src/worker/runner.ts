@@ -11,7 +11,7 @@
  */
 import { presetLayout } from '@manufact/layouts';
 import { type Command, isCommand, type Scenario, type WorkerMessage } from '@manufact/protocol';
-import { createSim, ENGINE_VERSION, type EntityRef, get, metricsSummary, type Sim } from '@manufact/sim-core';
+import { createSim, ENGINE_VERSION, type EntityRef, get, metricsSummary, rows, type Sim } from '@manufact/sim-core';
 import {
 	droppedPods,
 	entityView,
@@ -222,10 +222,15 @@ export class Runner {
 			const order = get(sim.state.world.order, id);
 			return order ? [orderView(order)] : [];
 		});
-		const faults = touched(events, 'fault').flatMap((id) => {
-			const fault = get(sim.state.world.fault, id);
-			return fault ? [faultView(fault)] : [];
-		});
+		// Faults named by new events, and every open one: a fault can change without an event (a
+		// pick using up an item fault sets its order and start), and there are only ever a few open.
+		const open = rows(sim.state.world.fault).flatMap((f) => (f.phase === 'resolved' ? [] : [f.id]));
+		const faults = [...new Set([...touched(events, 'fault'), ...open])]
+			.sort((a, b) => a - b)
+			.flatMap((id) => {
+				const fault = get(sim.state.world.fault, id);
+				return fault ? [faultView(fault)] : [];
+			});
 		this.host.post({
 			type: 'diff',
 			tick: sim.state.clock.tick,

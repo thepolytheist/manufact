@@ -107,6 +107,21 @@ describe('pack stations', () => {
 		expect(view?.entity === 'station' && view.orders).toEqual(totes.map((t) => t.orderId).sort((a, b) => (a as number) - (b as number)));
 	});
 
+	it('count and link the totes at the problem-solve desk', () => {
+		const sim = createSim({ seed: 3, layout: presetLayout('small'), settings: { robots: 8, ordersPerHour: 1200, mislabelRate: 0.2 } });
+		const atDesk = () => rows(sim.state.world.tote).filter((t) => t.status === 'atDesk' || t.status === 'solving' || t.status === 'held');
+		for (let i = 0; i < 400 && atDesk().length === 0; i++) sim.step(100);
+		const totes = atDesk();
+		if (totes.length === 0) throw new Error('no tote reached the desk');
+		const desk = rows(sim.state.world.station).find((s) => s.kind === 'exception');
+		expect(totes.every((t) => t.stationId === desk?.id)).toBe(true);
+		expect(stationViews(sim.state).find((s) => s.id === desk?.id)?.openOrders).toBe(totes.length);
+		const view = entityView(sim.state, { kind: 'station', id: desk?.id as number });
+		expect(view?.entity === 'station' && view.orders).toEqual(
+			[...new Set(totes.map((t) => t.orderId))].sort((a, b) => (a as number) - (b as number))
+		);
+	});
+
 	it('list their orders oldest first, whatever the tote order', () => {
 		const sim = createSim({ seed: 3, layout: presetLayout('small'), settings: { robots: 8, ordersPerHour: 1200 } });
 		const held = (s: number) =>

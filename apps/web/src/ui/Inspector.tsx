@@ -99,7 +99,7 @@ function Fields({ view, tick, tickMs, order }: { view: EntityView; tick: number;
 						<Field label="Home">{at(view.home)}</Field>
 						<Field label="Where">
 							{view.carriedBy === null ? (
-								`${at(view.cell)}${view.faults.some((f) => f.type === 'droppedPod') ? ' · on the floor' : ''}`
+								`${at(view.cell)}${view.faults.some((f) => f.type === 'droppedPod' && f.phase !== 'scheduled' && f.phase !== 'resolved') ? ' · on the floor' : ''}`
 							) : (
 								<EntityLink entity={{ kind: 'robot', id: view.carriedBy }}>on robot {view.carriedBy}</EntityLink>
 							)}

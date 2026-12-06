@@ -157,6 +157,9 @@ function stationRobots(state: SimState, stationId: number): number[] {
 	return out;
 }
 
+/** Tote states in which a tote sits at a pack station or at the problem-solve desk, named by its `stationId`. */
+const AT_STATION: ReadonlySet<string> = new Set(['packing', 'packed', 'atDesk', 'solving', 'held']);
+
 export function stationViews(state: SimState): StationView[] {
 	const { world } = state;
 	const open = new Map<number, number>();
@@ -165,8 +168,7 @@ export function stationViews(state: SimState): StationView[] {
 			open.set(order.stationId, (open.get(order.stationId) ?? 0) + 1);
 	}
 	for (const tote of rows(world.tote)) {
-		if ((tote.status === 'packing' || tote.status === 'packed') && tote.stationId !== null)
-			open.set(tote.stationId, (open.get(tote.stationId) ?? 0) + 1);
+		if (AT_STATION.has(tote.status) && tote.stationId !== null) open.set(tote.stationId, (open.get(tote.stationId) ?? 0) + 1);
 	}
 	const working = new Map<number, number>();
 	for (const task of rows(world.task)) {
@@ -262,14 +264,14 @@ export function entityView(state: SimState, ref: EntityRef): EntityView | null {
 			const s = get(world.station, ref.id);
 			if (!s) return null;
 			const view = stationViews(state).find((v) => v.id === s.id) as StationView;
-			// A pick station's orders name it; a pack station's are the ones whose totes it holds.
+			// A pick station's orders name it; a pack station's or the desk's are the ones whose totes it holds.
 			const orders =
-				s.kind === 'pack'
-					? rows(world.tote)
-							.flatMap((t) =>
-								t.stationId === s.id && (t.status === 'packing' || t.status === 'packed') && t.orderId !== null ? [t.orderId] : []
+				s.kind === 'pack' || s.kind === 'exception'
+					? [
+							...new Set(
+								rows(world.tote).flatMap((t) => (t.stationId === s.id && AT_STATION.has(t.status) && t.orderId !== null ? [t.orderId] : []))
 							)
-							.sort((a, b) => a - b)
+						].sort((a, b) => a - b)
 					: rows(world.order)
 							.filter((o) => o.stationId === s.id && (o.status === 'allocated' || o.status === 'picking'))
 							.map((o) => o.id);
