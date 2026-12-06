@@ -10,6 +10,7 @@ import {
 	type FaultFields,
 	type FaultView,
 	type LineView,
+	ORDER_STATUSES,
 	type OrderView,
 	type RobotFrame,
 	type StaticWorld,
@@ -25,6 +26,7 @@ import {
 	faultsFor,
 	get,
 	type Order,
+	type OrderStatus,
 	occupancy,
 	type Robot,
 	robotPose,
@@ -159,6 +161,13 @@ function stationRobots(state: SimState, stationId: number): number[] {
 
 /** Tote states in which a tote sits at a pack station or at the problem-solve desk, named by its `stationId`. */
 const AT_STATION: ReadonlySet<string> = new Set(['packing', 'packed', 'atDesk', 'solving', 'held']);
+
+/** Every order in the run, by status. */
+export function orderCounts(state: SimState): Record<OrderStatus, number> {
+	const counts = Object.fromEntries(ORDER_STATUSES.map((s) => [s, 0])) as Record<OrderStatus, number>;
+	for (const order of rows(state.world.order)) counts[order.status]++;
+	return counts;
+}
 
 export function stationViews(state: SimState): StationView[] {
 	const { world } = state;

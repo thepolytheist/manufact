@@ -16,6 +16,7 @@ const time = (tick: number | null, tickMs: number) => (tick === null ? '—' : f
 export function OrdersPanel() {
 	const orders = useApp((s) => s.orders);
 	const counts = useApp((s) => s.counts);
+	const total = ORDER_STATUSES.reduce((n, s) => n + counts[s], 0);
 	const selection = useApp((s) => s.selection);
 	const tickMs = useApp((s) => s.ready?.tickMs ?? 100);
 	const [statuses, setStatuses] = useState<ReadonlySet<OrderStatus>>(new Set());
@@ -59,6 +60,11 @@ export function OrdersPanel() {
 				<span className="muted">
 					{rows.length} of {orders.size}
 				</span>
+				{total > orders.size && (
+					<span className="muted" title="Older shipped orders are dropped from this list; the orders CSV has every order">
+						· showing the newest {orders.size.toLocaleString('en')}
+					</span>
+				)}
 				<button type="button" aria-label="Hide orders" onClick={() => setOpen(false)}>
 					‹
 				</button>

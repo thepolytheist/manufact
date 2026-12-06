@@ -15,10 +15,12 @@
  */
 import { type Command, isCommand, parseScenario, type Scenario, simOptions, type WorkerMessage } from '@manufact/protocol';
 import { createSim, ENGINE_VERSION, type EntityRef, get, metricsSummary, rows, type Sim } from '@manufact/sim-core';
+import { metricsCsv, ordersCsv } from './csv';
 import {
 	droppedPods,
 	entityView,
 	faultView,
+	orderCounts,
 	orderView,
 	pathSegments,
 	recentTimeline,
@@ -58,6 +60,8 @@ export class Runner {
 	private lastWall: number | null = null;
 	/** Events already turned into diffs. */
 	private seenEvents = 0;
+	/** The last metric sample's minute sent to the page. */
+	private sentMinute = 0;
 	private selected: EntityRef | null = null;
 	private overlays = { paths: false, heat: false };
 	private due = { frame: 0, diff: 0, inspect: 0, overlay: 0 };
@@ -121,6 +125,12 @@ export class Runner {
 				this.overlays = { paths: command.paths, heat: command.heat };
 				this.postOverlay();
 				return;
+			case 'export': {
+				const { state } = sim;
+				const csv = command.what === 'metrics' ? metricsCsv(state.metrics.series, state.clock.tickMs) : ordersCsv(state);
+				this.host.post({ type: 'export', what: command.what, csv });
+				return;
+			}
 			default:
 				sim.enqueue(command);
 		}
@@ -152,6 +162,7 @@ export class Runner {
 		this.owed = 0;
 		this.lastWall = null;
 		this.seenEvents = 0;
+		this.sentMinute = 0;
 		this.selected = null;
 		this.failed = false;
 		this.samples = [];
@@ -245,10 +256,18 @@ export class Runner {
 				const fault = get(sim.state.world.fault, id);
 				return fault ? [faultView(fault)] : [];
 			});
+		// Samples newer than the last one sent; the series is in minute order, so walk back from its end.
+		const { series } = sim.state.metrics;
+		let first = series.length;
+		while (first > 0 && (series[first - 1] as { minute: number }).minute > this.sentMinute) first--;
+		const samples = series.slice(first);
+		if (samples.length > 0) this.sentMinute = (samples.at(-1) as { minute: number }).minute;
 		this.host.post({
 			type: 'diff',
 			tick: sim.state.clock.tick,
 			orders,
+			orderCounts: orderCounts(sim.state),
+			samples,
 			stations: stationViews(sim.state),
 			metrics: metricsSummary(sim.state),
 			faults,

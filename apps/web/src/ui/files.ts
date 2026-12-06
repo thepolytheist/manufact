@@ -3,7 +3,7 @@
  * stamped with the engine version that wrote it. Saving goes through a download and loading
  * through a file picker, so nothing is kept in the browser.
  */
-import { parseScenario, type Scenario } from '@manufact/protocol';
+import { type ExportKind, parseScenario, type Scenario } from '@manufact/protocol';
 import { ENGINE_VERSION } from '@manufact/sim-core';
 
 /** A name safe in a file name: lower case, letters and digits joined by dashes. */
@@ -15,6 +15,11 @@ const slug = (text: string): string =>
 
 export function scenarioFileName(scenario: Scenario): string {
 	return `manufact-${slug(scenario.name ?? scenario.floor.preset ?? 'custom')}-seed${scenario.seed}.json`;
+}
+
+/** The name of a CSV export of a run of this scenario, e.g. `manufact-small-seed42-metrics.csv`. */
+export function csvFileName(scenario: Scenario, what: ExportKind): string {
+	return scenarioFileName(scenario).replace(/\.json$/, `-${what}.csv`);
 }
 
 /** The file an export writes: the scenario, stamped with this engine's version, pretty-printed. */

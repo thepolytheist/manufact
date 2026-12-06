@@ -3,22 +3,23 @@
  * poses straight from the bridge's frame buffers instead, so moving robots never re-render React.
  * `reduce` is the pure part: what a message changes.
  */
-import type {
-	DiffMessage,
-	FaultView,
-	InspectMessage,
-	OrderView,
-	OverlayMessage,
-	ReadyMessage,
-	Scenario,
-	StationView,
-	TechnicianView,
-	WorkerMessage
+import {
+	type DiffMessage,
+	type FaultView,
+	type InspectMessage,
+	ORDER_STATUSES,
+	type OrderView,
+	type OverlayMessage,
+	type ReadyMessage,
+	type Scenario,
+	type StationView,
+	type TechnicianView,
+	type WorkerMessage
 } from '@manufact/protocol';
-import type { EntityRef, MetricsSummary, OrderStatus } from '@manufact/sim-core';
+import { type EntityRef, MAX_SERIES, type MetricSample, type MetricsSummary, type OrderStatus } from '@manufact/sim-core';
 import { create } from 'zustand';
 
-export const ORDER_STATUSES: readonly OrderStatus[] = ['pending', 'allocated', 'picking', 'packing', 'shipped', 'exception'];
+export { ORDER_STATUSES };
 
 export type CameraMode = 'orbit' | 'top' | 'follow';
 
@@ -35,10 +36,15 @@ export interface AppState {
 	scenario: Scenario | null;
 	/** The settings panel is open (it takes the inspector's place). */
 	settingsOpen: boolean;
+	/** The metrics dashboard is open. */
+	metricsOpen: boolean;
 	clock: ClockView;
+	/** The orders the page keeps: every open order, and the newest finished ones up to `MAX_ORDERS` in all. */
 	orders: ReadonlyMap<number, OrderView>;
-	/** Orders per status, kept in step with `orders`. */
+	/** Every order in the run per status, from the worker (`orders` may hold fewer). */
 	counts: Record<OrderStatus, number>;
+	/** Metric samples, one per simulated minute, oldest first; at most `MAX_SERIES`. */
+	series: readonly MetricSample[];
 	stations: readonly StationView[];
 	metrics: MetricsSummary | null;
 	/** Every fault seen this run, by id. */
@@ -61,6 +67,23 @@ export interface AppState {
 
 /** Errors kept for display. */
 const MAX_ERRORS = 5;
+/**
+ * Orders the page keeps. Past this, the oldest shipped orders are dropped, so a long run doesn't
+ * grow the page without bound; open orders are always kept. The worker still has every order,
+ * and the orders CSV exports them all.
+ */
+export const MAX_ORDERS = 5000;
+
+/** Drops the oldest shipped orders (by id) until at most `max` remain, or only open ones are left. */
+export function capOrders(orders: Map<number, OrderView>, max = MAX_ORDERS): void {
+	if (orders.size <= max) return;
+	const shipped = [...orders.values()].filter((o) => o.status === 'shipped').map((o) => o.id);
+	shipped.sort((a, b) => a - b);
+	for (const id of shipped) {
+		if (orders.size <= max) return;
+		orders.delete(id);
+	}
+}
 
 const zeroCounts = (): Record<OrderStatus, number> => Object.fromEntries(ORDER_STATUSES.map((s) => [s, 0])) as Record<OrderStatus, number>;
 
@@ -69,9 +92,11 @@ export function initialState(): AppState {
 		ready: null,
 		scenario: null,
 		settingsOpen: false,
+		metricsOpen: false,
 		clock: { tick: 0, paused: false, speed: 1, actualSpeed: 0 },
 		orders: new Map(),
 		counts: zeroCounts(),
+		series: [],
 		stations: [],
 		metrics: null,
 		faults: new Map(),
@@ -100,6 +125,7 @@ export function reduce(state: AppState, message: WorkerMessage): Partial<AppStat
 				clock: { tick: 0, paused: false, speed: message.scenario.speed, actualSpeed: 0 },
 				orders: new Map(),
 				counts: zeroCounts(),
+				series: [],
 				stations: [],
 				metrics: null,
 				faults: new Map(),
@@ -131,21 +157,23 @@ export function reduce(state: AppState, message: WorkerMessage): Partial<AppStat
 			}
 			if (message.orders.length > 0) {
 				const orders = new Map(state.orders);
-				const counts = { ...state.counts };
-				for (const order of message.orders) {
-					const before = orders.get(order.id);
-					if (before) counts[before.status]--;
-					counts[order.status]++;
-					orders.set(order.id, order);
-				}
+				for (const order of message.orders) orders.set(order.id, order);
+				capOrders(orders);
 				update.orders = orders;
-				update.counts = counts;
+			}
+			update.counts = message.orderCounts;
+			if (message.samples.length > 0) {
+				const series = [...state.series, ...message.samples];
+				update.series = series.length > MAX_SERIES ? series.slice(-MAX_SERIES) : series;
 			}
 			return update;
 		}
 		case 'inspect':
 			// A view of something no longer selected arrives late after a new click: drop it.
 			return sameRef(state.selection, message.ref) ? { inspect: message } : {};
+		case 'export':
+			// The bridge saves the file; nothing to keep.
+			return {};
 		case 'overlay':
 			return { overlay: message.paths === null && message.heat === null ? null : message };
 		case 'error':

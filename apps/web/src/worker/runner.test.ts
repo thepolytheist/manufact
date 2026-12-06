@@ -230,6 +230,39 @@ describe('Runner', () => {
 		expect(tick()).toBe(10);
 	});
 
+	it('sends each metric sample once, in order, and starts over on a load', () => {
+		const { loaded, run, runner, of } = setup();
+		loaded({ ...SCENARIO, speed: 100 });
+		run(3000);
+		const minutes = of('diff').flatMap((d) => d.samples.map((s) => s.minute));
+		expect(minutes.length).toBeGreaterThan(2);
+		expect(minutes).toEqual(Array.from({ length: minutes.length }, (_, i) => i + 1));
+		expect(minutes.at(-1)).toBe(runner.current?.state.metrics.series.at(-1)?.minute);
+		const counts = of('diff').at(-1)?.orderCounts;
+		expect(counts && Object.values(counts).reduce((a, b) => a + b, 0)).toBe(runner.current?.state.metrics.ordersCreated);
+		const before = of('diff').length;
+		runner.handle({ type: 'load', scenario: SCENARIO });
+		run(500);
+		expect(
+			of('diff')
+				.slice(before)
+				.flatMap((d) => d.samples)
+		).toEqual([]);
+	});
+
+	it('answers an export with the CSV asked for', () => {
+		const { loaded, run, runner, of } = setup();
+		loaded({ ...SCENARIO, speed: 100 });
+		run(1000);
+		runner.handle({ type: 'export', what: 'metrics' });
+		runner.handle({ type: 'export', what: 'orders' });
+		const [metrics, orders] = of('export');
+		expect(metrics?.what).toBe('metrics');
+		expect(metrics?.csv.split('\r\n')[0]?.startsWith('﻿minute,day,sim_time,')).toBe(true);
+		expect(metrics?.csv.trimEnd().split('\r\n')).toHaveLength(1 + (runner.current?.state.metrics.series.length ?? 0));
+		expect(orders?.csv.trimEnd().split('\r\n')).toHaveLength(1 + (runner.current?.state.metrics.ordersCreated ?? 0));
+	});
+
 	it('follows the settings and speed changes the sim applies, and only those', () => {
 		const { loaded, run, runner, of } = setup();
 		loaded();

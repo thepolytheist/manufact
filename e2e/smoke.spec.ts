@@ -108,3 +108,22 @@ test('a built-in scenario exports to a file that imports back to the same scenar
 	await expect(page.getByText(/Can't import bad\.json: format: /)).toBeVisible();
 	expect(errors).toEqual([]);
 });
+
+test('the metrics dashboard charts the run and exports it as CSV', async ({ page }) => {
+	const errors: string[] = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	await page.goto('/?e2e=1&speed=50');
+	await expect(page.getByTestId('clock')).toBeVisible();
+	await page.getByRole('button', { name: 'Metrics' }).click();
+	const dashboard = page.getByTestId('dashboard');
+	// A sample arrives each sim minute; at 50× the line has two points after about 2.5 s.
+	await expect(dashboard.getByRole('img', { name: /^Open orders/ }).locator('path')).toHaveAttribute('d', /^M[\d.]+,[\d.]+L/, {
+		timeout: 15_000
+	});
+	const [download] = await Promise.all([page.waitForEvent('download'), dashboard.getByRole('button', { name: 'Metrics CSV' }).click()]);
+	expect(download.suggestedFilename()).toBe('manufact-small-seed42-metrics.csv');
+	const text = await (await download.createReadStream()).toArray().then((chunks) => Buffer.concat(chunks).toString('utf8'));
+	expect(text.startsWith('﻿minute,day,sim_time,')).toBe(true);
+	expect(text.split('\r\n').length).toBeGreaterThan(2);
+	expect(errors).toEqual([]);
+});

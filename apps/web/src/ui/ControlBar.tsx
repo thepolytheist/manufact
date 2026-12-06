@@ -45,6 +45,7 @@ export function ControlBar() {
 	const stopped = useApp((s) => s.stopped);
 	const scenario = useApp((s) => s.scenario);
 	const settingsOpen = useApp((s) => s.settingsOpen);
+	const metricsOpen = useApp((s) => s.metricsOpen);
 	if (!ready || !scenario) {
 		if (!stopped) return <div className="topbar">Loading…</div>;
 		return (
@@ -164,6 +165,14 @@ export function ControlBar() {
 					))}
 				</select>
 			</label>
+			<button
+				type="button"
+				aria-pressed={metricsOpen}
+				className={metricsOpen ? 'on' : ''}
+				onClick={() => useApp.setState({ metricsOpen: !metricsOpen })}
+			>
+				Metrics
+			</button>
 			<button
 				type="button"
 				aria-pressed={settingsOpen}

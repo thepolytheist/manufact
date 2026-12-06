@@ -99,4 +99,17 @@ describe('Bridge', () => {
 		expect(useApp.getState().selection).toBeNull();
 		expect(sent).toEqual([{ type: 'select', ref: null }]);
 	});
+
+	it('saves an exported CSV under a name from the running scenario', () => {
+		const { worker, emit } = fakeWorker();
+		const saved: [string, string, string][] = [];
+		new Bridge(
+			worker,
+			() => 0,
+			(...file) => saved.push(file)
+		);
+		useApp.setState({ scenario: { ...presetScenario('small'), seed: 9 } });
+		emit({ type: 'export', what: 'orders', csv: 'order_id\r\n' });
+		expect(saved).toEqual([['manufact-small-seed9-orders.csv', 'order_id\r\n', 'text/csv;charset=utf-8']]);
+	});
 });

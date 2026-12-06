@@ -1,6 +1,6 @@
 import { presetLayout } from '@manufact/layouts';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { createSim, insert, metricsSummary, rows } from './index';
+import { createMetrics, createSim, insert, MAX_SERIES, type MetricSample, metricsSummary, rows } from './index';
 
 const layout = presetLayout('small');
 
@@ -129,5 +129,39 @@ describe('metrics', () => {
 		expect(summary.faultMttrMinutes).toBe(2);
 		expect(summary.faults).toEqual({ active: 1, resolved: 2 });
 		expect(rows(s.state.world.fault)).toHaveLength(4);
+	});
+});
+
+describe('metrics series', () => {
+	it('takes one sample per simulated minute, with totals that never go down', { timeout: 60_000 }, () => {
+		const sim = createSim({ seed: 4, layout: presetLayout('small'), settings: { ordersPerHour: 600 } });
+		sim.step(599);
+		expect(sim.state.metrics.series).toHaveLength(0);
+		sim.step(1);
+		expect(sim.state.metrics.series.map((s) => s.minute)).toEqual([1]);
+		sim.step(36_000 - 600);
+		const series = sim.state.metrics.series;
+		expect(series.map((s) => s.minute)).toEqual(Array.from({ length: 60 }, (_, i) => i + 1));
+		const cumulative = ['ordersCreated', 'ordersShipped', 'picks', 'unitsPicked', 'cycleSum', 'robotWorking', 'stationTicks'] as const;
+		for (let i = 1; i < series.length; i++) {
+			for (const key of cumulative) expect((series[i] as MetricSample)[key]).toBeGreaterThanOrEqual((series[i - 1] as MetricSample)[key]);
+		}
+		const last = series.at(-1) as MetricSample;
+		expect(last.ordersCreated).toBe(sim.state.metrics.ordersCreated);
+		expect(last.openOrders).toBe(last.ordersCreated - last.ordersShipped);
+		// Robot ticks add up to robots × ticks: every robot is counted once a tick.
+		expect(last.robotWorking + last.robotCharging + last.robotFaulted + last.robotOther).toBe(10 * 36_000);
+		expect(series.some((s) => s.cycleMaxThisMinute > 0)).toBe(true);
+	});
+
+	it('keeps at most MAX_SERIES samples, dropping the oldest', () => {
+		const sim = createSim({ seed: 4, layout: presetLayout('small') });
+		const filler = { ...createMetrics([]), minute: 0 } as unknown as MetricSample;
+		sim.state.metrics.series = Array.from({ length: MAX_SERIES }, (_, i) => ({ ...filler, minute: -MAX_SERIES + i }));
+		sim.step(600);
+		const { series } = sim.state.metrics;
+		expect(series).toHaveLength(MAX_SERIES);
+		expect(series[0]?.minute).toBe(-MAX_SERIES + 1);
+		expect(series.at(-1)?.minute).toBe(1);
 	});
 });
