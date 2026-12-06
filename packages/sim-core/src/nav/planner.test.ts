@@ -143,6 +143,20 @@ describe('CooperativeAStar', () => {
 		).toBe(true);
 	});
 
+	it('waits past many busy stretches at a goal', () => {
+		const layout = parseLayout('H>H.');
+		const res = new Reservations(layout);
+		// Nine visitors in a row; the goal is free for good only after the last.
+		for (let i = 0; i < 9; i++) res.add({ x: 1, z: 0 }, { from: 30 + 40 * i, to: 40 + 40 * i, robotId: 9 });
+		const p = plan(layout, res, 1, { x: 0, z: 0 }, 1, [{ x: 1, z: 0 }]) as Plan;
+		expect(p).not.toBeNull();
+		expect(
+			occupancy(p)
+				.filter((o) => o.cell.x === 1)
+				.every((o) => o.from > 30 + 40 * 8 + 10)
+		).toBe(true);
+	});
+
 	it('tries a longer run when a shorter one meets a cell taken for good later on', () => {
 		const layout = parseLayout('H>H>H>H.');
 		const res = new Reservations(layout);

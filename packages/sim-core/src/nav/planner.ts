@@ -72,8 +72,6 @@ interface Node {
 
 /** A departure is impossible for this run or any longer one: a cell on it is held from now on, forever. */
 const BLOCKED = -1;
-/** Safe intervals of a run's last cell tried per run, the earliest included. */
-const MAX_INTERVALS = 8;
 
 export class CooperativeAStar implements PathPlanner {
 	readonly name = 'cooperative-astar';
@@ -149,10 +147,11 @@ export class CooperativeAStar implements PathPlanner {
 				const last = cells[k - 1] as Cell;
 				const enter = off[k - 1] as number;
 				// The earliest arrival, then one in each later safe interval of the last cell: an early
-				// arrival can land in a stretch that ends, where a later one may rest for good.
+				// arrival can land in a stretch that ends, where a later one may rest for good. Each pass
+				// starts after the stretch the last one reached, so this ends by the deadline at the latest.
 				let earliest = n.t;
 				let blocked = false;
-				for (let tries = 0; tries < MAX_INTERVALS; tries++) {
+				for (;;) {
 					const d = this.depart(n, cells, off, reservations, robotId, earliest);
 					if (d === BLOCKED) blocked = true;
 					if (d === BLOCKED || d === null || d > deadline) break;

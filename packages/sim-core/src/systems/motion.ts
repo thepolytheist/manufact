@@ -24,8 +24,9 @@ export function move(ctx: SystemContext): void {
 				const pod = robot.podId === null ? undefined : world.pod.rows[robot.podId];
 				if (pod) pod.cell = { ...pose.cell };
 			}
-			// Waiting for a cell to free up, or turning in place, still costs the idle drain.
-			if (!pose.moving && !docked.has(robot.id)) robot.battery -= idleDrain(clock.tickMs, settings);
+			// Waiting for a cell to free up, or turning in place, still costs the idle drain. The tick a
+			// run arrives on already paid per metre.
+			if (metres === 0 && !pose.moving && !docked.has(robot.id)) robot.battery -= idleDrain(clock.tickMs, settings);
 			robot.heading = pose.heading;
 			robot.state = pose.turning ? 'turning' : 'moving';
 			if (next >= plan.end) {

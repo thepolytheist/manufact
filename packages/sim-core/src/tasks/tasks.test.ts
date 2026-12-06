@@ -100,6 +100,26 @@ describe('tasks', () => {
 		expect(metres).toBeGreaterThan(0);
 		expect(robot?.battery).toBeLessThan(before.battery - metres * sim.state.settings.drainPerMeter + 1e-9);
 	});
+	it('charges only per metre on the tick a run arrives', () => {
+		const sim = createSim({ seed: 1, layout, settings: { podVisitsPerHour: 0 } });
+		const robot = sim.state.world.robot.rows[5]!;
+		robot.battery = 1;
+		const from = robot.cell;
+		const to = { x: from.x + 1, z: from.z };
+		const times = runTicks(1, layout.cellSize, robot.kin, sim.state.clock.tickMs);
+		robot.plan = {
+			from,
+			heading: 1,
+			start: 0,
+			segments: [{ kind: 'run', heading: 1, cells: [to], times }],
+			goal: to,
+			end: times[1] as number
+		};
+		sim.step(times[1] as number);
+		expect(robot.cell).toEqual(to);
+		expect(robot.battery).toBeCloseTo(1 - layout.cellSize * sim.state.settings.drainPerMeter, 12);
+	});
+
 	it('drains the idle rate while a robot waits or turns on its plan', () => {
 		const sim = createSim({ seed: 1, layout, settings: { podVisitsPerHour: 0 } });
 		const robot = sim.state.world.robot.rows[5]!;
