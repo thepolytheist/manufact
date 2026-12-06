@@ -7,17 +7,17 @@ import { allocate } from './allocate';
 import { chargeEnergy, chargingPolicy } from './charging';
 import type { SystemContext } from './context';
 import { resolveDeadlocks } from './deadlock';
-import { demand } from './demand';
 import { move } from './motion';
 import { generateOrders } from './orders';
 import { planPaths } from './planning';
 import { restock } from './restock';
+import { wms } from './wms';
 
 export type { SystemContext } from './context';
 
 export function runSystems(ctx: SystemContext): void {
 	generateOrders(ctx);
-	demand(ctx);
+	wms(ctx);
 	chargingPolicy(ctx);
 	allocate(ctx);
 	progress(ctx);

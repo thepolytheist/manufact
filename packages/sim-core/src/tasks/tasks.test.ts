@@ -23,7 +23,7 @@ describe('tasks', () => {
 		}
 		expect(done).toBeDefined();
 		const taskId = done?.refs[0]?.id as number;
-		expect(story(sim.events.since(0), taskId)).toEqual(['TaskCreated', 'TaskAssigned', 'TaskCompleted']);
+		expect(story(sim.events.since(0), taskId)).toEqual(['TaskCreated', 'PodAssigned', 'TaskAssigned', 'TaskCompleted']);
 		const robotId = done?.refs[1]?.id as number;
 		const robotStory = sim.events
 			.since(0)
@@ -39,7 +39,7 @@ describe('tasks', () => {
 	});
 
 	it('parks idle robots off the highway, then gives them work', () => {
-		const sim = createSim({ seed: 1, layout, settings: { podVisitsPerHour: 0 } });
+		const sim = createSim({ seed: 1, layout, settings: { ordersPerHour: 0 } });
 		sim.step(1500);
 		const spots = parkingSpots(layout);
 		for (const robot of rows(sim.state.world.robot)) {
@@ -47,7 +47,7 @@ describe('tasks', () => {
 			const docked = rows(sim.state.world.charger).some((c) => c.robotId === robot.id);
 			expect(parked || docked, `robot ${robot.id} at (${robot.cell.x}, ${robot.cell.z})`).toBe(true);
 		}
-		sim.enqueue({ type: 'updateSettings', settings: { podVisitsPerHour: 3600 } });
+		sim.enqueue({ type: 'updateSettings', settings: { ordersPerHour: 3600 } });
 		sim.step(200);
 		expect(sim.events.ofType('TaskAssigned').some((e) => e.kind === 'fetchPod')).toBe(true);
 	});
@@ -105,7 +105,7 @@ describe('tasks', () => {
 		expect(robot?.battery).toBeLessThan(before.battery - metres * sim.state.settings.drainPerMeter + 1e-9);
 	});
 	it('charges only per metre on the tick a run arrives', () => {
-		const sim = createSim({ seed: 1, layout, settings: { podVisitsPerHour: 0 } });
+		const sim = createSim({ seed: 1, layout, settings: { ordersPerHour: 0 } });
 		const robot = sim.state.world.robot.rows[5]!;
 		robot.battery = 1;
 		const from = robot.cell;
@@ -125,7 +125,7 @@ describe('tasks', () => {
 	});
 
 	it('drains the idle rate while a robot waits or turns on its plan', () => {
-		const sim = createSim({ seed: 1, layout, settings: { podVisitsPerHour: 0 } });
+		const sim = createSim({ seed: 1, layout, settings: { ordersPerHour: 0 } });
 		const robot = sim.state.world.robot.rows[5]!;
 		robot.battery = 1;
 		// Waits until tick 20, then turns in place.
@@ -145,7 +145,7 @@ describe('tasks', () => {
 describe('charging policy', () => {
 	/** A sim with robot 5 (on the highway, not docked) given a pod trip in `phase`, at `battery`. */
 	function setup(phase: 'toPod' | 'toStation', battery: number) {
-		const sim = createSim({ seed: 1, layout, settings: { podVisitsPerHour: 0 } });
+		const sim = createSim({ seed: 1, layout, settings: { ordersPerHour: 0 } });
 		const { world } = sim.state;
 		const robot = world.robot.rows[5]!;
 		const pod = rows(world.pod)[0]!;
@@ -158,6 +158,7 @@ describe('charging policy', () => {
 			stationId: 1,
 			chargerId: null,
 			spot: null,
+			picks: [],
 			createdTick: 0
 		});
 		if (phase === 'toStation') {
@@ -186,7 +187,7 @@ describe('charging policy', () => {
 	});
 
 	it('sends a low idle robot to the nearest free charger, then back to work when full', () => {
-		const sim = createSim({ seed: 1, layout, settings: { podVisitsPerHour: 0 } });
+		const sim = createSim({ seed: 1, layout, settings: { ordersPerHour: 0 } });
 		const robot = sim.state.world.robot.rows[5]!;
 		robot.battery = 0.25;
 		let started = false;
@@ -201,7 +202,7 @@ describe('charging policy', () => {
 		expect(rows(sim.state.world.charger).some((c) => c.robotId === 5)).toBe(false);
 	});
 	it('hands back a charge claim when the battery runs out before it docks', () => {
-		const sim = createSim({ seed: 1, layout, settings: { podVisitsPerHour: 0 } });
+		const sim = createSim({ seed: 1, layout, settings: { ordersPerHour: 0 } });
 		const { world } = sim.state;
 		const robot = world.robot.rows[5]!;
 		const charger = rows(world.charger)[0]!;
@@ -215,6 +216,7 @@ describe('charging policy', () => {
 			stationId: null,
 			chargerId: charger.id,
 			spot: null,
+			picks: [],
 			createdTick: 0
 		});
 		robot.taskId = task.id;
@@ -239,7 +241,7 @@ X.X.T>Q^X.X.
 		const sim = createSim({
 			seed: 2,
 			layout: loop,
-			settings: { robots: 2, skus: 5, podVisitsPerHour: 0, chargeThreshold: 0.8, idleDrainPerHour: 1 }
+			settings: { robots: 2, skus: 5, ordersPerHour: 0, chargeThreshold: 0.8, idleDrainPerHour: 1 }
 		});
 		sim.step(36_000 * 2);
 		expect(sim.events.ofType('BatteryDepleted')).toEqual([]);
@@ -269,7 +271,7 @@ X.X.T>Q^X.X.
 	});
 
 	it('lets a robot resting on a free charger take that charger', () => {
-		const sim = createSim({ seed: 1, layout, settings: { podVisitsPerHour: 0 } });
+		const sim = createSim({ seed: 1, layout, settings: { ordersPerHour: 0 } });
 		const { world } = sim.state;
 		const charger = rows(world.charger)[0]!;
 		const robot = world.robot.rows[charger.robotId as number]!;

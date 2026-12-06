@@ -102,6 +102,8 @@ export type OrderStatus = 'pending' | 'allocated' | 'picking' | 'packing' | 'shi
 export interface Allocation {
 	inventoryId: number;
 	qty: number;
+	/** True once a pod trip carries this pick. */
+	scheduled: boolean;
 }
 
 export interface OrderLine {
@@ -137,11 +139,20 @@ export interface ToteItem {
 	label: string;
 }
 
+/**
+ * Where a tote is: at its pick station being filled, riding the conveyor to packing, waiting
+ * there, being packed, or verified and waiting for the carrier.
+ */
+export type ToteStatus = 'open' | 'conveyor' | 'queued' | 'packing' | 'packed';
+
 export interface Tote {
 	id: number;
 	orderId: number | null;
 	stationId: number | null;
 	items: ToteItem[];
+	status: ToteStatus;
+	/** When it reaches packing (on the conveyor), or when its pack scan ends (packing). */
+	dueTick: number | null;
 }
 
 export type StationKind = 'pick' | 'pack' | 'ship' | 'exception';
@@ -215,6 +226,16 @@ export type TaskPhase =
 	| 'charging'
 	| 'toSpot';
 
+/** One pick a pod trip brings a pod to a station for: units of an order line from one bin. */
+export interface Pick {
+	orderId: number;
+	/** Index of the line in the order. */
+	line: number;
+	inventoryId: number;
+	qty: number;
+	done: boolean;
+}
+
 /**
  * A unit of robot work. Open tasks wait for the allocator; assigned ones belong to a robot. A
  * finished task is removed from the table (the event log keeps its history), so the table only
@@ -231,6 +252,8 @@ export interface Task {
 	chargerId: number | null;
 	/** Parking spot for park, yield and waiting charge tasks. */
 	spot: Cell | null;
+	/** fetchPod: the picks to make at the station, in the order they were added. */
+	picks: Pick[];
 	createdTick: number;
 }
 

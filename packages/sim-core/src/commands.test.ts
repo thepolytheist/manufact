@@ -212,7 +212,7 @@ describe('runtime settings', () => {
 		expect(isSimCommand({ type: 'updateSettings', settings: { chargeThreshold: 2 } })).toBe(false);
 		expect(isSimCommand({ type: 'updateSettings', settings: { allocator: 'magic' } })).toBe(false);
 		expect(isSimCommand({ type: 'updateSettings', settings: { robots: 5 } })).toBe(false);
-		expect(isSimCommand({ type: 'updateSettings', settings: { podVisitsPerHour: 0, liftMs: 0 } })).toBe(true);
+		expect(isSimCommand({ type: 'updateSettings', settings: { ordersPerHour: 0, liftMs: 0 } })).toBe(true);
 	});
 
 	it('refuses a change that only fails once merged, and records nothing', () => {

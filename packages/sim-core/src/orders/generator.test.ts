@@ -76,7 +76,7 @@ describe('order generator', () => {
 
 	it('creates orders at the configured rate with the right cutoffs', () => {
 		const layout = presetLayout('small');
-		const sim = createSim({ seed: 4, layout, settings: { ordersPerHour: 600, podVisitsPerHour: 0, expressShare: 0.5 } });
+		const sim = createSim({ seed: 4, layout, settings: { robots: 1, slotsPerStation: 1, ordersPerHour: 600, expressShare: 0.5 } });
 		const hours = 2;
 		sim.step(36_000 * hours);
 		const made = rows(sim.state.world.order);
@@ -84,13 +84,12 @@ describe('order generator', () => {
 		for (const o of made) {
 			const cutoff = o.priority === 1 ? sim.state.settings.expressCutoffMs : sim.state.settings.cutoffMs;
 			expect(o.cutoffTick).toBe(o.createdTick + cutoff / 100);
-			expect(o.status).toBe('pending');
 		}
 		expect(sim.events.ofType('OrderCreated')).toHaveLength(made.length);
 	});
 
 	it('creates no orders at rate 0', () => {
-		const sim = createSim({ seed: 4, layout: presetLayout('small'), settings: { ordersPerHour: 0, podVisitsPerHour: 0 } });
+		const sim = createSim({ seed: 4, layout: presetLayout('small'), settings: { ordersPerHour: 0 } });
 		sim.step(3600);
 		expect(rows(sim.state.world.order)).toEqual([]);
 		expect(sim.state.rng.orders).toBeUndefined();

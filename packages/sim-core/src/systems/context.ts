@@ -40,6 +40,7 @@ export function assignNew(ctx: SystemContext, robot: Robot, kind: TaskKind, init
 		stationId: null,
 		chargerId: null,
 		spot: null,
+		picks: [],
 		createdTick: ctx.now,
 		...init
 	});

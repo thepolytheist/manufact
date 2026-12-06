@@ -39,8 +39,10 @@ export interface RuntimeSettings {
 
 	/** Task allocator by name; see `ALLOCATORS`. */
 	allocator: string;
-	/** Placeholder demand until M3's orders: pod trips to stations per hour. */
-	podVisitsPerHour: number;
+	/** Orders a pick station works on at once: the totes on its put wall. */
+	slotsPerStation: number;
+	/** Conveyor time from a pick station to packing, ms. */
+	conveyorMs: number;
 	/** Placeholder pick time: how long a pod stays at a station, ms. */
 	stationDwellMs: number;
 
@@ -92,9 +94,10 @@ export const DEFAULT_SETTINGS: SimSettings = {
 	chargeThreshold: 0.3,
 	chargeTarget: 0.95,
 	allocator: 'greedy',
-	podVisitsPerHour: 300,
+	slotsPerStation: 8,
+	conveyorMs: 60_000,
 	stationDwellMs: 8000,
-	ordersPerHour: 120,
+	ordersPerHour: 240,
 	meanLinesPerOrder: 1.8,
 	maxLinesPerOrder: 10,
 	meanUnitsPerLine: 1.3,
@@ -126,7 +129,8 @@ export const RUNTIME_RANGES: Record<NumericRuntime, { min: number; max: number; 
 	chargePerHour: { min: 0, max: 100, minInclusive: false },
 	chargeThreshold: { min: 0, max: 1, minInclusive: true },
 	chargeTarget: { min: 0, max: 1, minInclusive: false },
-	podVisitsPerHour: { min: 0, max: 100_000, minInclusive: true },
+	slotsPerStation: { min: 1, max: 100, minInclusive: true },
+	conveyorMs: { min: 0, max: 3_600_000, minInclusive: true },
 	stationDwellMs: { min: 0, max: 3_600_000, minInclusive: true },
 	restockMs: { min: 0, max: 86_400_000, minInclusive: true },
 	ordersPerHour: { min: 0, max: 100_000, minInclusive: true },
@@ -139,7 +143,7 @@ export const RUNTIME_RANGES: Record<NumericRuntime, { min: number; max: number; 
 };
 
 /** Numeric runtime settings that must be whole numbers. */
-const INTEGER_SETTINGS: ReadonlySet<string> = new Set<NumericRuntime>(['maxLinesPerOrder']);
+const INTEGER_SETTINGS: ReadonlySet<string> = new Set<NumericRuntime>(['maxLinesPerOrder', 'slotsPerStation']);
 
 /** Allocator names `allocator` may take. The allocators themselves live in tasks/allocator.ts. */
 export const ALLOCATOR_NAMES: readonly string[] = ['greedy'];

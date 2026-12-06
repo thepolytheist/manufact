@@ -78,7 +78,7 @@ describe('slotting', () => {
 
 describe('restocking', () => {
 	function emptyFirstBin() {
-		const sim = createSim({ seed: 5, layout, settings: { podVisitsPerHour: 0, restockMs: 60_000 } });
+		const sim = createSim({ seed: 5, layout, settings: { ordersPerHour: 0, restockMs: 60_000 } });
 		const { world } = sim.state;
 		const record = rows(world.inventory)[0]!;
 		const pod = world.pod.rows[record.podId]!;

@@ -9,6 +9,7 @@
 import type { Cell } from '@manufact/layouts';
 import type { Robot, Task } from '../model';
 import { EMPTY, type Mode, manhattan } from '../nav/graph';
+import { applyPick } from '../orders/lifecycle';
 import { ticksFor } from '../robots/kinematics';
 import { must } from '../store';
 import { at, completeTask, emit, robotRef, type SystemContext, taskOf } from '../systems/context';
@@ -60,6 +61,8 @@ function advance(ctx: SystemContext, robot: Robot, task: Task): void {
 			return;
 		}
 		case 'atStation':
+			// The dwell is over: make every pick the trip carries, then take the pod home.
+			for (const pick of task.picks) if (!pick.done) applyPick(ctx, task, pick, pick.qty);
 			task.phase = 'toHome';
 			robot.state = 'idle';
 			return;
