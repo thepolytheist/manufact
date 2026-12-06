@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=6ccb15d -->
+<!-- eli5:generated commit=79875ce -->
 # sim-core
 
 The simulation engine: it holds everything that exists in the warehouse and moves it forward
@@ -22,7 +22,7 @@ event log.
 - `index.ts`: `createSim` ties the pieces together and defines `SimState`, the whole run as
   plain JSON (seed, settings, clock, random-stream positions, world, applied commands).
 - `clock.ts`: the tick counter, pause and speed. `TickPacer` turns real elapsed time into a
-  whole number of ticks.
+  whole number of ticks without losing any to rounding.
 - `rng.ts`: the seeded random number generator, with named streams such as `'inventory'`.
 - `model.ts`: the entity types (robots, pods, SKUs, orders, totes, stations, chargers,
   faults) and the `World`, one table per kind.
@@ -40,8 +40,8 @@ event log.
 **Outside world → sim (commands):** callers never change `state` directly. `enqueue`
 validates a command, keeps its own copy and holds it until the next tick boundary. There,
 `intake.ts` applies it and appends `{ tick, seq, command }` to `state.commands`. Passing that
-list back as `createSim({ replay })` re-applies each command at its recorded tick, which is
-how a run is reproduced. End a replay with `flush()`: it applies commands recorded at the
+list back with the run's original options, as `createSim({ seed, tickMs, layout, settings,
+replay })`, re-applies each command at its recorded tick, which is how a run is reproduced. End a replay with `flush()`: it applies commands recorded at the
 last tick (a closing pause, say) without running another tick. `replayRemaining` says how
 much of the log the run has not reached yet.
 
@@ -49,7 +49,10 @@ much of the log the run has not reached yet.
 forwarding to the page) see each event as it happens. Events are a record, not state: they
 are left out of the state hash. The log stores frozen copies, so a subscriber can't change
 history. A subscriber that throws can't break the sim either: the others still run, and
-`step`, `advance` or `flush` throws the errors together once the state is consistent.
+`step`, `advance` or `flush` throws the errors together as a `SubscriberError` once the state
+is consistent. Its `result` says what the call did, so a frame is never sent twice. A subscriber
+can't step the sim itself (those calls throw), but it can `enqueue`: the command waits for the
+next tick boundary.
 
 ## Gotchas
 
