@@ -1,7 +1,20 @@
 import { gridSize } from '@manufact/layouts';
 import { readRobot, robotCount, type Scenario, type WorkerMessage } from '@manufact/protocol';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CADENCE, MAX_GAP_MS, Runner, STEP_BUDGET_MS } from './runner';
+
+/** Set to make the next `staticWorld` call throw, as a broken floor would. */
+const broken = vi.hoisted(() => ({ world: false }));
+vi.mock('./views', async (importOriginal) => {
+	const views = await importOriginal<typeof import('./views')>();
+	return {
+		...views,
+		staticWorld: (...args: Parameters<typeof views.staticWorld>) => {
+			if (broken.world) throw new Error('no floor to describe');
+			return views.staticWorld(...args);
+		}
+	};
+});
 
 const SCENARIO: Scenario = { preset: 'small', seed: 7, settings: { robots: 6, ordersPerHour: 600 }, speed: 1 };
 
@@ -214,6 +227,48 @@ describe('Runner', () => {
 		wall += 100;
 		runner.loop();
 		expect(runner.running).toBe(true);
+	});
+
+	it('keeps the current run when a new one fails to build', () => {
+		const { loaded, run, tick, runner, of } = setup();
+		loaded();
+		run(500);
+		const before = runner.current;
+		const readies = of('ready').length;
+		broken.world = true;
+		try {
+			runner.handle({ type: 'load', scenario: { ...SCENARIO, preset: 'medium' } });
+		} finally {
+			broken.world = false;
+		}
+		expect(of('error')).toEqual([expect.objectContaining({ message: expect.stringContaining('no floor to describe') })]);
+		expect(of('error')[0]?.fatal).toBeUndefined();
+		expect(of('ready')).toHaveLength(readies);
+		expect(runner.current).toBe(before);
+		expect(runner.loaded).toEqual(SCENARIO);
+		run(500);
+		expect(runner.running).toBe(true);
+		expect(tick()).toBe(10);
+	});
+
+	it('stops the new run, without throwing, when announcing it fails', () => {
+		let wall = 1000;
+		const posts: WorkerMessage[] = [];
+		const runner = new Runner({
+			post: (m) => {
+				if (m.type === 'ready') throw new Error('postMessage failed');
+				posts.push(m);
+			},
+			now: () => wall
+		});
+		expect(() => runner.handle({ type: 'load', scenario: SCENARIO })).not.toThrow();
+		expect(posts.filter((m) => m.type === 'error')).toEqual([
+			expect.objectContaining({ message: expect.stringContaining('postMessage failed'), fatal: true })
+		]);
+		expect(runner.running).toBe(false);
+		wall += 1000;
+		runner.loop();
+		expect(posts.filter((m) => m.type === 'frame')).toHaveLength(0);
 	});
 
 	it('stops and says so when the sim throws, until the next load', () => {

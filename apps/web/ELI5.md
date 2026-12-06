@@ -50,6 +50,7 @@ resume, speed, settings), which the sim records so replays repeat them, and runn
 - `inspect` about 4 times a second while something is selected, and `overlay` about twice a
   second while an overlay is on. The worker computes these only when they are wanted.
 - `error` when the sim throws: the loop stops until the next load, and the page shows it.
+  A load that fails to build leaves the current run going and is reported as a plain error.
 
 Both sides run `isCommand` / `isWorkerMessage` on what arrives. Robot positions in a frame are
 computed by sim-core's `robotPose` at a fractional tick, so motion between whole ticks is

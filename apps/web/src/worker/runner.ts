@@ -110,11 +110,21 @@ export class Runner {
 	}
 
 	private load(scenario: Scenario): void {
+		// Build the new run and its ready message before touching the current one: if either fails,
+		// the old run (and the page showing it) carries on, and the page is told the load failed.
 		let sim: Sim;
+		let ready: WorkerMessage;
 		try {
 			sim = createSim({ seed: scenario.seed, layout: presetLayout(scenario.preset), settings: scenario.settings });
 			if (scenario.speed !== 1) sim.setSpeed(scenario.speed);
 			sim.flush();
+			ready = {
+				type: 'ready',
+				engineVersion: ENGINE_VERSION,
+				scenario,
+				tickMs: sim.state.clock.tickMs,
+				world: staticWorld(sim.state)
+			};
 		} catch (error) {
 			this.error(`can't load the scenario: ${message(error)}`);
 			return;
@@ -127,16 +137,13 @@ export class Runner {
 		this.selected = null;
 		this.failed = false;
 		this.samples = [];
-		this.host.post({
-			type: 'ready',
-			engineVersion: ENGINE_VERSION,
-			scenario,
-			tickMs: sim.state.clock.tickMs,
-			world: staticWorld(sim.state)
+		// Once the new run is in place, a failed post stops it like any other: the page shows it stopped.
+		this.attempt(() => {
+			this.host.post(ready);
+			this.postFrame();
+			this.postDiff();
+			if (this.overlays.paths || this.overlays.heat) this.postOverlay();
 		});
-		this.postFrame();
-		this.postDiff();
-		if (this.overlays.paths || this.overlays.heat) this.postOverlay();
 	}
 
 	/** One pass: run the ticks wall time calls for, then post whatever is due. */
