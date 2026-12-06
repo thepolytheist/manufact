@@ -74,7 +74,7 @@ describe('order generator', () => {
 		near(units.reduce((a, b) => a + b, 0) / units.length, settings.meanUnitsPerLine, Math.sqrt(0.39 / units.length));
 	});
 
-	it('creates orders at the configured rate with the right cutoffs', () => {
+	it('creates orders at the configured rate with the right cutoffs', { timeout: 60_000 }, () => {
 		const layout = presetLayout('small');
 		const sim = createSim({ seed: 4, layout, settings: { robots: 1, slotsPerStation: 1, ordersPerHour: 600, expressShare: 0.5 } });
 		const hours = 2;

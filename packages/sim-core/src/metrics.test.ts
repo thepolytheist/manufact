@@ -1,13 +1,17 @@
 import { presetLayout } from '@manufact/layouts';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { createSim, insert, metricsSummary, rows } from './index';
 
 const layout = presetLayout('small');
 
 describe('metrics', () => {
 	const sim = createSim({ seed: 42, layout });
-	sim.step(2 * 36_000);
-	const summary = metricsSummary(sim.state);
+	let summary: ReturnType<typeof metricsSummary>;
+	// Two sim-hours: several seconds on a slow CI runner.
+	beforeAll(() => {
+		sim.step(2 * 36_000);
+		summary = metricsSummary(sim.state);
+	}, 60_000);
 
 	it('agrees with the event log', () => {
 		const m = sim.state.metrics;
@@ -43,7 +47,7 @@ describe('metrics', () => {
 		expect(c!.mean).toBeGreaterThan(0);
 	});
 
-	it('drops minutes older than an hour from the rolling window', () => {
+	it('drops minutes older than an hour from the rolling window', { timeout: 60_000 }, () => {
 		const idle = createSim({ seed: 42, layout });
 		idle.step(36_000);
 		const busy = metricsSummary(idle.state).linesPerHour;
