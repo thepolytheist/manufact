@@ -11,6 +11,12 @@ importers:
       '@biomejs/biome':
         specifier: 2.6.10
         version: 2.6.10
+      '@manufact/layouts':
+        specifier: workspace:*
+        version: link:packages/layouts
+      '@manufact/sim-core':
+        specifier: workspace:*
+        version: link:packages/sim-core
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.7
@@ -63,9 +69,17 @@ importers:
 
   packages/layouts: {}
 
-  packages/protocol: {}
+  packages/protocol:
+    dependencies:
+      '@manufact/sim-core':
+        specifier: workspace:*
+        version: link:../sim-core
 
-  packages/sim-core: {}
+  packages/sim-core:
+    dependencies:
+      '@manufact/layouts':
+        specifier: workspace:*
+        version: link:../layouts
 
   tools/headless:
     dependencies:

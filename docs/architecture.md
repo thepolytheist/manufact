@@ -30,7 +30,7 @@ tools/
 ### Simulation core (`packages/sim-core`)
 
 - **Clock:** fixed timestep (e.g. 100 ms of sim time per tick) that is separate from wall time. A speed multiplier sets how many ticks run per real second. Supports pause and single-step.
-- **Determinism:** a seeded PRNG (e.g. `pcg32`), an ordered entity iteration, and no `Date`/`Math.random` calls. A lint rule or test bans those calls in sim-core. Same seed plus the same command log gives the same state hash.
+- **Determinism:** a seeded PRNG (xoshiro128** with named sub-streams), an ordered entity iteration, and no `Date`/`Math.random` calls. Biome rules (restricted globals and imports plus a GritQL plugin) ban those calls in sim-core. Same seed plus the same command log gives the same state hash.
 - **State:** an ECS-lite store, i.e. typed maps keyed by entity ID, holding the core entity types:
   - Robot
   - Pod (with faces and bins)

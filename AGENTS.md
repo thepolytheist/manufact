@@ -23,25 +23,30 @@ pnpm typecheck        # tsc -b across every workspace
 pnpm lint             # Biome lint + format check
 pnpm format           # Biome auto-fix and format
 pnpm build            # production build of apps/web
-pnpm headless --preset small --ticks 600   # run the sim without a browser
-pnpm verify           # everything CI runs: typecheck, lint, test, build, agent-ready grade
+pnpm headless --preset small --hours 1 --seed 42   # run the sim without a browser
+pnpm verify           # everything CI runs: typecheck, lint, test, build, ELI5 check, agent-ready grade
 ```
 
 Run a single package's tests with `pnpm vitest run packages/sim-core`.
+
+The headless runner prints a one-line JSON summary ending in `stateHash`. Two runs with the same
+`--seed` (and the same `--commands` log, one `{tick, seq, command}` record per line) must print the
+same hash; `test/determinism.test.ts` checks this over a simulated hour.
 Run `pnpm verify` before you call a change done.
 
 ## Repo map
 
-| Path                | What it is                                                               |
-| ------------------- | ------------------------------------------------------------------------ |
-| `packages/sim-core` | Deterministic simulation engine. No DOM, no Node APIs.                   |
-| `packages/protocol` | Message types between the UI thread and the sim worker.                  |
-| `packages/layouts`  | Facility layout presets and generators.                                  |
-| `apps/web`          | Vite + React + React Three Fiber app (the 3D view and panels).           |
-| `tools/headless`    | Node CLI that runs the sim without a browser (benchmarks, CI).           |
-| `test/`             | Repo-level tests: workspace wiring and the sim-core determinism guard.   |
-| `docs/`             | Architecture and roadmap.                                                |
-| `scripts/`          | One-off maintenance scripts (the GitHub backlog was created with these). |
+| Path                | What it is                                                                    |
+| ------------------- | ----------------------------------------------------------------------------- |
+| `packages/sim-core` | Deterministic simulation engine. No DOM, no Node APIs.                        |
+| `packages/protocol` | Message types between the UI thread and the sim worker.                       |
+| `packages/layouts`  | Facility layout presets and generators.                                       |
+| `apps/web`          | Vite + React + React Three Fiber app (the 3D view and panels).                |
+| `tools/headless`    | Node CLI that runs the sim without a browser (benchmarks, CI).                |
+| `test/`             | Repo-level tests: workspace wiring, determinism rules and replay checks.      |
+| `biome/`            | Custom Biome (GritQL) lint plugins.                                           |
+| `docs/`             | Architecture and roadmap.                                                     |
+| `scripts/`          | Backlog creator, vendored ELI5 checker and the SHA-pinned agent-ready grader. |
 
 Workspace packages export their TypeScript source directly (`"exports": "./src/index.ts"`);
 there is no per-package build step. Import them by name, e.g. `@manufact/sim-core`.
@@ -51,8 +56,9 @@ there is no per-package build step. Import them by name, e.g. `@manufact/sim-cor
 Runs must be reproducible: the same seed and command log must give the same state hash.
 
 - Never use `Math.random`, `Date`, `performance`, `crypto`, timers or Node built-ins in
-  `packages/sim-core/src`. Use the seeded PRNG and the sim clock. Biome and
-  `test/determinism-guard.test.ts` enforce this.
+  `packages/sim-core/src`. Use the seeded PRNG (`Rng`, `Rng.stream(seed, name)`) and the sim
+  clock. Biome enforces this through the sim-core override in `biome.json` and the GritQL plugin
+  `biome/no-math-random.grit`; `test/determinism-guard.test.ts` pins down what those rules catch.
 - Iterate entities in a stable order (by ID); don't rely on `Set`/`Map` insertion order of
   things created in nondeterministic order.
 - All outside input (UI actions, fault injections, settings changes) enters as commands applied at
@@ -69,3 +75,21 @@ Runs must be reproducible: the same seed and command log must give the same stat
 - Don't commit build output, `node_modules` or `.env` files. No environment variables are needed;
   see `.env.example`.
 - The pre-commit hook (`.githooks/pre-commit`) runs Biome on staged files and the type check.
+
+<!-- eli5:begin -->
+## ELI5 guides
+
+This repository has generated `ELI5.md` files that explain, in plain language, how its parts
+fit together. Each starts with an `<!-- eli5:generated commit=... -->` marker line.
+
+When your work changes what a folder with an ELI5.md does, who uses it, or what it relies
+on, update the guides before you finish:
+
+1. Commit your code changes first. The eli5 skill won't run with uncommitted changes.
+2. Run the eli5 skill in refresh mode: `/eli5 refresh`, or `/eli5:eli5 refresh` if it is
+   installed as a plugin. If the skill isn't available, edit the affected ELI5.md by hand,
+   keeping its structure and its marker line.
+3. If you added a new subsystem, say so to the user; a full eli5 run may be worth it.
+
+Never edit an ELI5.md that has no marker line unless asked: a person wrote it.
+<!-- eli5:end -->

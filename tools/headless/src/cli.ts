@@ -1,39 +1,114 @@
-import { LAYOUT_PRESETS, type LayoutPreset } from '@manufact/layouts';
-import { createSim, ENGINE_VERSION } from '@manufact/sim-core';
+import { LAYOUT_PRESETS, type LayoutPreset, presetLayout } from '@manufact/layouts';
+import { type CommandRecord, count, createSim, ENGINE_VERSION, ENTITY_KINDS, isSimCommand } from '@manufact/sim-core';
 
 export interface Options {
 	preset: LayoutPreset;
+	seed: number;
+	/** How long to run, in ticks. `--hours` is converted to ticks. */
 	ticks: number;
+	/** Path of a JSONL command log to replay, one CommandRecord per line. */
+	commands?: string;
 }
 
-const USAGE = `Usage: pnpm headless [--preset ${LAYOUT_PRESETS.join('|')}] [--ticks N]`;
+/** What a run prints: enough to compare two runs at a glance. */
+export interface Summary {
+	engine: string;
+	preset: LayoutPreset;
+	seed: number;
+	ticks: number;
+	simSeconds: number;
+	entities: Record<string, number>;
+	/** Commands applied during the run. */
+	commands: number;
+	/** Commands in the replay log, and how many the run did not reach. Non-zero remaining means a partial replay. */
+	replaySupplied: number;
+	replayRemaining: number;
+	events: number;
+	stateHash: string;
+}
+
+const USAGE = `Usage: pnpm headless [--preset ${LAYOUT_PRESETS.join('|')}] [--seed N] [--ticks N | --hours H] [--commands log.jsonl]`;
+
+/** Ticks per simulated hour at the default 100 ms tick. */
+const TICKS_PER_HOUR = 36_000;
+
+function number(flag: string, value: string, check: (n: number) => boolean, what: string): number {
+	// Number('') and Number('  ') are 0, so reject blank operands before converting.
+	const n = value.trim() === '' ? Number.NaN : Number(value);
+	if (!check(n)) throw new Error(`${flag} must be ${what}.\n${USAGE}`);
+	return n;
+}
 
 /** Parse CLI arguments. Throws an Error whose message is suitable for the user. */
 export function parseArgs(argv: readonly string[]): Options {
-	const opts: Options = { preset: 'small', ticks: 600 };
+	const opts: Options = { preset: 'small', seed: 1, ticks: 600 };
+	let duration: string | undefined;
 	for (let i = 0; i < argv.length; i++) {
-		const flag = argv[i];
+		const flag = argv[i] as string;
 		const value = argv[i + 1];
-		if (flag === '--preset' && value !== undefined) {
+		if (value === undefined || !['--preset', '--seed', '--ticks', '--hours', '--commands'].includes(flag)) {
+			throw new Error(`Unexpected argument "${flag}".\n${USAGE}`);
+		}
+		i++;
+		if (flag === '--preset') {
 			if (!(LAYOUT_PRESETS as string[]).includes(value)) throw new Error(`Unknown preset "${value}".\n${USAGE}`);
 			opts.preset = value as LayoutPreset;
-			i++;
-		} else if (flag === '--ticks' && value !== undefined) {
-			// Number('') and Number('  ') are 0, so reject blank operands before converting.
-			const ticks = value.trim() === '' ? Number.NaN : Number(value);
-			if (!Number.isInteger(ticks) || ticks < 0) throw new Error(`--ticks must be a non-negative integer.\n${USAGE}`);
-			opts.ticks = ticks;
-			i++;
+		} else if (flag === '--seed') {
+			opts.seed = number(flag, value, Number.isSafeInteger, 'an integer');
+		} else if (flag === '--commands') {
+			if (value.trim() === '') throw new Error(`--commands needs a file path.\n${USAGE}`);
+			opts.commands = value;
 		} else {
-			throw new Error(`Unexpected argument "${flag}".\n${USAGE}`);
+			if (duration && duration !== flag) throw new Error(`Use --ticks or --hours, not both.\n${USAGE}`);
+			duration = flag;
+			opts.ticks =
+				flag === '--ticks'
+					? number(flag, value, (n) => Number.isSafeInteger(n) && n >= 0, 'a non-negative integer up to 2^53 - 1')
+					: Math.round(TICKS_PER_HOUR * number(flag, value, (n) => Number.isFinite(n) && n >= 0, 'a non-negative number'));
+			if (!Number.isSafeInteger(opts.ticks)) throw new Error(`${flag} ${value} is too long a run.\n${USAGE}`);
 		}
 	}
 	return opts;
 }
 
-/** Run a headless simulation and return the summary line. */
-export function run(opts: Options): string {
-	const sim = createSim();
+/** Parse a JSONL command log. Throws with the line number of the first bad line. */
+export function parseCommandLog(text: string): CommandRecord[] {
+	return text
+		.split('\n')
+		.map((line, i) => [line.trim(), i + 1] as const)
+		.filter(([line]) => line !== '')
+		.map(([line, n]) => {
+			let record: unknown;
+			try {
+				record = JSON.parse(line);
+			} catch {
+				throw new Error(`command log line ${n} is not JSON`);
+			}
+			const r = (typeof record === 'object' && record !== null ? record : {}) as Partial<CommandRecord>;
+			if (!Number.isInteger(r.tick) || !Number.isInteger(r.seq) || !isSimCommand(r.command)) {
+				throw new Error(`command log line ${n} is not a {tick, seq, command} record`);
+			}
+			return r as CommandRecord;
+		});
+}
+
+/** Run a headless simulation and return its summary. */
+export function run(opts: Options, replay: readonly CommandRecord[] = []): Summary {
+	const sim = createSim({ seed: opts.seed, layout: presetLayout(opts.preset), replay });
 	sim.step(opts.ticks);
-	return `manufact sim-core ${ENGINE_VERSION}: preset=${opts.preset} ticks=${sim.state.tick} simTime=${sim.elapsedMs() / 1000}s`;
+	// Apply commands recorded at the final tick too (for example a closing pause), without another tick.
+	sim.flush();
+	return {
+		engine: ENGINE_VERSION,
+		preset: opts.preset,
+		seed: opts.seed,
+		ticks: sim.state.clock.tick,
+		simSeconds: sim.elapsedMs() / 1000,
+		entities: Object.fromEntries(ENTITY_KINDS.map((kind) => [kind, count(sim.state.world[kind])])),
+		commands: sim.state.commands.length,
+		replaySupplied: replay.length,
+		replayRemaining: sim.replayRemaining,
+		events: sim.events.length,
+		stateHash: sim.hash()
+	};
 }
