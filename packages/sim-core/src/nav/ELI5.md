@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=7ac0f46 -->
+<!-- eli5:generated commit=8554a7f -->
 # nav
 
 How robots find their way across the floor without ever bumping into each other: a map of
@@ -20,8 +20,9 @@ through that timetable.
 
 - `graph.ts`: which moves are legal from a cell. A robot carrying a pod can't drive under
   other pods, so it may enter storage only at the cell it is delivering to (the `dropAt` in
-  its `Mode`). `route` is a plain breadth-first search that ignores other robots; the
-  deadlock system uses it to see who is in the way.
+  its `Mode`). `route` is a plain breadth-first search that ignores other robots unless told
+  which cells to avoid; the deadlock system uses it to see who is in the way and where a
+  robot can get out to.
 - `plan.ts`: a `Plan` is plain JSON with absolute ticks: a list of turns and straight runs,
   starting and ending at rest. `occupancy` lists the cells a plan holds and when; `poseAt`
   says where the robot is at a given tick.
@@ -36,7 +37,9 @@ through that timetable.
 Robots plan one at a time, in ID order. Each searches over (cell, heading, free time window)
 for the earliest arrival at one of its goals, avoiding every hold already booked, and then
 books its own plan before the next robot searches. A straight run waits at its start until
-every cell it passes is free, so waiting is folded into the move.
+every cell it passes is free, so waiting is folded into the move. If that earliest arrival
+lands in a free stretch that ends, the search also tries leaving later, so the robot can
+arrive after the cell's next visitor has gone.
 
 A cell is held from the moment the robot leaves the previous cell's centre until it reaches
 the next one. Consecutive holds overlap, which rules out two robots swapping cells as well
