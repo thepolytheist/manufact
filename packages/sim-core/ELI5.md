@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=369abdb -->
+<!-- eli5:generated commit=037a347 -->
 # sim-core
 
 The simulation engine: it holds everything that exists in the warehouse and moves it forward
