@@ -3,6 +3,7 @@
  * everything else. The `metrics` system updates them at the end of every tick from that tick's
  * events and a sample of robot and station states; `metricsSummary` turns them into the figures
  * people read: throughput, cycle time, utilization, idle time, pod reuse and fault repair time.
+ * `series` keeps one sample of the running totals per simulated minute, for charts and export.
  */
 import type { SimEvent } from './events';
 import { stationDown } from './faults/physical';
@@ -14,6 +15,39 @@ import type { SystemContext } from './systems/context';
 const CYCLE_BUCKETS = 480;
 /** The rolling window: the last 60 minutes, one bucket each. */
 const WINDOW = 60;
+/** Samples kept in `series`: seven simulated days of minutes. Past that, the oldest are dropped. */
+export const MAX_SERIES = 10_080;
+
+/**
+ * The running totals at the end of one simulated minute. Counts are cumulative since the start, so
+ * the change over any span is one subtraction; `faultsActive` and `openOrders` are levels at that moment.
+ */
+export interface MetricSample {
+	/** Minutes since the start: the sample is taken as this minute begins (the first is minute 1). */
+	minute: number;
+	ordersCreated: number;
+	ordersShipped: number;
+	ordersLate: number;
+	ordersException: number;
+	/** Orders created and not yet shipped. */
+	openOrders: number;
+	picks: number;
+	unitsPicked: number;
+	/** Sum of shipped orders' cycle times, in ticks. With `ordersShipped`, the mean over any span. */
+	cycleSum: number;
+	/** The longest cycle time of an order shipped during this minute, in ticks; 0 if none shipped. */
+	cycleMaxThisMinute: number;
+	robotWorking: number;
+	robotCharging: number;
+	robotFaulted: number;
+	robotOther: number;
+	/** Pick-station ticks with no pod being worked on, and pick-station ticks in all. */
+	stationIdle: number;
+	stationTicks: number;
+	faultsActive: number;
+	/** Faults resolved so far, not counting cancelled ones. */
+	faultsResolved: number;
+}
 
 export interface Metrics {
 	ordersCreated: number;
@@ -44,6 +78,10 @@ export interface Metrics {
 	windowMinute: number[];
 	windowOrders: number[];
 	windowPicks: number[];
+	/** The longest cycle time shipped in the current minute, in ticks: the next sample's `cycleMaxThisMinute`. */
+	minuteCycleMax: number;
+	/** One sample per minute, oldest first; at most `MAX_SERIES`. */
+	series: MetricSample[];
 }
 
 export function createMetrics(pickStationIds: readonly number[]): Metrics {
@@ -67,7 +105,9 @@ export function createMetrics(pickStationIds: readonly number[]): Metrics {
 		stationIdleTicks: Object.fromEntries(pickStationIds.map((id) => [id, 0])),
 		windowMinute: new Array(WINDOW).fill(-1),
 		windowOrders: new Array(WINDOW).fill(0),
-		windowPicks: new Array(WINDOW).fill(0)
+		windowPicks: new Array(WINDOW).fill(0),
+		minuteCycleMax: 0,
+		series: []
 	};
 }
 
@@ -110,6 +150,7 @@ export function recordMetrics(ctx: SystemContext, events: readonly SimEvent[]): 
 					const cycle = end - order.createdTick;
 					m.cycleSum += cycle;
 					m.cycleMax = Math.max(m.cycleMax, cycle);
+					m.minuteCycleMax = Math.max(m.minuteCycleMax, cycle);
 					const b = Math.min(CYCLE_BUCKETS, minuteOf(cycle, clock.tickMs));
 					m.cycleBuckets[b] = (m.cycleBuckets[b] as number) + 1;
 				}
@@ -144,6 +185,44 @@ export function recordMetrics(ctx: SystemContext, events: readonly SimEvent[]): 
 		const down = station !== undefined && stationDown(world, station);
 		if (!busyStations.has(Number(id)) && !down) m.stationIdleTicks[Number(id)] = (m.stationIdleTicks[Number(id)] as number) + 1;
 	}
+	// The tick ended on or past a minute boundary: sample the totals.
+	const minute = minuteOf(end, clock.tickMs);
+	if (minute > minuteOf(ctx.now, clock.tickMs)) sample(state, minute);
+}
+
+/** Appends the totals as they stand to `series`, dropping the oldest sample past `MAX_SERIES`. */
+function sample(state: SimState, minute: number): void {
+	const m = state.metrics;
+	let faultsActive = 0;
+	let faultsResolved = 0;
+	for (const f of rows(state.world.fault)) {
+		if (f.phase === 'resolved') {
+			if (!f.cancelled) faultsResolved++;
+		} else if (f.phase !== 'scheduled') faultsActive++;
+	}
+	const stations = Object.values(m.stationIdleTicks);
+	m.series.push({
+		minute,
+		ordersCreated: m.ordersCreated,
+		ordersShipped: m.ordersShipped,
+		ordersLate: m.ordersLate,
+		ordersException: m.ordersException,
+		openOrders: m.ordersCreated - m.ordersShipped,
+		picks: m.picks,
+		unitsPicked: m.unitsPicked,
+		cycleSum: m.cycleSum,
+		cycleMaxThisMinute: m.minuteCycleMax,
+		robotWorking: m.robotTicks.working,
+		robotCharging: m.robotTicks.charging,
+		robotFaulted: m.robotTicks.faulted,
+		robotOther: m.robotTicks.other,
+		stationIdle: stations.reduce((a, b) => a + b, 0),
+		stationTicks: stations.length * m.ticks,
+		faultsActive,
+		faultsResolved
+	});
+	m.minuteCycleMax = 0;
+	if (m.series.length > MAX_SERIES) m.series.shift();
 }
 
 export interface MetricsSummary {

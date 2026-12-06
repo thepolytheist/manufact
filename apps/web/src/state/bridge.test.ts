@@ -1,4 +1,4 @@
-import { ROBOT_STRIDE } from '@manufact/protocol';
+import { presetScenario, ROBOT_STRIDE } from '@manufact/protocol';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Bridge, type WorkerLike } from './bridge';
 import { initialState, useApp } from './store';
@@ -92,11 +92,24 @@ describe('Bridge', () => {
 		emit({
 			type: 'ready',
 			engineVersion: '0',
-			scenario: { preset: 'small', seed: 1, settings: {}, speed: 1 },
+			scenario: presetScenario('small'),
 			tickMs: 100,
 			world: { layout: { width: 1, depth: 1, cellSize: 1, cells: [], ways: [] }, stations: [], chargers: [], pods: [] }
 		});
 		expect(useApp.getState().selection).toBeNull();
 		expect(sent).toEqual([{ type: 'select', ref: null }]);
+	});
+
+	it('saves an exported CSV under a name from the running scenario', () => {
+		const { worker, emit } = fakeWorker();
+		const saved: [string, string, string][] = [];
+		new Bridge(
+			worker,
+			() => 0,
+			(...file) => saved.push(file)
+		);
+		useApp.setState({ scenario: { ...presetScenario('small'), seed: 9 } });
+		emit({ type: 'export', what: 'orders', csv: 'order_id\r\n' });
+		expect(saved).toEqual([['manufact-small-seed9-orders.csv', 'order_id\r\n', 'text/csv;charset=utf-8']]);
 	});
 });

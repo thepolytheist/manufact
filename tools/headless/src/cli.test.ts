@@ -1,5 +1,6 @@
+import { presetScenario } from '@manufact/protocol';
 import { describe, expect, it } from 'vitest';
-import { parseArgs, parseCommandLog, run } from './cli';
+import { parseArgs, parseCommandLog, readScenario, run, scenarioFromFlags } from './cli';
 
 describe('parseArgs', () => {
 	it('has defaults', () => {
@@ -90,5 +91,55 @@ describe('run', () => {
 	it('reports a partial replay', () => {
 		const summary = run({ preset: 'small', seed: 3, ticks: 10 }, [{ tick: 50, seq: 0, command: { type: 'pause' } }]);
 		expect(summary).toMatchObject({ commands: 0, replaySupplied: 1, replayRemaining: 1 });
+	});
+});
+
+describe('scenario files', () => {
+	it('takes --scenario instead of the flags a scenario sets', () => {
+		expect(parseArgs(['--scenario', 'peak.json', '--hours', '1'])).toEqual({
+			preset: 'small',
+			seed: 1,
+			ticks: 36_000,
+			hours: 1,
+			scenario: 'peak.json'
+		});
+		for (const flag of ['--preset', '--seed', '--robots', '--orders-per-hour']) {
+			const value = flag === '--preset' ? 'large' : '3';
+			expect(() => parseArgs(['--scenario', 'peak.json', flag, value])).toThrow(new RegExp(`drop ${flag}`));
+		}
+		expect(() => parseArgs(['--scenario', ' '])).toThrow(/needs a file path/);
+	});
+
+	it("counts --hours in the scenario's own tick length", () => {
+		const scenario = { ...presetScenario('small'), tickMs: 200 };
+		const summary = run(parseArgs(['--scenario', 'slow.json', '--hours', '0.01']), [], scenario);
+		expect(summary.ticks).toBe(180);
+		expect(summary.simSeconds).toBe(36);
+		// --ticks stays a tick count, whatever the tick length.
+		expect(run(parseArgs(['--scenario', 'slow.json', '--ticks', '50']), [], scenario).ticks).toBe(50);
+	});
+
+	it('runs a scenario file exactly as the same flags', () => {
+		const opts = parseArgs(['--preset', 'small', '--seed', '42', '--robots', '6', '--ticks', '300']);
+		const file = JSON.stringify(scenarioFromFlags(opts));
+		const fromFile = run({ ...opts, preset: 'large', seed: 0 }, [], readScenario(file));
+		expect(fromFile.stateHash).toBe(run(opts).stateHash);
+		expect(fromFile.seed).toBe(42);
+		expect(fromFile.preset).toBe('small');
+	});
+
+	it('names the scenario and a floor of its own', () => {
+		const floor = { ...presetScenario('small').floor, width: 30 };
+		delete floor.preset;
+		const summary = run({ preset: 'small', seed: 1, ticks: 1 }, [], { ...presetScenario('small'), name: 'Wide', floor });
+		expect(summary.preset).toBe('custom');
+		expect(summary.scenario).toBe('Wide');
+	});
+
+	it('refuses a bad file, listing every problem by field', () => {
+		expect(() => readScenario('{"format":"manufact-scenario","version":1,"seed":1.5}', 'bad.json')).toThrow(
+			/bad\.json is not a valid scenario:\n {2}seed: must be a whole number\n/
+		);
+		expect(() => readScenario('nope')).toThrow(/not JSON/);
 	});
 });

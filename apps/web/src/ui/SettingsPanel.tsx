@@ -1,0 +1,275 @@
+import { parseScenario, type Scenario } from '@manufact/protocol';
+import { DEFAULT_SETTINGS, type Picker } from '@manufact/sim-core';
+import { type ReactNode, useMemo, useRef, useState } from 'react';
+import { bridge } from '../state/bridge';
+import { dispatch, useApp } from '../state/store';
+import { downloadText, readScenarioFile, scenarioFile } from './files';
+import {
+	changes,
+	FIELDS,
+	type Field,
+	fieldId,
+	fieldProblem,
+	fromDisplay,
+	GROUPS,
+	needsRestart,
+	pickerSlots,
+	pickersFrom,
+	readField,
+	rebase,
+	stationLimit,
+	toDisplay,
+	writeField
+} from './settingsFields';
+
+/** Groups open when the panel opens. */
+const OPEN_GROUPS = new Set<string>(['Run', 'Floor', 'Fleet and robots', 'Orders']);
+
+/** The settings panel: edit a draft of the running scenario, then apply it now or restart with it. */
+export function SettingsPanel() {
+	const open = useApp((s) => s.settingsOpen);
+	const current = useApp((s) => s.scenario);
+	if (!open || !current) return null;
+	return <SettingsForm current={current} />;
+}
+
+function SettingsForm({ current }: { current: Scenario }) {
+	const [base, setBase] = useState(current);
+	const [draft, setDraft] = useState(current);
+	/** Text typed into number fields that isn't a number yet, by field id. */
+	const [typed, setTyped] = useState<Record<string, string>>({});
+	// The run changed under the panel (a speed change, an applied setting, a new load): keep the edits, follow the rest.
+	if (current !== base) {
+		setDraft(rebase(base, draft, current));
+		setBase(current);
+	}
+
+	const parsed = useMemo(() => parseScenario(draft), [draft]);
+	const issues = new Map<string, string>();
+	const general: string[] = [];
+	if (!parsed.ok) {
+		for (const issue of parsed.issues) {
+			const [at, key] = issue.path;
+			const id = at === 'settings' || at === 'floor' ? (key === undefined ? null : `${at}.${key}`) : at === undefined ? null : `run.${at}`;
+			if (id && FIELDS.some((f) => fieldId(f.ref) === id) && !issues.has(id)) issues.set(id, issue.message);
+			else general.push(issue.message);
+		}
+	}
+	const unfinished = Object.keys(typed).length > 0;
+	const valid = parsed.ok && !unfinished;
+	const diff = changes(current, draft);
+	const canApply = valid && diff.any && diff.restart.length === 0;
+
+	const edit = (field: Field, value: unknown) => setDraft((d) => writeField(d, field.ref, value));
+	const reset = () => {
+		setDraft(current);
+		setTyped({});
+	};
+	const apply = () => {
+		if (Object.keys(diff.settings).length > 0) bridge().send({ type: 'updateSettings', settings: diff.settings });
+		if (diff.speed !== null) bridge().send({ type: 'setSpeed', speed: diff.speed });
+	};
+	const restart = () => {
+		if (!parsed.ok) return;
+		useApp.setState({ notice: null });
+		bridge().send({ type: 'load', scenario: parsed.scenario });
+	};
+
+	return (
+		<aside className="inspector settings" aria-label="Settings" data-testid="settings">
+			<div className="sticky">
+				<header>
+					<h2>Settings</h2>
+					<button type="button" aria-label="Close" onClick={() => useApp.setState({ settingsOpen: false })}>
+						×
+					</button>
+				</header>
+				<div className="settings-actions">
+					<button
+						type="button"
+						className={canApply ? 'on' : ''}
+						disabled={!canApply}
+						onClick={apply}
+						title="Change the running sim at the next tick"
+					>
+						Apply now
+					</button>
+					<button type="button" disabled={!valid} onClick={restart} title="Start a new run with these settings">
+						Restart with these settings
+					</button>
+					<button type="button" disabled={!diff.any && !unfinished} onClick={reset}>
+						Reset
+					</button>
+				</div>
+				<ScenarioFiles current={current} />
+			</div>
+			{diff.restart.length > 0 && (
+				<p className="muted" data-testid="needs-restart">
+					Needs a restart: {diff.restart.map((f) => f.label).join(', ')}.
+				</p>
+			)}
+			{general.map((g) => (
+				<p key={g} className="field-error" role="alert">
+					{g}
+				</p>
+			))}
+			{GROUPS.map((group) => (
+				<details key={group} open={OPEN_GROUPS.has(group)}>
+					<summary>{group}</summary>
+					<div className="fields">
+						{FIELDS.filter((f) => f.group === group).map((field) => {
+							const id = fieldId(field.ref);
+							const error = typed[id] !== undefined ? 'enter a number' : (issues.get(id) ?? null);
+							return (
+								<FieldRow
+									key={id}
+									field={field}
+									draft={draft}
+									changed={JSON.stringify(readField(draft, field.ref)) !== JSON.stringify(readField(current, field.ref))}
+									error={error}
+									text={typed[id]}
+									onText={(text) => {
+										const n = text.trim() === '' ? Number.NaN : Number(text);
+										setTyped(({ [id]: _, ...rest }) => (Number.isFinite(n) ? rest : { ...rest, [id]: text }));
+										if (Number.isFinite(n)) edit(field, fromDisplay(field, n));
+									}}
+									onValue={(value) => edit(field, value)}
+								/>
+							);
+						})}
+					</div>
+				</details>
+			))}
+		</aside>
+	);
+}
+
+function FieldRow(props: {
+	field: Field;
+	draft: Scenario;
+	changed: boolean;
+	error: string | null;
+	text: string | undefined;
+	onText: (text: string) => void;
+	onValue: (value: unknown) => void;
+}) {
+	const { field, draft, changed, error, text } = props;
+	const id = `field-${fieldId(field.ref)}`;
+	const value = readField(draft, field.ref);
+	// A problem the field has on its own, checked as the user types; the schema's checks across fields come in `error`.
+	const own = text === undefined ? fieldProblem(field.ref, value) : null;
+	const message = error ?? own;
+	let input: ReactNode;
+	if (field.kind === 'choice') {
+		input = (
+			<select id={id} value={String(value)} onChange={(e) => props.onValue(e.target.value)}>
+				{(field.options ?? []).map((o) => (
+					<option key={o} value={o}>
+						{o}
+					</option>
+				))}
+			</select>
+		);
+	} else if (field.kind === 'pickers') {
+		const picker = (draft.settings.picker ?? DEFAULT_SETTINGS.picker) as Picker;
+		const slots = pickerSlots(value as Picker[], draft.floor.stations, stationLimit(draft.floor.width));
+		input = (
+			<span className="pickers" id={id}>
+				{slots.length === 0 && <span className="muted">Set a valid number of pick stations first.</span>}
+				{slots.map((slot, i) => (
+					<select
+						// biome-ignore lint/suspicious/noArrayIndexKey: one select per station, by position
+						key={i}
+						aria-label={`Station ${i + 1} picker`}
+						value={slot}
+						onChange={(e) => {
+							const next = [...slots];
+							next[i] = e.target.value as Picker | '';
+							props.onValue(pickersFrom(next, picker));
+						}}
+					>
+						<option value="">{`S${i + 1}: ${picker}`}</option>
+						<option value="human">{`S${i + 1}: human`}</option>
+						<option value="arm">{`S${i + 1}: arm`}</option>
+					</select>
+				))}
+			</span>
+		);
+	} else {
+		input = (
+			<input
+				id={id}
+				type="number"
+				step={field.step}
+				aria-invalid={message !== null}
+				value={text ?? String(toDisplay(field, value as number))}
+				onChange={(e) => props.onText(e.target.value)}
+			/>
+		);
+	}
+	return (
+		<div className={`field${changed ? ' changed' : ''}`} data-field={fieldId(field.ref)}>
+			<label htmlFor={id} title={field.help}>
+				{field.label}
+				{needsRestart(field.ref) && (
+					<span className="restart-mark" title="Takes effect on a restart">
+						{' '}
+						↻
+					</span>
+				)}
+			</label>
+			<span className="input">
+				{input}
+				{field.unit && <span className="unit">{field.unit}</span>}
+			</span>
+			{message && (
+				<span className="field-error" role="alert">
+					{message}
+				</span>
+			)}
+		</div>
+	);
+}
+
+/**
+ * Export the running scenario as a file, or import one and restart with it. The export holds the
+ * settings as they stand now, so its run starts with any changes applied along the way.
+ */
+function ScenarioFiles({ current }: { current: Scenario }) {
+	const input = useRef<HTMLInputElement>(null);
+	const exportFile = () => {
+		const { filename, text } = scenarioFile(current);
+		downloadText(filename, text, 'application/json');
+	};
+	const importFile = async (file: File) => {
+		const read = readScenarioFile(await file.text(), file.name);
+		if (!read.ok) {
+			dispatch({ type: 'error', message: read.message });
+			return;
+		}
+		useApp.setState({ notice: read.notice });
+		bridge().send({ type: 'load', scenario: read.scenario });
+	};
+	return (
+		<div className="settings-actions">
+			<button type="button" onClick={exportFile} title="Save the scenario as it stands now; its run starts with today's settings">
+				Export scenario
+			</button>
+			<button type="button" onClick={() => input.current?.click()} title="Load a scenario file and restart with it">
+				Import scenario…
+			</button>
+			<input
+				ref={input}
+				type="file"
+				accept=".json,application/json"
+				hidden
+				data-testid="import-scenario"
+				onChange={(e) => {
+					const file = e.target.files?.[0];
+					e.target.value = '';
+					if (file) void importFile(file);
+				}}
+			/>
+		</div>
+	);
+}

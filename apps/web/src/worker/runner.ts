@@ -8,14 +8,19 @@
  * the budget it drops the backlog (keeping the part-tick, which places robots between ticks), so
  * a floor too busy for the asked speed runs as fast as it can, and the frame says how fast that is.
  * Pausing and speed are sim commands: they are recorded and replayable, and apply at tick boundaries.
+ *
+ * The runner keeps the scenario as it now stands: the one loaded, plus each `updateSettings` and
+ * `setSpeed` the sim applied (read from its command log, so a refused change never shows). It
+ * posts a `scenario` message whenever that changes.
  */
-import { presetLayout } from '@manufact/layouts';
-import { type Command, isCommand, type Scenario, type WorkerMessage } from '@manufact/protocol';
+import { type Command, isCommand, parseScenario, type Scenario, simOptions, type WorkerMessage } from '@manufact/protocol';
 import { createSim, ENGINE_VERSION, type EntityRef, get, metricsSummary, rows, type Sim } from '@manufact/sim-core';
+import { metricsCsv, ordersCsv } from './csv';
 import {
 	droppedPods,
 	entityView,
 	faultView,
+	orderCounts,
 	orderView,
 	pathSegments,
 	recentTimeline,
@@ -23,6 +28,7 @@ import {
 	robotFrames,
 	staticWorld,
 	stationViews,
+	tallyOrders,
 	technicianViews,
 	touched,
 	touchedOrders
@@ -48,11 +54,18 @@ const MAX_REFUSALS = 1000;
 export class Runner {
 	private sim: Sim | null = null;
 	private scenario: Scenario | null = null;
+	/** Sim commands already folded into `scenario`. */
+	private seenCommands = 0;
 	/** Ticks owed to wall time, including the part-tick robots are drawn at. */
 	private owed = 0;
 	private lastWall: number | null = null;
 	/** Events already turned into diffs. */
 	private seenEvents = 0;
+	/** The last metric sample's minute sent to the page. */
+	private sentMinute = 0;
+	/** Orders per status, kept up to date from events (see `tallyOrders`), and the event log length they cover. */
+	private counts = orderCounts(null);
+	private countedEvents = 0;
 	private selected: EntityRef | null = null;
 	private overlays = { paths: false, heat: false };
 	private due = { frame: 0, diff: 0, inspect: 0, overlay: 0 };
@@ -73,6 +86,14 @@ export class Runner {
 	}
 
 	handle(message: unknown): void {
+		// A load whose scenario fails the schema says which fields are wrong, not just "malformed".
+		if (typeof message === 'object' && message !== null && (message as { type?: unknown }).type === 'load') {
+			const parsed = parseScenario((message as { scenario?: unknown }).scenario);
+			if (!parsed.ok) {
+				this.error(`can't load the scenario: ${parsed.problems.join('; ')}`);
+				return;
+			}
+		}
 		if (!isCommand(message)) {
 			this.error(`malformed command: ${JSON.stringify(message)}`);
 			return;
@@ -108,6 +129,12 @@ export class Runner {
 				this.overlays = { paths: command.paths, heat: command.heat };
 				this.postOverlay();
 				return;
+			case 'export': {
+				const { state } = sim;
+				const csv = command.what === 'metrics' ? metricsCsv(state.metrics.series, state.clock.tickMs) : ordersCsv(state);
+				this.host.post({ type: 'export', what: command.what, csv });
+				return;
+			}
 			default:
 				sim.enqueue(command);
 		}
@@ -119,7 +146,7 @@ export class Runner {
 		let sim: Sim;
 		let ready: WorkerMessage;
 		try {
-			sim = createSim({ seed: scenario.seed, layout: presetLayout(scenario.preset), settings: scenario.settings });
+			sim = createSim(simOptions(scenario));
 			if (scenario.speed !== 1) sim.setSpeed(scenario.speed);
 			sim.flush();
 			ready = {
@@ -135,9 +162,13 @@ export class Runner {
 		}
 		this.sim = sim;
 		this.scenario = scenario;
+		this.seenCommands = sim.state.commands.length;
 		this.owed = 0;
 		this.lastWall = null;
 		this.seenEvents = 0;
+		this.sentMinute = 0;
+		this.counts = orderCounts(sim.state);
+		this.countedEvents = sim.events.length;
 		this.selected = null;
 		this.failed = false;
 		this.samples = [];
@@ -231,10 +262,20 @@ export class Runner {
 				const fault = get(sim.state.world.fault, id);
 				return fault ? [faultView(fault)] : [];
 			});
+		// Samples newer than the last one sent; the series is in minute order, so walk back from its end.
+		const { series } = sim.state.metrics;
+		let first = series.length;
+		while (first > 0 && (series[first - 1] as { minute: number }).minute > this.sentMinute) first--;
+		const samples = series.slice(first);
+		if (samples.length > 0) this.sentMinute = (samples.at(-1) as { minute: number }).minute;
+		tallyOrders(this.counts, sim.events.since(this.countedEvents));
+		this.countedEvents = sim.events.length;
 		this.host.post({
 			type: 'diff',
 			tick: sim.state.clock.tick,
 			orders,
+			orderCounts: { ...this.counts },
+			samples,
 			stations: stationViews(sim.state),
 			metrics: metricsSummary(sim.state),
 			faults,
@@ -269,13 +310,30 @@ export class Runner {
 		for (let refused = 0; ; refused++) {
 			try {
 				sim.flush();
-				return;
+				break;
 			} catch (error) {
 				// Each refusal drops a live command, so this ends; a bound guards against one that doesn't.
 				if (refused >= MAX_REFUSALS) throw error;
 				this.error(`command refused: ${message(error)}`);
 			}
 		}
+		// Outside the refusal handling: failing to tell the page is a real failure, not a refused command.
+		this.followCommands(sim);
+	}
+
+	/** Folds settings and speed changes the sim has applied into the scenario, and tells the page. */
+	private followCommands(sim: Sim): void {
+		const { commands } = sim.state;
+		if (this.seenCommands >= commands.length || !this.scenario) return;
+		let scenario = this.scenario;
+		for (const { command } of commands.slice(this.seenCommands)) {
+			if (command.type === 'updateSettings') scenario = { ...scenario, settings: { ...scenario.settings, ...command.settings } };
+			else if (command.type === 'setSpeed') scenario = { ...scenario, speed: command.speed };
+		}
+		this.seenCommands = commands.length;
+		if (scenario === this.scenario) return;
+		this.scenario = scenario;
+		this.host.post({ type: 'scenario', scenario });
 	}
 
 	/** Runs `body`; a throw is posted as an error and stops the loop until the next load. Never swallowed. */

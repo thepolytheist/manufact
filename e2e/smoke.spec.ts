@@ -60,3 +60,70 @@ test('the app loads, the sim runs, clicking a robot opens its inspector, and a f
 	await expect(inspector.getByRole('button', { name: 'Resolve now' })).toBeVisible();
 	expect(errors).toEqual([]);
 });
+
+test('a setting applied from the settings panel changes the running scenario and the URL', async ({ page }) => {
+	const errors: string[] = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	await page.goto('/?e2e=1');
+	await expect(page.getByTestId('clock')).toBeVisible();
+	await page.getByRole('button', { name: 'Settings' }).click();
+	const panel = page.getByTestId('settings');
+	await panel.getByLabel('Orders per hour').fill('90');
+	await panel.getByRole('button', { name: 'Apply now' }).click();
+	await expect(page).toHaveURL(/ordersPerHour=90/);
+	// A start-only setting can't apply now: the panel says a restart is needed.
+	await panel.getByLabel(/^Robots/).fill('6');
+	await expect(panel.getByTestId('needs-restart')).toHaveText(/Robots/);
+	await expect(panel.getByRole('button', { name: 'Apply now' })).toBeDisabled();
+	await panel.getByRole('button', { name: 'Restart with these settings' }).click();
+	await expect(page).toHaveURL(/robots=6/);
+	expect(errors).toEqual([]);
+});
+
+test('a built-in scenario exports to a file that imports back to the same scenario', async ({ page }) => {
+	const errors: string[] = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	await page.goto('/?e2e=1');
+	await expect(page.getByTestId('clock')).toBeVisible();
+	const picker = page.getByLabel('Scenario');
+	await picker.selectOption({ label: 'Faults on' });
+	await expect(page).toHaveURL(/robotFaultsPerHour=6/);
+	await page.getByRole('button', { name: 'Settings' }).click();
+	const panel = page.getByTestId('settings');
+	const [download] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Export scenario' }).click()]);
+	expect(download.suggestedFilename()).toBe('manufact-faults-on-seed42.json');
+	const file = await download.path();
+
+	// Back to the small floor, then import the file: the faults scenario is running again.
+	await picker.selectOption({ label: 'Small floor' });
+	await expect(page).not.toHaveURL(/robotFaultsPerHour/);
+	await panel.getByTestId('import-scenario').setInputFiles(file);
+	await expect(page).toHaveURL(/robotFaultsPerHour=6/);
+	await expect(picker.locator('option:checked')).toHaveText('Faults on');
+
+	// A bad file is refused with the problems listed, and the run carries on.
+	await panel
+		.getByTestId('import-scenario')
+		.setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{"seed": 1.5}') });
+	await expect(page.getByText(/Can't import bad\.json: format: /)).toBeVisible();
+	expect(errors).toEqual([]);
+});
+
+test('the metrics dashboard charts the run and exports it as CSV', async ({ page }) => {
+	const errors: string[] = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	await page.goto('/?e2e=1&speed=50');
+	await expect(page.getByTestId('clock')).toBeVisible();
+	await page.getByRole('button', { name: 'Metrics' }).click();
+	const dashboard = page.getByTestId('dashboard');
+	// A sample arrives each sim minute; at 50× the line has two points after about 2.5 s.
+	await expect(dashboard.getByRole('img', { name: /^Open orders/ }).locator('path')).toHaveAttribute('d', /^M[\d.]+,[\d.]+L/, {
+		timeout: 15_000
+	});
+	const [download] = await Promise.all([page.waitForEvent('download'), dashboard.getByRole('button', { name: 'Metrics CSV' }).click()]);
+	expect(download.suggestedFilename()).toBe('manufact-small-seed42-metrics.csv');
+	const text = await (await download.createReadStream()).toArray().then((chunks) => Buffer.concat(chunks).toString('utf8'));
+	expect(text.startsWith('﻿minute,day,sim_time,')).toBe(true);
+	expect(text.split('\r\n').length).toBeGreaterThan(2);
+	expect(errors).toEqual([]);
+});

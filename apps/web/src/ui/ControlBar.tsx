@@ -1,9 +1,8 @@
-import { LAYOUT_PRESETS, type LayoutPreset } from '@manufact/layouts';
-import type { Scenario } from '@manufact/protocol';
+import { matchingPreset, SCENARIO_PRESETS, type Scenario, scenarioPreset } from '@manufact/protocol';
 import { bridge } from '../state/bridge';
 import { type CameraMode, useApp } from '../state/store';
 import { formatClock, formatSpeed, lagging } from './format';
-import { DEFAULT_SCENARIO, parseScenario, scenarioSearch } from './scenario';
+import { scenarioSearch } from './scenario';
 
 export const SPEEDS = [0.5, 1, 2, 5, 10, 25, 50, 100] as const;
 
@@ -14,17 +13,16 @@ const CAMERAS: { mode: CameraMode; label: string }[] = [
 ];
 
 /**
- * Loads a preset. The URL changes to match once the worker confirms the load (see App), so a
- * reload or a shared link gives the run on screen, and a refused load leaves the URL alone.
+ * Loads a built-in scenario at the speed running now. The URL changes to match once the worker
+ * confirms the load (see App), so a reload or a shared link gives the run on screen, and a
+ * refused load leaves the URL alone.
  */
-export function loadPreset(preset: LayoutPreset): void {
-	const { ready, clock } = useApp.getState();
-	// Keep the other parameters, and the speed as it is now, where the new floor accepts them;
-	// parseScenario drops the rest with a notice.
-	const current = ready ? { ...ready.scenario, speed: clock.speed } : DEFAULT_SCENARIO;
-	const { scenario, notices } = parseScenario(scenarioSearch({ ...current, preset }));
-	useApp.setState({ notice: notices.join(' ') || null });
-	bridge().send({ type: 'load', scenario });
+export function loadPreset(id: string): void {
+	const preset = scenarioPreset(id);
+	if (!preset) return;
+	const { clock, ready } = useApp.getState();
+	useApp.setState({ notice: null });
+	bridge().send({ type: 'load', scenario: { ...preset.scenario, speed: ready ? clock.speed : preset.scenario.speed } });
 }
 
 /** The page URL for a scenario, keeping the test hook if it is on. */
@@ -45,26 +43,30 @@ export function ControlBar() {
 	const selection = useApp((s) => s.selection);
 	const overlays = useApp((s) => s.overlays);
 	const stopped = useApp((s) => s.stopped);
-	if (!ready) {
+	const scenario = useApp((s) => s.scenario);
+	const settingsOpen = useApp((s) => s.settingsOpen);
+	const metricsOpen = useApp((s) => s.metricsOpen);
+	if (!ready || !scenario) {
 		if (!stopped) return <div className="topbar">Loading…</div>;
 		return (
 			<div className="topbar" role="toolbar" aria-label="Simulation controls">
-				The simulation could not start. Try a floor:
-				{LAYOUT_PRESETS.map((p) => (
-					<button key={p} type="button" onClick={() => loadPreset(p)}>
-						{p}
+				The simulation could not start. Try a built-in scenario:
+				{SCENARIO_PRESETS.map((p) => (
+					<button key={p.id} type="button" onClick={() => loadPreset(p.id)}>
+						{p.scenario.name}
 					</button>
 				))}
 			</div>
 		);
 	}
 	const tickMs = ready.tickMs;
+	const matched = matchingPreset(scenario);
 	const send = (command: Parameters<ReturnType<typeof bridge>['send']>[0]) => bridge().send(command);
 	return (
 		<div className="topbar" role="toolbar" aria-label="Simulation controls">
 			<strong className="brand">Manufact</strong>
 			{stopped ? (
-				<button type="button" onClick={() => loadPreset(ready.scenario.preset)} title="The run stopped on an error: start it again">
+				<button type="button" onClick={() => bridge().send({ type: 'load', scenario })} title="The run stopped on an error: start it again">
 					↻ Restart
 				</button>
 			) : (
@@ -153,15 +155,32 @@ export function ControlBar() {
 				</button>
 			</fieldset>
 			<label>
-				Floor{' '}
-				<select value={ready.scenario.preset} onChange={(e) => loadPreset(e.target.value as LayoutPreset)}>
-					{LAYOUT_PRESETS.map((p) => (
-						<option key={p} value={p}>
-							{p}
+				Scenario{' '}
+				<select value={matched?.id ?? ''} onChange={(e) => loadPreset(e.target.value)}>
+					{!matched && <option value="">{scenario.name ? `${scenario.name} (changed)` : 'Custom'}</option>}
+					{SCENARIO_PRESETS.map((p) => (
+						<option key={p.id} value={p.id} title={p.description}>
+							{p.scenario.name}
 						</option>
 					))}
 				</select>
 			</label>
+			<button
+				type="button"
+				aria-pressed={metricsOpen}
+				className={metricsOpen ? 'on' : ''}
+				onClick={() => useApp.setState({ metricsOpen: !metricsOpen })}
+			>
+				Metrics
+			</button>
+			<button
+				type="button"
+				aria-pressed={settingsOpen}
+				className={settingsOpen ? 'on' : ''}
+				onClick={() => useApp.setState({ settingsOpen: !settingsOpen })}
+			>
+				Settings
+			</button>
 		</div>
 	);
 }

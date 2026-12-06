@@ -1,16 +1,25 @@
 /**
- * The scenario comes from the URL until the settings panel arrives (M6):
- * `?preset=large&robots=200&seed=42&ordersPerHour=1000&speed=2`. Anything missing uses the
- * default; anything invalid is ignored with a notice, so a typo never leaves a blank page.
+ * The scenario in the page URL, so a reload or a shared link reproduces the run:
+ * `?preset=large&width=120&robots=200&ordersPerHour=1000&seed=7`. `preset` picks the starting
+ * floor; floor fields, `seed`, `speed`, `tickMs` and any setting override it. Anything missing
+ * uses the default; anything the scenario schema refuses is ignored with a notice, so a typo
+ * never leaves a blank page. Parameters are checked together, so whatever `scenarioSearch`
+ * writes for a valid scenario reads back as the same scenario.
  */
-import { LAYOUT_PRESETS, type LayoutPreset, presetLayout } from '@manufact/layouts';
-import type { Scenario } from '@manufact/protocol';
-import { DEFAULT_SETTINGS, DEFAULT_TICK_MS, isValidSpeed, MAX_SPEED, parkingSpots, validateSettings } from '@manufact/sim-core';
+import { LAYOUT_PRESETS, type LayoutPreset, presetOptions } from '@manufact/layouts';
+import {
+	parseScenario as checkScenario,
+	FLOOR_KEYS,
+	floorFieldProblem,
+	presetScenario,
+	runFieldProblem,
+	type Scenario
+} from '@manufact/protocol';
+import { SETTING_KEYS, type SimSettings, settingProblem } from '@manufact/sim-core';
 
-export const DEFAULT_SCENARIO: Scenario = { preset: 'small', seed: 42, settings: {}, speed: 1 };
+export const DEFAULT_SCENARIO: Scenario = presetScenario('small');
 
-/** The URL parameters a scenario reads. */
-export const SCENARIO_PARAMS = ['preset', 'seed', 'robots', 'ordersPerHour', 'speed'] as const;
+const RUN_KEYS = ['seed', 'speed', 'tickMs'] as const;
 
 export interface ParsedScenario {
 	scenario: Scenario;
@@ -18,62 +27,104 @@ export interface ParsedScenario {
 	notices: string[];
 }
 
+/** A URL value as the setting's type: lists are comma-separated, text stays text, the rest are numbers. */
+function settingValue(key: keyof SimSettings, raw: string): unknown {
+	if (key === 'pickers') return raw === '' ? [] : raw.split(',');
+	if (key === 'picker' || key === 'allocator') return raw;
+	return raw.trim() === '' ? Number.NaN : Number(raw);
+}
+
+const numberValue = (raw: string): number => (raw.trim() === '' ? Number.NaN : Number(raw));
+
+/** One URL parameter, as the change it makes to a scenario. */
+interface Param {
+	name: string;
+	/** Where its problems are reported, as the schema names it: `seed`, `floor.width`, `settings.robots`. */
+	path: string;
+	problem: string | null;
+	apply: (scenario: Scenario) => Scenario;
+}
+
 export function parseScenario(search: string): ParsedScenario {
 	const params = new URLSearchParams(search);
 	const notices: string[] = [];
-	const scenario: Scenario = { ...DEFAULT_SCENARIO, settings: {} };
-	const ignore = (name: string, value: string, why: string) => notices.push(`Ignored ${name}=${value}: ${why}.`);
-	const number = (name: string, check: (n: number) => boolean, why: string): number | undefined => {
-		const raw = params.get(name);
-		if (raw === null) return undefined;
-		const n = raw.trim() === '' ? Number.NaN : Number(raw);
-		if (check(n)) return n;
-		ignore(name, raw, why);
-		return undefined;
-	};
-
 	const preset = params.get('preset');
+	let base = DEFAULT_SCENARIO;
 	if (preset !== null) {
-		if ((LAYOUT_PRESETS as readonly string[]).includes(preset)) scenario.preset = preset as LayoutPreset;
-		else ignore('preset', preset, `use ${LAYOUT_PRESETS.join(', ')}`);
+		if ((LAYOUT_PRESETS as readonly string[]).includes(preset)) base = presetScenario(preset as LayoutPreset);
+		else notices.push(`Ignored preset=${preset}: use ${LAYOUT_PRESETS.join(', ')}.`);
 	}
-	const seed = number('seed', Number.isSafeInteger, 'must be a whole number');
-	if (seed !== undefined) scenario.seed = seed;
-	const speed = number('speed', isValidSpeed, `must be above 0 and at most ${MAX_SPEED}`);
-	if (speed !== undefined) scenario.speed = speed;
+	const ignore = (name: string, problems: string) => notices.push(`Ignored ${name}=${params.get(name)}: ${problems}.`);
 
-	const spots = parkingSpots(presetLayout(scenario.preset)).length;
-	const robots = number(
-		'robots',
-		(n) => Number.isSafeInteger(n) && n >= 1 && n <= spots,
-		`the ${scenario.preset} floor takes 1 to ${spots}`
-	);
-	if (robots !== undefined) scenario.settings.robots = robots;
-	const rate = number(
-		'ordersPerHour',
-		(n) => {
-			if (!Number.isFinite(n) || n < 0) return false;
-			try {
-				validateSettings({ ...DEFAULT_SETTINGS, ordersPerHour: n }, DEFAULT_TICK_MS);
-				return true;
-			} catch {
-				return false;
-			}
-		},
-		`must be 0 to ${3_600_000 / DEFAULT_TICK_MS}`
-	);
-	if (rate !== undefined) scenario.settings.ordersPerHour = rate;
+	// Pass 1: each parameter on its own (type and range), without building a floor.
+	const found: Param[] = [];
+	for (const key of FLOOR_KEYS) {
+		const raw = params.get(key);
+		if (raw === null) continue;
+		const value = numberValue(raw);
+		found.push({
+			name: key,
+			path: `floor.${key}`,
+			problem: floorFieldProblem(key, value),
+			apply: (s) => ({ ...s, floor: { ...s.floor, [key]: value } })
+		});
+	}
+	for (const key of RUN_KEYS) {
+		const raw = params.get(key);
+		if (raw === null) continue;
+		const value = numberValue(raw);
+		found.push({ name: key, path: key, problem: runFieldProblem(key, value), apply: (s) => ({ ...s, [key]: value }) });
+	}
+	for (const key of SETTING_KEYS) {
+		const raw = params.get(key);
+		if (raw === null) continue;
+		const value = settingValue(key, raw);
+		found.push({
+			name: key,
+			path: `settings.${key}`,
+			problem: settingProblem(key, value),
+			apply: (s) => ({ ...s, settings: { ...s.settings, [key]: value } })
+		});
+	}
+	const valid = found.filter((p) => {
+		if (p.problem !== null) ignore(p.name, `${p.path}: ${p.problem}`);
+		return p.problem === null;
+	});
+
+	// Pass 2: all of them together, so values that depend on each other (a charge threshold and
+	// target, robots and floor size) are judged as a set, and the floor is built once.
+	const whole = checkScenario(valid.reduce((s, p) => p.apply(s), base));
+	if (whole.ok) return { scenario: whole.scenario, notices };
+
+	// Some combination doesn't work: add them one at a time, each checked with everything accepted
+	// before it, so a bad one is dropped alone. One that fails is tried again at the end, after the
+	// values it may depend on (the floor comes first: whether a robot count fits depends on it).
+	let scenario = base;
+	const tryAdd = (p: Param) => {
+		const result = checkScenario(p.apply(scenario));
+		if (result.ok) scenario = result.scenario;
+		return result;
+	};
+	const retry = valid.filter((p) => !tryAdd(p).ok);
+	for (const p of retry) {
+		const result = tryAdd(p);
+		if (!result.ok) ignore(p.name, result.problems.join('; '));
+	}
 	return { scenario, notices };
 }
 
-/** The query string for a scenario: only what differs from the defaults. */
+/** The query string for a scenario: only what differs from its preset and the defaults. */
 export function scenarioSearch(scenario: Scenario): string {
 	const params = new URLSearchParams();
-	if (scenario.preset !== DEFAULT_SCENARIO.preset) params.set('preset', scenario.preset);
-	if (scenario.seed !== DEFAULT_SCENARIO.seed) params.set('seed', String(scenario.seed));
-	if (scenario.settings.robots !== undefined) params.set('robots', String(scenario.settings.robots));
-	if (scenario.settings.ordersPerHour !== undefined) params.set('ordersPerHour', String(scenario.settings.ordersPerHour));
-	if (scenario.speed !== DEFAULT_SCENARIO.speed) params.set('speed', String(scenario.speed));
+	const preset = scenario.floor.preset ?? DEFAULT_SCENARIO.floor.preset ?? 'small';
+	if (preset !== DEFAULT_SCENARIO.floor.preset) params.set('preset', preset);
+	const base = presetOptions(preset);
+	for (const key of FLOOR_KEYS) if (scenario.floor[key] !== base[key]) params.set(key, String(scenario.floor[key]));
+	for (const key of RUN_KEYS) if (scenario[key] !== DEFAULT_SCENARIO[key]) params.set(key, String(scenario[key]));
+	for (const key of SETTING_KEYS) {
+		const value = scenario.settings[key];
+		if (value !== undefined) params.set(key, Array.isArray(value) ? value.join(',') : String(value));
+	}
 	const s = params.toString();
 	return s === '' ? '' : `?${s}`;
 }

@@ -7,5 +7,5 @@
 		"types": ["node"]
 	},
 	"include": ["src"],
-	"references": [{ "path": "../../packages/sim-core" }, { "path": "../../packages/layouts" }]
+	"references": [{ "path": "../../packages/sim-core" }, { "path": "../../packages/layouts" }, { "path": "../../packages/protocol" }]
 }

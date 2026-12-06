@@ -25,6 +25,7 @@ pnpm format           # Biome auto-fix and format
 pnpm build            # production build of apps/web
 pnpm headless --preset small --hours 1 --seed 42   # run the sim without a browser
 pnpm headless --preset large --robots 200 --orders-per-hour 1000 --hours 0.5   # the large-floor benchmark
+pnpm headless --scenario my-scenario.json --hours 1   # run a scenario file exported from the app
 pnpm verify           # everything CI runs: typecheck, lint, test, build, ELI5 check, agent-ready grade
 pnpm e2e              # build, then the Playwright smoke test in Chromium (CI runs it as its own job)
 ```
@@ -43,7 +44,7 @@ The app exposes `window.__manufact` test hooks only when the URL has `e2e=1`.
 | Path                | What it is                                                                    |
 | ------------------- | ----------------------------------------------------------------------------- |
 | `packages/sim-core` | Deterministic simulation engine. No DOM, no Node APIs.                        |
-| `packages/protocol` | Message types between the UI thread and the sim worker.                       |
+| `packages/protocol` | Messages between the UI and the sim worker; the scenario schema and presets.  |
 | `packages/layouts`  | Facility layout presets and generators.                                       |
 | `apps/web`          | Vite + React + React Three Fiber app (the 3D view and panels).                |
 | `tools/headless`    | Node CLI that runs the sim without a browser (benchmarks, CI).                |

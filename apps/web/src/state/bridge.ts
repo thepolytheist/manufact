@@ -3,8 +3,9 @@
  * store, and keeps the last two pose frames for the 3D view to interpolate between. Frames stay
  * out of React: the scene reads `frames` every animation frame.
  */
-import { type Command, isWorkerMessage, type WorkerMessage } from '@manufact/protocol';
+import { type Command, type ExportKind, isWorkerMessage, type WorkerMessage } from '@manufact/protocol';
 import type { EntityRef } from '@manufact/sim-core';
+import { csvFileName, downloadText } from '../ui/files';
 import { dispatch, useApp } from './store';
 
 export interface FrameSlot {
@@ -34,7 +35,9 @@ export class Bridge {
 
 	constructor(
 		private readonly worker: WorkerLike,
-		private readonly now: () => number = () => performance.now()
+		private readonly now: () => number = () => performance.now(),
+		/** Saves a file for the user; a download in the browser. */
+		private readonly save: (filename: string, text: string, type: string) => void = downloadText
 	) {
 		worker.onmessage = (event) => this.receive(event.data);
 		// A worker that fails to load or crashes can't send an error message itself: report it here,
@@ -53,8 +56,14 @@ export class Bridge {
 	}
 
 	select(ref: EntityRef | null): void {
-		useApp.setState({ selection: ref, inspect: null });
+		// Selecting something shows it in the inspector, which shares the settings panel's place.
+		useApp.setState({ selection: ref, inspect: null, ...(ref ? { settingsOpen: false } : {}) });
 		this.send({ type: 'select', ref });
+	}
+
+	/** Asks the worker for a CSV of the run; it arrives as an `export` message and is saved as a file. */
+	exportCsv(what: ExportKind): void {
+		this.send({ type: 'export', what });
 	}
 
 	setOverlays(overlays: { paths: boolean; heat: boolean }): void {
@@ -76,6 +85,11 @@ export class Bridge {
 			// Throttle clock renders, but never sit on a pause or speed change.
 			if (at - this.lastClock < CLOCK_EVERY_MS && clock.paused === message.paused && clock.speed === message.speed) return;
 			this.lastClock = at;
+		}
+		if (message.type === 'export') {
+			const { scenario } = useApp.getState();
+			const name = scenario ? csvFileName(scenario, message.what) : `manufact-${message.what}.csv`;
+			this.save(name, message.csv, 'text/csv;charset=utf-8');
 		}
 		if (message.type === 'ready') {
 			this.frames.prev = null;

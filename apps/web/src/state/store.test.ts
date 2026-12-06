@@ -1,6 +1,7 @@
-import type { OrderView, ReadyMessage } from '@manufact/protocol';
+import { type OrderView, presetScenario, type ReadyMessage } from '@manufact/protocol';
+import { MAX_SERIES, type MetricSample } from '@manufact/sim-core';
 import { describe, expect, it } from 'vitest';
-import { type AppState, initialState, reduce } from './store';
+import { type AppState, capOrders, initialState, reduce } from './store';
 
 const order = (id: number, status: OrderView['status']): OrderView => ({
 	id,
@@ -16,10 +17,14 @@ const order = (id: number, status: OrderView['status']): OrderView => ({
 	stationId: null
 });
 
+const COUNTS = { pending: 0, allocated: 0, picking: 0, packing: 0, shipped: 0, exception: 0 };
+
 const diff = (...orders: OrderView[]) => ({
 	type: 'diff' as const,
 	tick: 1,
 	orders,
+	orderCounts: { ...COUNTS, pending: 7 },
+	samples: [] as MetricSample[],
 	stations: [],
 	metrics: {} as never,
 	faults: [],
@@ -34,13 +39,30 @@ function apply(state: AppState, ...messages: Parameters<typeof reduce>[1][]): Ap
 }
 
 describe('reduce', () => {
-	it('merges changed orders and keeps the status counts in step', () => {
+	it('merges changed orders, and takes the status counts from the worker', () => {
 		let s = apply(initialState(), diff(order(1, 'pending'), order(2, 'pending')));
-		expect(s.counts.pending).toBe(2);
+		expect(s.counts.pending).toBe(7);
 		s = apply(s, diff(order(1, 'allocated')), diff(order(1, 'picking'), order(3, 'pending')));
 		expect(s.orders.size).toBe(3);
 		expect(s.orders.get(1)?.status).toBe('picking');
-		expect(s.counts).toMatchObject({ pending: 2, allocated: 0, picking: 1 });
+	});
+
+	it('keeps every open order and drops the oldest shipped ones past the cap', () => {
+		const orders = new Map<number, OrderView>();
+		for (let id = 1; id <= 10; id++) orders.set(id, order(id, id % 2 === 0 ? 'shipped' : 'pending'));
+		capOrders(orders, 7);
+		expect([...orders.keys()].sort((a, b) => a - b)).toEqual([1, 3, 5, 7, 8, 9, 10]);
+		capOrders(orders, 3);
+		expect([...orders.keys()].sort((a, b) => a - b)).toEqual([1, 3, 5, 7, 9]);
+	});
+
+	it('appends metric samples, keeping at most MAX_SERIES', () => {
+		const sample = (minute: number) => ({ minute }) as MetricSample;
+		let s = apply(initialState(), { ...diff(), samples: [sample(1), sample(2)] }, { ...diff(), samples: [sample(3)] });
+		expect(s.series.map((x) => x.minute)).toEqual([1, 2, 3]);
+		s = apply({ ...s, series: Array.from({ length: MAX_SERIES }, (_, i) => sample(i)) }, { ...diff(), samples: [sample(MAX_SERIES)] });
+		expect(s.series).toHaveLength(MAX_SERIES);
+		expect(s.series[0]?.minute).toBe(1);
 	});
 
 	it('keeps the same orders map when nothing changed, so tables do not re-render', () => {
@@ -99,5 +121,16 @@ describe('reduce', () => {
 
 	it('clears the overlay when both are off', () => {
 		expect(reduce(initialState(), { type: 'overlay', paths: null, heat: null, horizonTicks: 300 })).toEqual({ overlay: null });
+	});
+});
+
+describe('scenario messages', () => {
+	it('keep the scenario the run is on now, starting from the one loaded', () => {
+		const loaded = presetScenario('small');
+		let s = { ...initialState(), ...reduce(initialState(), { type: 'ready', scenario: loaded } as unknown as ReadyMessage) };
+		expect(s.scenario).toBe(loaded);
+		const changed = { ...loaded, settings: { ordersPerHour: 90 } };
+		s = { ...s, ...reduce(s, { type: 'scenario', scenario: changed }) };
+		expect(s.scenario).toBe(changed);
 	});
 });

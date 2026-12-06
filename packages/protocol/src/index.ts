@@ -7,7 +7,7 @@
  * Robot poses travel as a flat Float32Array, `ROBOT_STRIDE` numbers per robot in the order of
  * `F`, so a frame is one transferable buffer and the 3D view reads it without allocating.
  */
-import { type Cell, LAYOUT_PRESETS, type Layout, type LayoutPreset } from '@manufact/layouts';
+import type { Cell, Layout } from '@manufact/layouts';
 import {
 	ENTITY_KINDS,
 	type EntityKind,
@@ -16,44 +16,22 @@ import {
 	type FaultSource,
 	type FaultType,
 	isSimCommand,
-	isValidSpeed,
+	type MetricSample,
 	type MetricsSummary,
 	type OrderStatus,
 	type Picker,
 	type RobotState,
 	type SimCommand,
 	type SimEvent,
-	type SimSettings,
 	type StationKind,
 	type TaskKind,
 	type TaskPhase
 } from '@manufact/sim-core';
+import { isScenario, type Scenario } from './scenario';
 
 export type { SimCommand } from '@manufact/sim-core';
-
-// ---------------------------------------------------------------------------------------------
-// Scenarios
-
-/** What to run: a floor preset, a seed, settings over the defaults, and the starting speed. */
-export interface Scenario {
-	preset: LayoutPreset;
-	seed: number;
-	settings: Partial<SimSettings>;
-	speed: number;
-}
-
-/** Shape check only; the sim validates the settings themselves when it is created. */
-export function isScenario(value: unknown): value is Scenario {
-	if (!isObject(value)) return false;
-	const { preset, seed, settings, speed } = value as Record<string, unknown>;
-	return (
-		typeof preset === 'string' &&
-		(LAYOUT_PRESETS as readonly string[]).includes(preset) &&
-		Number.isInteger(seed) &&
-		isObject(settings) &&
-		isValidSpeed(speed)
-	);
-}
+export * from './presets';
+export * from './scenario';
 
 // ---------------------------------------------------------------------------------------------
 // UI → worker
@@ -70,7 +48,13 @@ export type RunnerCommand =
 	/** Stream this entity's view, or stop. */
 	| { type: 'select'; ref: EntityRef | null }
 	/** Which overlays to compute. */
-	| { type: 'overlays'; paths: boolean; heat: boolean };
+	| { type: 'overlays'; paths: boolean; heat: boolean }
+	/** Build a CSV file of the run: the metrics per minute, or every order. Answered with an `export` message. */
+	| { type: 'export'; what: ExportKind };
+
+/** What an export holds. */
+export type ExportKind = 'metrics' | 'orders';
+export const EXPORT_KINDS: readonly ExportKind[] = ['metrics', 'orders'];
 
 /** UI → worker commands. Sim commands are applied by the sim at the next tick boundary. */
 export type Command = SimCommand | RunnerCommand;
@@ -96,6 +80,8 @@ export function isCommand(value: unknown): value is Command {
 			return v.ref === null || isEntityRef(v.ref);
 		case 'overlays':
 			return typeof v.paths === 'boolean' && typeof v.heat === 'boolean';
+		case 'export':
+			return (EXPORT_KINDS as readonly unknown[]).includes(v.what);
 		default:
 			return isSimCommand(value);
 	}
@@ -186,6 +172,9 @@ export interface StaticWorld {
 	chargers: { id: number; cell: Cell }[];
 	pods: { id: number; home: Cell }[];
 }
+
+/** Order statuses in lifecycle order, for counts and filters. */
+export const ORDER_STATUSES: readonly OrderStatus[] = ['pending', 'allocated', 'picking', 'packing', 'shipped', 'exception'];
 
 /** A row of the orders table. */
 export interface OrderView {
@@ -344,6 +333,15 @@ export interface ReadyMessage {
 	world: StaticWorld;
 }
 
+/**
+ * The scenario as it now stands: the one loaded, plus every settings and speed change the sim
+ * has applied since. Sent after each change, so the settings panel and the URL follow the run.
+ */
+export interface ScenarioMessage {
+	type: 'scenario';
+	scenario: Scenario;
+}
+
 export interface FrameMessage {
 	type: 'frame';
 	/** Ticks done, plus how far into the next tick the frame is drawn (0 to 1). */
@@ -360,6 +358,10 @@ export interface DiffMessage {
 	tick: number;
 	/** Orders created or changed since the last diff. */
 	orders: OrderView[];
+	/** Every order in the run, by status (the page may keep fewer than all of them). */
+	orderCounts: Record<OrderStatus, number>;
+	/** Metric samples taken since the last diff, oldest first: one per simulated minute. */
+	samples: MetricSample[];
 	stations: StationView[];
 	metrics: MetricsSummary;
 	/** Faults created or changed since the last diff. */
@@ -388,6 +390,13 @@ export interface OverlayMessage {
 	horizonTicks: number;
 }
 
+/** A CSV file the page asked for. */
+export interface ExportMessage {
+	type: 'export';
+	what: ExportKind;
+	csv: string;
+}
+
 export interface ErrorMessage {
 	type: 'error';
 	message: string;
@@ -395,9 +404,17 @@ export interface ErrorMessage {
 	fatal?: boolean;
 }
 
-export type WorkerMessage = ReadyMessage | FrameMessage | DiffMessage | InspectMessage | OverlayMessage | ErrorMessage;
+export type WorkerMessage =
+	| ReadyMessage
+	| ScenarioMessage
+	| FrameMessage
+	| DiffMessage
+	| InspectMessage
+	| OverlayMessage
+	| ExportMessage
+	| ErrorMessage;
 
-const WORKER_TYPES = new Set<WorkerMessage['type']>(['ready', 'frame', 'diff', 'inspect', 'overlay', 'error']);
+const WORKER_TYPES = new Set<WorkerMessage['type']>(['ready', 'scenario', 'frame', 'diff', 'inspect', 'overlay', 'export', 'error']);
 
 /** Narrow a message from the worker. Checks the envelope and the fields the UI indexes into. */
 export function isWorkerMessage(value: unknown): value is WorkerMessage {
@@ -407,6 +424,8 @@ export function isWorkerMessage(value: unknown): value is WorkerMessage {
 	switch (v.type as WorkerMessage['type']) {
 		case 'ready':
 			return isScenario(v.scenario) && isObject(v.world) && typeof v.tickMs === 'number';
+		case 'scenario':
+			return isScenario(v.scenario);
 		case 'frame':
 			return (
 				v.robots instanceof Float32Array &&
@@ -419,6 +438,8 @@ export function isWorkerMessage(value: unknown): value is WorkerMessage {
 		case 'diff':
 			return (
 				Array.isArray(v.orders) &&
+				isObject(v.orderCounts) &&
+				Array.isArray(v.samples) &&
 				Array.isArray(v.stations) &&
 				isObject(v.metrics) &&
 				Array.isArray(v.faults) &&
@@ -429,6 +450,8 @@ export function isWorkerMessage(value: unknown): value is WorkerMessage {
 			return isEntityRef(v.ref) && Array.isArray(v.timeline);
 		case 'overlay':
 			return (v.paths === null || v.paths instanceof Float32Array) && (v.heat === null || v.heat instanceof Uint16Array);
+		case 'export':
+			return (EXPORT_KINDS as readonly unknown[]).includes(v.what) && typeof v.csv === 'string';
 		case 'error':
 			return typeof v.message === 'string' && (v.fatal === undefined || typeof v.fatal === 'boolean');
 	}

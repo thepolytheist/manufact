@@ -91,6 +91,37 @@ function spread(count: number, from: number, to: number): number[] {
 	return Array.from({ length: count }, (_, i) => Math.round(from + ((i + 1) * (to - from)) / (count + 1)));
 }
 
+/** Largest and smallest floor the generator builds, in cells per side. */
+export const FLOOR_LIMITS = { minCells: 12, maxCells: 400, maxCellSize: 5 } as const;
+
+/** Most pick stations a floor `width` cells wide has room for: each uses two columns, kept two apart. */
+export const maxStations = (width: number): number => Math.floor((width - PACK_SHIP_COLS - 2) / 2) - 1;
+
+/** Most chargers a floor `width` cells wide has room for, along its north edge. */
+export const maxChargers = (width: number): number => width - 2;
+
+/** Why `generateToteG2P` would refuse these options, and which option is at fault; null if it wouldn't. */
+export function toteG2PProblem(opts: ToteG2POptions): { key: keyof ToteG2POptions; problem: string } | null {
+	const { minCells, maxCells, maxCellSize } = FLOOR_LIMITS;
+	for (const key of ['width', 'depth'] as const) {
+		const v = opts[key];
+		if (!Number.isInteger(v) || v < minCells || v > maxCells)
+			return { key, problem: `must be a whole number of cells in [${minCells}, ${maxCells}], got ${v}` };
+	}
+	if (!(opts.cellSize > 0 && opts.cellSize <= maxCellSize))
+		return { key: 'cellSize', problem: `must be in (0, ${maxCellSize}] metres, got ${opts.cellSize}` };
+	if (!(opts.podDensity > 0 && opts.podDensity <= 1)) return { key: 'podDensity', problem: `must be in (0, 1], got ${opts.podDensity}` };
+	const stations = maxStations(opts.width);
+	if (!Number.isInteger(opts.stations) || opts.stations < 1 || opts.stations > stations) {
+		return { key: 'stations', problem: `must be between 1 and ${stations} for width ${opts.width}, got ${opts.stations}` };
+	}
+	const chargers = maxChargers(opts.width);
+	if (!Number.isInteger(opts.chargers) || opts.chargers < 1 || opts.chargers > chargers) {
+		return { key: 'chargers', problem: `must be between 1 and ${chargers} for width ${opts.width}, got ${opts.chargers}` };
+	}
+	return null;
+}
+
 /**
  * Generates a tote G2P floor:
  * - north edge: chargers, with a highway row below them;
@@ -100,21 +131,10 @@ function spread(count: number, from: number, to: number): number[] {
  * - south-east corner: pack-out and shipping.
  */
 export function generateToteG2P(opts: ToteG2POptions): Layout {
+	const problem = toteG2PProblem(opts);
+	if (problem) throw new RangeError(`${problem.key} ${problem.problem}`);
 	const { width, depth, cellSize, podDensity, stations, chargers } = opts;
-	if (!Number.isInteger(width) || !Number.isInteger(depth) || width < 12 || depth < 12) {
-		throw new RangeError(`layout must be at least 12 x 12 cells, got ${width} x ${depth}`);
-	}
-	if (!(podDensity > 0 && podDensity <= 1)) throw new RangeError(`podDensity must be in (0, 1], got ${podDensity}`);
-	if (!(cellSize > 0)) throw new RangeError(`cellSize must be positive, got ${cellSize}`);
 	const stationWidth = width - PACK_SHIP_COLS - 2;
-	// Each station uses two columns (queue in, exit out); keep them at least two apart.
-	const maxStations = Math.floor(stationWidth / 2) - 1;
-	if (!Number.isInteger(stations) || stations < 1 || stations > maxStations) {
-		throw new RangeError(`stations must be between 1 and ${maxStations} for width ${width}, got ${stations}`);
-	}
-	if (!Number.isInteger(chargers) || chargers < 1 || chargers > width - 2) {
-		throw new RangeError(`chargers must be between 1 and ${width - 2} for width ${width}, got ${chargers}`);
-	}
 
 	const zones: Zone[] = new Array(width * depth).fill('blocked');
 	const set = (x: number, z: number, zone: Zone) => {

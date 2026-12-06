@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { LAYOUT_PRESETS, presetLayout, presetOptions } from './index';
-import { cellIndex, DIRECTIONS, generateToteG2P, hasWay, type Layout, parseLayout, validateLayout, type Zone, zoneAt } from './layout';
+import {
+	cellIndex,
+	DIRECTIONS,
+	generateToteG2P,
+	hasWay,
+	type Layout,
+	maxStations,
+	parseLayout,
+	toteG2PProblem,
+	validateLayout,
+	type Zone,
+	zoneAt
+} from './layout';
 
 /** Lane moves out of a cell: directions into highway, queue or station cells. One arrow, or '+' at a crossing. */
 const lane = (l: Layout, x: number, z: number) => {
@@ -213,5 +225,20 @@ describe('generated lanes', () => {
 			expect(queue.every((q) => q.x === cell.x)).toBe(true);
 			expect(exit.every((e) => e.x === cell.x + 1)).toBe(true);
 		}
+	});
+});
+
+describe('toteG2PProblem', () => {
+	it('names the option at fault, with the limit the width allows', () => {
+		const small = presetOptions('small');
+		expect(toteG2PProblem(small)).toBeNull();
+		expect(toteG2PProblem({ ...small, width: 8 })?.key).toBe('width');
+		expect(toteG2PProblem({ ...small, depth: 500 })?.key).toBe('depth');
+		expect(toteG2PProblem({ ...small, cellSize: 0 })?.key).toBe('cellSize');
+		expect(toteG2PProblem({ ...small, stations: maxStations(24) + 1 })).toEqual({
+			key: 'stations',
+			problem: `must be between 1 and ${maxStations(24)} for width 24, got ${maxStations(24) + 1}`
+		});
+		expect(() => generateToteG2P({ ...small, stations: maxStations(24) })).not.toThrow();
 	});
 });

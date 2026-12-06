@@ -1,7 +1,8 @@
 import { gridSize } from '@manufact/layouts';
-import { readRobot, robotCount, type Scenario, type WorkerMessage } from '@manufact/protocol';
+import { presetScenario, readRobot, robotCount, type Scenario, type WorkerMessage } from '@manufact/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { CADENCE, MAX_GAP_MS, Runner, STEP_BUDGET_MS } from './runner';
+import { orderCounts } from './views';
 
 /** Set to make the next `staticWorld` call throw, as a broken floor would. */
 const broken = vi.hoisted(() => ({ world: false }));
@@ -16,7 +17,7 @@ vi.mock('./views', async (importOriginal) => {
 	};
 });
 
-const SCENARIO: Scenario = { preset: 'small', seed: 7, settings: { robots: 6, ordersPerHour: 600 }, speed: 1 };
+const SCENARIO: Scenario = { ...presetScenario('small'), seed: 7, settings: { robots: 6, ordersPerHour: 600 } };
 
 /** A runner on a fake clock. `tickClock` makes every clock read advance time, to exhaust the step budget. */
 function setup(opts: { tickClock?: number } = {}) {
@@ -67,7 +68,7 @@ describe('Runner', () => {
 		expect(of('error').map((e) => e.message)).toEqual([
 			expect.stringContaining('no scenario loaded'),
 			expect.stringContaining('malformed'),
-			expect.stringContaining("can't load")
+			expect.stringContaining("can't load the scenario: settings.robots: must be a whole number")
 		]);
 		expect(runner.running).toBe(false);
 	});
@@ -230,6 +231,82 @@ describe('Runner', () => {
 		expect(tick()).toBe(10);
 	});
 
+	it('sends each metric sample once, in order, and starts over on a load', () => {
+		const { loaded, run, runner, of } = setup();
+		loaded({ ...SCENARIO, speed: 100 });
+		run(3000);
+		const minutes = of('diff').flatMap((d) => d.samples.map((s) => s.minute));
+		expect(minutes.length).toBeGreaterThan(2);
+		expect(minutes).toEqual(Array.from({ length: minutes.length }, (_, i) => i + 1));
+		expect(minutes.at(-1)).toBe(runner.current?.state.metrics.series.at(-1)?.minute);
+		const counts = of('diff').at(-1)?.orderCounts;
+		expect(counts && Object.values(counts).reduce((a, b) => a + b, 0)).toBe(runner.current?.state.metrics.ordersCreated);
+		const before = of('diff').length;
+		runner.handle({ type: 'load', scenario: SCENARIO });
+		run(500);
+		expect(
+			of('diff')
+				.slice(before)
+				.flatMap((d) => d.samples)
+		).toEqual([]);
+	});
+
+	it('keeps order counts from events that match a full count, through faults and re-picks', () => {
+		let wall = 1000;
+		const diffs: Extract<WorkerMessage, { type: 'diff' }>[] = [];
+		const runner = new Runner({ post: (m) => m.type === 'diff' && diffs.push(m), now: () => wall });
+		const settings = { ...SCENARIO.settings, mislabelRate: 0.05, robotFaultsPerHour: 6, stationFaultsPerHour: 2, humanErrorRate: 0.02 };
+		runner.handle({ type: 'load', scenario: { ...SCENARIO, speed: 1000, settings } });
+		let checked = 0;
+		let exceptions = 0;
+		// Two sim-hours (a diff each 250 ms of wall time, about 28), comparing each diff with a full count of the state it was made from.
+		while ((runner.current?.state.clock.tick ?? 0) < 72_000) {
+			wall += 20;
+			const before = diffs.length;
+			runner.loop();
+			const state = runner.current?.state;
+			if (diffs.length > before && state) {
+				expect(diffs.at(-1)?.orderCounts).toEqual(orderCounts(state));
+				exceptions = Math.max(exceptions, state.metrics.ordersException);
+				checked++;
+			}
+		}
+		expect(checked).toBeGreaterThan(20);
+		expect(exceptions).toBeGreaterThan(0);
+	}, 60_000);
+
+	it('answers an export with the CSV asked for', () => {
+		const { loaded, run, runner, of } = setup();
+		loaded({ ...SCENARIO, speed: 100 });
+		run(1000);
+		runner.handle({ type: 'export', what: 'metrics' });
+		runner.handle({ type: 'export', what: 'orders' });
+		const [metrics, orders] = of('export');
+		expect(metrics?.what).toBe('metrics');
+		expect(metrics?.csv.split('\r\n')[0]?.startsWith('﻿minute,day,sim_time,')).toBe(true);
+		expect(metrics?.csv.trimEnd().split('\r\n')).toHaveLength(1 + (runner.current?.state.metrics.series.length ?? 0));
+		expect(orders?.csv.trimEnd().split('\r\n')).toHaveLength(1 + (runner.current?.state.metrics.ordersCreated ?? 0));
+	});
+
+	it('follows the settings and speed changes the sim applies, and only those', () => {
+		const { loaded, run, runner, of } = setup();
+		loaded();
+		expect(of('scenario')).toHaveLength(0);
+		runner.handle({ type: 'updateSettings', settings: { ordersPerHour: 90 } });
+		runner.handle({ type: 'setSpeed', speed: 2 });
+		run(100);
+		const after = { ...SCENARIO, speed: 2, settings: { ...SCENARIO.settings, ordersPerHour: 90 } };
+		expect(of('scenario').at(-1)?.scenario).toEqual(after);
+		expect(runner.loaded).toEqual(after);
+		const sent = of('scenario').length;
+		// Refused by the sim, so the scenario doesn't change and nothing is sent.
+		runner.handle({ type: 'updateSettings', settings: { chargeTarget: 0.1 } });
+		runner.handle({ type: 'pause' });
+		run(100);
+		expect(of('scenario')).toHaveLength(sent);
+		expect(runner.loaded).toEqual(after);
+	});
+
 	it('stops, without throwing, when posting a view fails, and runs again after a load', () => {
 		let wall = 1000;
 		const posts: WorkerMessage[] = [];
@@ -257,6 +334,27 @@ describe('Runner', () => {
 		expect(runner.running).toBe(true);
 	});
 
+	it('stops when telling the page about an applied change fails, rather than calling it a refused command', () => {
+		let wall = 1000;
+		const posts: WorkerMessage[] = [];
+		const runner = new Runner({
+			post: (m) => {
+				if (m.type === 'scenario') throw new Error('postMessage failed');
+				posts.push(m);
+			},
+			now: () => wall
+		});
+		runner.handle({ type: 'load', scenario: SCENARIO });
+		runner.loop();
+		runner.handle({ type: 'updateSettings', settings: { ordersPerHour: 90 } });
+		wall += 100;
+		expect(() => runner.loop()).not.toThrow();
+		const errors = posts.filter((m): m is Extract<WorkerMessage, { type: 'error' }> => m.type === 'error');
+		expect(errors).toEqual([expect.objectContaining({ message: expect.stringContaining('postMessage failed'), fatal: true })]);
+		expect(errors[0]?.message).not.toContain('command refused');
+		expect(runner.running).toBe(false);
+	});
+
 	it('keeps the current run when a new one fails to build', () => {
 		const { loaded, run, tick, runner, of } = setup();
 		loaded();
@@ -265,7 +363,7 @@ describe('Runner', () => {
 		const readies = of('ready').length;
 		broken.world = true;
 		try {
-			runner.handle({ type: 'load', scenario: { ...SCENARIO, preset: 'medium' } });
+			runner.handle({ type: 'load', scenario: presetScenario('medium') });
 		} finally {
 			broken.world = false;
 		}

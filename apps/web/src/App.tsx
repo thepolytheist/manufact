@@ -6,11 +6,13 @@ import { Scene } from './scene/Scene';
 import { type Bridge, startBridge } from './state/bridge';
 import { useApp } from './state/store';
 import { ControlBar, urlFor } from './ui/ControlBar';
+import { Dashboard } from './ui/Dashboard';
 import { FaultsPanel } from './ui/FaultsPanel';
 import { Inspector } from './ui/Inspector';
 import { Messages } from './ui/Messages';
 import { OrderDetail } from './ui/OrderDetail';
 import { OrdersPanel } from './ui/OrdersPanel';
+import { SettingsPanel } from './ui/SettingsPanel';
 import { parseScenario } from './ui/scenario';
 
 export function App() {
@@ -24,10 +26,12 @@ export function App() {
 		return () => b.dispose();
 	}, []);
 	const ready = useApp((s) => s.ready);
-	// The URL follows the run the worker accepted, so a reload or a shared link reproduces what is on screen.
+	const scenario = useApp((s) => s.scenario);
+	// The URL follows the run the worker accepted, and the changes applied to it since, so a reload
+	// or a shared link reproduces what is on screen.
 	useEffect(() => {
-		if (ready) window.history.replaceState(null, '', urlFor(ready.scenario));
-	}, [ready]);
+		if (scenario) window.history.replaceState(null, '', urlFor(scenario));
+	}, [scenario]);
 	return (
 		<div className="app">
 			<ControlBar />
@@ -40,6 +44,8 @@ export function App() {
 				<Messages />
 				<OrdersPanel />
 				<FaultsPanel />
+				<Dashboard />
+				<SettingsPanel />
 				<Inspector order={(view) => <OrderDetail view={view} tickMs={ready?.tickMs ?? 100} />} />
 			</div>
 		</div>

@@ -10,6 +10,7 @@ import {
 	type FaultFields,
 	type FaultView,
 	type LineView,
+	ORDER_STATUSES,
 	type OrderView,
 	type RobotFrame,
 	type StaticWorld,
@@ -25,6 +26,7 @@ import {
 	faultsFor,
 	get,
 	type Order,
+	type OrderStatus,
 	occupancy,
 	type Robot,
 	robotPose,
@@ -159,6 +161,29 @@ function stationRobots(state: SimState, stationId: number): number[] {
 
 /** Tote states in which a tote sits at a pack station or at the problem-solve desk, named by its `stationId`. */
 const AT_STATION: ReadonlySet<string> = new Set(['packing', 'packed', 'atDesk', 'solving', 'held']);
+
+/** Every order in the run, by status. */
+/** Orders per status, counted over every order; all zero without a state. */
+export function orderCounts(state: SimState | null): Record<OrderStatus, number> {
+	const counts = Object.fromEntries(ORDER_STATUSES.map((s) => [s, 0])) as Record<OrderStatus, number>;
+	if (state) for (const order of rows(state.world.order)) counts[order.status]++;
+	return counts;
+}
+
+/**
+ * Brings counts per status up to date with new events, in place: every order is created
+ * `pending` (`OrderCreated`) and every later move emits `OrderStatusChanged`, so this matches
+ * `orderCounts` without a pass over the whole order history.
+ */
+export function tallyOrders(counts: Record<OrderStatus, number>, events: readonly SimEvent[]): void {
+	for (const e of events) {
+		if (e.type === 'OrderCreated') counts.pending++;
+		else if (e.type === 'OrderStatusChanged') {
+			counts[e.from]--;
+			counts[e.to]++;
+		}
+	}
+}
 
 export function stationViews(state: SimState): StationView[] {
 	const { world } = state;
