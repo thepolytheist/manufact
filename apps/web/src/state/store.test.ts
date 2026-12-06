@@ -51,6 +51,12 @@ describe('reduce', () => {
 		expect(next.clock.speed).toBe(4);
 	});
 
+	it('stops following a robot when a new floor clears the selection', () => {
+		const ready = { type: 'ready', scenario: { preset: 'small', seed: 1, settings: {}, speed: 1 } } as unknown as ReadyMessage;
+		expect(apply({ ...initialState(), camera: 'follow', selection: { kind: 'robot', id: 1 } }, ready).camera).toBe('orbit');
+		expect(apply({ ...initialState(), camera: 'top' }, ready).camera).toBe('top');
+	});
+
 	it('ignores an inspection of something no longer selected', () => {
 		const s = { ...initialState(), selection: { kind: 'robot' as const, id: 2 } };
 		const stale = { type: 'inspect' as const, ref: { kind: 'robot' as const, id: 1 }, view: null, timeline: [] };

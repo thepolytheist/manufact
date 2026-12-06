@@ -78,7 +78,7 @@ export function parseArgs(argv: readonly string[]): Options {
 		} else if (flag === '--seed') {
 			opts.seed = number(flag, value, Number.isSafeInteger, 'an integer');
 		} else if (flag === '--robots') {
-			opts.settings = { ...opts.settings, robots: number(flag, value, (n) => Number.isSafeInteger(n) && n >= 0, 'a non-negative integer') };
+			opts.settings = { ...opts.settings, robots: number(flag, value, (n) => Number.isSafeInteger(n) && n >= 1, 'a positive integer') };
 		} else if (flag === '--orders-per-hour') {
 			opts.settings = {
 				...opts.settings,

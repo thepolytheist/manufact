@@ -351,7 +351,14 @@ export function isWorkerMessage(value: unknown): value is WorkerMessage {
 		case 'ready':
 			return isScenario(v.scenario) && isObject(v.world) && typeof v.tickMs === 'number';
 		case 'frame':
-			return v.robots instanceof Float32Array && v.robots.length % ROBOT_STRIDE === 0 && typeof v.tick === 'number';
+			return (
+				v.robots instanceof Float32Array &&
+				v.robots.length % ROBOT_STRIDE === 0 &&
+				typeof v.tick === 'number' &&
+				typeof v.paused === 'boolean' &&
+				Number.isFinite(v.speed) &&
+				Number.isFinite(v.actualSpeed)
+			);
 		case 'diff':
 			return Array.isArray(v.orders) && Array.isArray(v.stations) && isObject(v.metrics);
 		case 'inspect':

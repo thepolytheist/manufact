@@ -1,7 +1,7 @@
 import { F, ROBOT_STRIDE, type StaticWorld } from '@manufact/protocol';
 import type { EntityRef } from '@manufact/sim-core';
 import { useFrame } from '@react-three/fiber';
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { type InstancedMesh, RingGeometry } from 'three';
 import type { Bridge } from '../state/bridge';
 import { useApp } from '../state/store';
@@ -20,6 +20,7 @@ export function Highlights({ world, bridge }: { world: StaticWorld; bridge: Brid
 	const inspect = useApp((s) => s.inspect);
 	const { layout } = world;
 	const geometry = useMemo(() => new RingGeometry(layout.cellSize * 0.5, layout.cellSize * 0.62, 32).rotateX(-Math.PI / 2), [layout]);
+	useEffect(() => () => geometry.dispose(), [geometry]);
 	const homes = useMemo(() => new Map(world.pods.map((p) => [p.id, p.home])), [world]);
 	const fixtures = useMemo(() => {
 		const m = new Map<string, { x: number; z: number }>();

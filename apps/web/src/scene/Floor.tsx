@@ -16,6 +16,7 @@ export function Floor({ layout }: { layout: Layout }) {
 	/** Zone colours per tile, as the mesh stores them, to restore when the heat overlay goes off. */
 	const base = useRef(new Float32Array(0));
 	const geometry = useMemo(() => new PlaneGeometry(layout.cellSize * 0.94, layout.cellSize * 0.94).rotateX(-Math.PI / 2), [layout]);
+	useEffect(() => () => geometry.dispose(), [geometry]);
 
 	useLayoutEffect(() => {
 		const mesh = ref.current;

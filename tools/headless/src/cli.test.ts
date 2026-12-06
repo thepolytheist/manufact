@@ -32,7 +32,9 @@ describe('parseArgs', () => {
 		expect(() => parseArgs(['--commands', ''])).toThrow(/needs a file path/);
 		expect(() => parseArgs(['--commands', '  '])).toThrow(/needs a file path/);
 		expect(() => parseArgs(['--wat', '1'])).toThrow(/Unexpected argument/);
-		expect(() => parseArgs(['--robots', '2.5'])).toThrow(/--robots must be a non-negative integer/);
+		expect(() => parseArgs(['--robots', '2.5'])).toThrow(/--robots must be a positive integer/);
+		expect(() => parseArgs(['--robots', '0'])).toThrow(/--robots must be a positive integer/);
+		expect(parseArgs(['--orders-per-hour', '0']).settings).toEqual({ ordersPerHour: 0 });
 		expect(() => parseArgs(['--orders-per-hour', '-1'])).toThrow(/--orders-per-hour must be/);
 	});
 });

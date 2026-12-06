@@ -107,7 +107,8 @@ export function stationViews(state: SimState): StationView[] {
 			open.set(order.stationId, (open.get(order.stationId) ?? 0) + 1);
 	}
 	for (const tote of rows(world.tote)) {
-		if (tote.status === 'packing' && tote.stationId !== null) open.set(tote.stationId, (open.get(tote.stationId) ?? 0) + 1);
+		if ((tote.status === 'packing' || tote.status === 'packed') && tote.stationId !== null)
+			open.set(tote.stationId, (open.get(tote.stationId) ?? 0) + 1);
 	}
 	const working = new Map<number, number>();
 	for (const task of rows(world.task)) {
@@ -193,9 +194,15 @@ export function entityView(state: SimState, ref: EntityRef): EntityView | null {
 			const s = get(world.station, ref.id);
 			if (!s) return null;
 			const view = stationViews(state).find((v) => v.id === s.id) as StationView;
-			const orders = rows(world.order)
-				.filter((o) => o.stationId === s.id && (o.status === 'allocated' || o.status === 'picking'))
-				.map((o) => o.id);
+			// A pick station's orders name it; a pack station's are the ones whose totes it holds.
+			const orders =
+				s.kind === 'pack'
+					? rows(world.tote).flatMap((t) =>
+							t.stationId === s.id && (t.status === 'packing' || t.status === 'packed') && t.orderId !== null ? [t.orderId] : []
+						)
+					: rows(world.order)
+							.filter((o) => o.stationId === s.id && (o.status === 'allocated' || o.status === 'picking'))
+							.map((o) => o.id);
 			return {
 				entity: 'station',
 				id: s.id,

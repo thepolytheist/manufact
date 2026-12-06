@@ -77,7 +77,9 @@ export function reduce(state: AppState, message: WorkerMessage): Partial<AppStat
 				selection: null,
 				inspect: null,
 				overlay: null,
-				errors: []
+				errors: [],
+				// Nothing is selected on the new floor, so there is no robot to follow: frame the floor instead.
+				...(state.camera === 'follow' ? { camera: 'orbit' as const } : {})
 			};
 		case 'frame':
 			return { clock: { tick: message.tick, paused: message.paused, speed: message.speed, actualSpeed: message.actualSpeed } };

@@ -1,5 +1,5 @@
 import type { OrderStatus } from '@manufact/sim-core';
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { bridge } from '../state/bridge';
 import { ORDER_STATUSES, useApp } from '../state/store';
 import { formatClock } from './format';
@@ -21,8 +21,21 @@ export function OrdersPanel() {
 	const [statuses, setStatuses] = useState<ReadonlySet<OrderStatus>>(new Set());
 	const [open, setOpen] = useState(true);
 	const [scroll, setScroll] = useState({ top: 0, height: 400 });
+	const list = useRef<HTMLDivElement>(null);
 	const rows = useMemo(() => filterOrders(orders, statuses), [orders, statuses]);
 	const win = rowWindow(scroll.top, scroll.height, ROW_HEIGHT, rows.length);
+
+	// Each time the list mounts (including on reopening), read its position and size; then follow
+	// its size as the window or layout changes, so the row window always covers what is visible.
+	useLayoutEffect(() => {
+		const el = list.current;
+		if (!open || !el) return;
+		setScroll({ top: el.scrollTop, height: el.clientHeight });
+		if (typeof ResizeObserver === 'undefined') return;
+		const observer = new ResizeObserver(() => setScroll({ top: el.scrollTop, height: el.clientHeight }));
+		observer.observe(el);
+		return () => observer.disconnect();
+	}, [open]);
 
 	const toggle = (status: OrderStatus) => {
 		const next = new Set(statuses);
@@ -82,9 +95,7 @@ export function OrdersPanel() {
 			<div
 				className="order-list"
 				onScroll={(e) => setScroll({ top: e.currentTarget.scrollTop, height: e.currentTarget.clientHeight })}
-				ref={(el) => {
-					if (el && el.clientHeight !== scroll.height) setScroll({ top: el.scrollTop, height: el.clientHeight });
-				}}
+				ref={list}
 			>
 				<div style={{ height: win.totalHeight, position: 'relative' }}>
 					<div style={{ transform: `translateY(${win.offsetTop}px)` }}>

@@ -15,9 +15,11 @@ const CAMERAS: { mode: CameraMode; label: string }[] = [
 
 /** Loads a preset: the URL changes to match, so a reload or a shared link gives the same run. */
 export function loadPreset(preset: LayoutPreset): void {
-	const current = useApp.getState().ready?.scenario;
-	// Keep the other parameters where the new floor accepts them; parseScenario drops the rest with a notice.
-	const { scenario, notices } = parseScenario(scenarioSearch({ ...(current ?? DEFAULT_SCENARIO), preset }));
+	const { ready, clock } = useApp.getState();
+	// Keep the other parameters, and the speed as it is now, where the new floor accepts them;
+	// parseScenario drops the rest with a notice.
+	const current = ready ? { ...ready.scenario, speed: clock.speed } : DEFAULT_SCENARIO;
+	const { scenario, notices } = parseScenario(scenarioSearch({ ...current, preset }));
 	window.history.replaceState(null, '', urlFor(scenario));
 	useApp.setState({ notice: notices.join(' ') || null });
 	bridge().send({ type: 'load', scenario });

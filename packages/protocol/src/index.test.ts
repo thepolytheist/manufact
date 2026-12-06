@@ -99,6 +99,10 @@ describe('isWorkerMessage', () => {
 		expect(isWorkerMessage({ type: 'nope' })).toBe(false);
 		expect(isWorkerMessage({ type: 'frame', tick: 1, robots: new Float32Array(3) })).toBe(false);
 		expect(isWorkerMessage({ type: 'frame', tick: 1, robots: [1, 2] })).toBe(false);
+		const frame = { type: 'frame', tick: 1, paused: false, speed: 1, actualSpeed: 1, robots: new Float32Array(ROBOT_STRIDE) };
+		expect(isWorkerMessage({ ...frame, paused: undefined })).toBe(false);
+		expect(isWorkerMessage({ ...frame, speed: '1' })).toBe(false);
+		expect(isWorkerMessage({ ...frame, actualSpeed: undefined })).toBe(false);
 		expect(isWorkerMessage({ type: 'overlay', paths: [], heat: null })).toBe(false);
 		expect(isWorkerMessage({ type: 'error' })).toBe(false);
 		expect(isWorkerMessage({ type: 'inspect', ref: null, timeline: [] })).toBe(false);

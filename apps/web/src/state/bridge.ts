@@ -19,6 +19,8 @@ export interface FrameSlot {
 export interface WorkerLike {
 	postMessage(message: unknown): void;
 	onmessage: ((event: MessageEvent) => void) | null;
+	onerror: ((event: ErrorEvent) => void) | null;
+	onmessageerror: ((event: MessageEvent) => void) | null;
 	terminate(): void;
 }
 
@@ -35,6 +37,14 @@ export class Bridge {
 		private readonly now: () => number = () => performance.now()
 	) {
 		worker.onmessage = (event) => this.receive(event.data);
+		// A worker that fails to load or crashes can't send an error message itself: report it here,
+		// or the app would look as if it were still loading.
+		worker.onerror = (event) =>
+			dispatch({
+				type: 'error',
+				message: `the simulation worker failed to start or crashed${event.message ? `: ${event.message}` : ''}. Reload the page to try again.`
+			});
+		worker.onmessageerror = () => dispatch({ type: 'error', message: 'a message from the simulation worker could not be read' });
 	}
 
 	send(command: Command): void {

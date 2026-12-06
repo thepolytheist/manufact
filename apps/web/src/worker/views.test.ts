@@ -88,6 +88,24 @@ describe('stationViews', () => {
 	});
 });
 
+describe('pack stations', () => {
+	it('count and link the totes they are packing or holding for the carrier', () => {
+		const sim = createSim({ seed: 3, layout: presetLayout('small'), settings: { robots: 8, ordersPerHour: 1200 } });
+		const packed = () => rows(sim.state.world.tote).find((t) => t.status === 'packed' && t.stationId !== null);
+		for (let i = 0; i < 400 && !packed(); i++) sim.step(100);
+		const tote = packed();
+		if (!tote) throw new Error('no tote was packed');
+		const totes = rows(sim.state.world.tote).filter(
+			(t) => t.stationId === tote.stationId && (t.status === 'packing' || t.status === 'packed')
+		);
+		const station = stationViews(sim.state).find((s) => s.id === tote.stationId);
+		expect(station?.kind).toBe('pack');
+		expect(station?.openOrders).toBe(totes.length);
+		const view = entityView(sim.state, { kind: 'station', id: tote.stationId as number });
+		expect(view?.entity === 'station' && view.orders).toEqual(totes.map((t) => t.orderId));
+	});
+});
+
 describe('entityView', () => {
 	it('views a robot with its task and plan', () => {
 		const robot = rows(SIM.state.world.robot).find((r) => r.plan !== null && r.taskId !== null);

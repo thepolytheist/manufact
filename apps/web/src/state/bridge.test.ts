@@ -5,7 +5,13 @@ import { initialState, useApp } from './store';
 
 function fakeWorker() {
 	const sent: unknown[] = [];
-	const worker: WorkerLike = { postMessage: (m) => sent.push(m), onmessage: null, terminate: () => {} };
+	const worker: WorkerLike = {
+		postMessage: (m) => sent.push(m),
+		onmessage: null,
+		onerror: null,
+		onmessageerror: null,
+		terminate: () => {}
+	};
 	return { worker, sent, emit: (data: unknown) => worker.onmessage?.({ data } as MessageEvent) };
 }
 
@@ -67,5 +73,12 @@ describe('Bridge', () => {
 		new Bridge(worker);
 		emit({ type: 'frame', robots: 'nope' });
 		expect(useApp.getState().errors).toEqual([expect.stringContaining('malformed')]);
+	});
+
+	it('reports a worker that fails to start', () => {
+		const { worker } = fakeWorker();
+		new Bridge(worker);
+		worker.onerror?.({ message: 'SyntaxError: bad module' } as ErrorEvent);
+		expect(useApp.getState().errors).toEqual([expect.stringMatching(/failed to start or crashed: SyntaxError: bad module\. Reload/)]);
 	});
 });
