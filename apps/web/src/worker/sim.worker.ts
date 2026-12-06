@@ -16,7 +16,11 @@ const runner = new Runner({
 scope.onmessage = (event: MessageEvent) => runner.handle(event.data);
 
 function loop(): void {
-	runner.loop();
-	setTimeout(loop, LOOP_MS);
+	// Always schedule the next pass, so the worker keeps answering and a later load runs again.
+	try {
+		runner.loop();
+	} finally {
+		setTimeout(loop, LOOP_MS);
+	}
 }
 loop();

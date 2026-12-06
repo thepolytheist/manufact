@@ -170,11 +170,14 @@ export class Runner {
 			}
 		});
 		if (this.failed) return;
-		const now = this.host.now();
-		if (now >= this.due.frame) this.postFrame();
-		if (now >= this.due.diff) this.postDiff();
-		if (this.selected && now >= this.due.inspect) this.postInspect();
-		if ((this.overlays.paths || this.overlays.heat) && now >= this.due.overlay) this.postOverlay();
+		// Building and posting views reads the sim too: a throw here stops the run like one in a tick.
+		this.attempt(() => {
+			const now = this.host.now();
+			if (now >= this.due.frame) this.postFrame();
+			if (now >= this.due.diff) this.postDiff();
+			if (this.selected && now >= this.due.inspect) this.postInspect();
+			if ((this.overlays.paths || this.overlays.heat) && now >= this.due.overlay) this.postOverlay();
+		});
 	}
 
 	/** The tick robots are drawn at: ticks done plus the part-tick owed. */

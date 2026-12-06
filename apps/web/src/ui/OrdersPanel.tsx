@@ -22,7 +22,8 @@ export function OrdersPanel() {
 	const [open, setOpen] = useState(true);
 	const [scroll, setScroll] = useState({ top: 0, height: 400 });
 	const list = useRef<HTMLDivElement>(null);
-	const rows = useMemo(() => filterOrders(orders, statuses), [orders, statuses]);
+	// Hidden, the panel shows only a count: don't filter and sort every order on each update.
+	const rows = useMemo(() => (open ? filterOrders(orders, statuses) : []), [open, orders, statuses]);
 	const win = rowWindow(scroll.top, scroll.height, ROW_HEIGHT, rows.length);
 
 	// Each time the list mounts (including on reopening), read its position and size; then follow

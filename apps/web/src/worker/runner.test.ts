@@ -189,6 +189,33 @@ describe('Runner', () => {
 		expect(tick()).toBe(10);
 	});
 
+	it('stops, without throwing, when posting a view fails, and runs again after a load', () => {
+		let wall = 1000;
+		const posts: WorkerMessage[] = [];
+		let breakFrames = false;
+		const runner = new Runner({
+			post: (m) => {
+				if (breakFrames && m.type === 'frame') throw new Error('postMessage failed');
+				posts.push(m);
+			},
+			now: () => wall
+		});
+		runner.handle({ type: 'load', scenario: SCENARIO });
+		runner.loop();
+		breakFrames = true;
+		wall += 100;
+		expect(() => runner.loop()).not.toThrow();
+		expect(posts.filter((m) => m.type === 'error')).toEqual([
+			expect.objectContaining({ message: expect.stringContaining('postMessage failed'), fatal: true })
+		]);
+		expect(runner.running).toBe(false);
+		breakFrames = false;
+		runner.handle({ type: 'load', scenario: SCENARIO });
+		wall += 100;
+		runner.loop();
+		expect(runner.running).toBe(true);
+	});
+
 	it('stops and says so when the sim throws, until the next load', () => {
 		const { loaded, run, tick, runner, of } = setup();
 		loaded();
