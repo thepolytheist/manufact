@@ -24,6 +24,7 @@ pnpm lint             # Biome lint + format check
 pnpm format           # Biome auto-fix and format
 pnpm build            # production build of apps/web
 pnpm headless --preset small --hours 1 --seed 42   # run the sim without a browser
+pnpm headless --preset large --robots 200 --orders-per-hour 1000 --hours 0.5   # the large-floor benchmark
 pnpm verify           # everything CI runs: typecheck, lint, test, build, ELI5 check, agent-ready grade
 ```
 

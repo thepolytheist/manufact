@@ -7,7 +7,8 @@ import {
 	ENTITY_KINDS,
 	isSimCommand,
 	type MetricsSummary,
-	metricsSummary
+	metricsSummary,
+	type SimSettings
 } from '@manufact/sim-core';
 
 export interface Options {
@@ -17,6 +18,8 @@ export interface Options {
 	ticks: number;
 	/** Path of a JSONL command log to replay, one CommandRecord per line. */
 	commands?: string;
+	/** Settings over the defaults, from `--robots` and `--orders-per-hour`. */
+	settings?: Partial<SimSettings>;
 }
 
 /** What a run prints: enough to compare two runs at a glance. */
@@ -44,7 +47,9 @@ export interface Summary {
 	stateHash: string;
 }
 
-const USAGE = `Usage: pnpm headless [--preset ${LAYOUT_PRESETS.join('|')}] [--seed N] [--ticks N | --hours H] [--commands log.jsonl]`;
+const USAGE = `Usage: pnpm headless [--preset ${LAYOUT_PRESETS.join('|')}] [--seed N] [--ticks N | --hours H] [--robots N] [--orders-per-hour N] [--commands log.jsonl]`;
+
+const FLAGS = ['--preset', '--seed', '--ticks', '--hours', '--commands', '--robots', '--orders-per-hour'];
 
 /** Ticks per simulated hour at the default 100 ms tick. */
 const TICKS_PER_HOUR = 36_000;
@@ -63,7 +68,7 @@ export function parseArgs(argv: readonly string[]): Options {
 	for (let i = 0; i < argv.length; i++) {
 		const flag = argv[i] as string;
 		const value = argv[i + 1];
-		if (value === undefined || !['--preset', '--seed', '--ticks', '--hours', '--commands'].includes(flag)) {
+		if (value === undefined || !FLAGS.includes(flag)) {
 			throw new Error(`Unexpected argument "${flag}".\n${USAGE}`);
 		}
 		i++;
@@ -72,6 +77,13 @@ export function parseArgs(argv: readonly string[]): Options {
 			opts.preset = value as LayoutPreset;
 		} else if (flag === '--seed') {
 			opts.seed = number(flag, value, Number.isSafeInteger, 'an integer');
+		} else if (flag === '--robots') {
+			opts.settings = { ...opts.settings, robots: number(flag, value, (n) => Number.isSafeInteger(n) && n >= 0, 'a non-negative integer') };
+		} else if (flag === '--orders-per-hour') {
+			opts.settings = {
+				...opts.settings,
+				ordersPerHour: number(flag, value, (n) => Number.isFinite(n) && n >= 0, 'a non-negative number')
+			};
 		} else if (flag === '--commands') {
 			if (value.trim() === '') throw new Error(`--commands needs a file path.\n${USAGE}`);
 			opts.commands = value;
@@ -114,7 +126,7 @@ export function run(opts: Options, replay: readonly CommandRecord[] = []): Summa
 	if (!Number.isSafeInteger(opts.ticks) || opts.ticks < 0) {
 		throw new RangeError(`ticks must be a non-negative safe integer, got ${opts.ticks}`);
 	}
-	const sim = createSim({ seed: opts.seed, layout: presetLayout(opts.preset), replay });
+	const sim = createSim({ seed: opts.seed, layout: presetLayout(opts.preset), settings: opts.settings ?? {}, replay });
 	const lowest = () => Math.min(1, ...Object.values(sim.state.world.robot.rows).map((r) => r.battery));
 	let minBattery = lowest();
 	// One tick at a time, to catch the lowest battery level along the way.

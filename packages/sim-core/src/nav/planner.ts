@@ -18,7 +18,7 @@
 import { type Cell, cellIndex, type Layout } from '@manufact/layouts';
 import type { Heading } from '../model';
 import { type Kinematics, runTicks, turnTicks } from '../robots/kinematics';
-import { type Mode, manhattan, sameCell, step } from './graph';
+import { type Mode, manhattan, route, sameCell, step } from './graph';
 import { MinHeap } from './heap';
 import type { Plan, Segment } from './plan';
 import type { Reservations } from './reservations';
@@ -93,10 +93,20 @@ export class CooperativeAStar implements PathPlanner {
 		if (!startIv) return null;
 		// Someone rests on the goal with no end planned: it can never be ours to stop on.
 		if (reservations.at(goal).some((r) => r.robotId !== robotId && r.to === null)) return null;
-
 		const turnT = turnTicks(1, kin, tickMs);
 		const msPerCell = ((layout.cellSize / kin.maxSpeed) * 1000) / tickMs;
 		const h = (c: Cell) => Math.floor(manhattan(c, goal) * msPerCell);
+		// A robot that will rest on a cell with no end planned walls it off from the start of that
+		// rest. This robot can't get to a cell's centre sooner than `now` plus the top-speed time
+		// for the Manhattan distance, and it holds the cell at least until then, so a rest starting
+		// by that tick blocks every way through. If those walls cut the goal off, the search would
+		// fail anyway, only after exhausting its expansions; a flat BFS finds that out cheaply.
+		// It only skips searches that can't succeed, so plans are unchanged.
+		const walled = (c: Cell) => {
+			const reach = req.now + Math.floor(manhattan(req.from, c) * msPerCell);
+			return reservations.at(c).some((r) => r.robotId !== robotId && r.to === null && r.from <= reach);
+		};
+		if (!route(layout, req.from, goal, mode, (c) => !walled(c))) return null;
 		const runs = new Map<number, number[]>();
 		const offsets = (k: number) => {
 			let o = runs.get(k);
