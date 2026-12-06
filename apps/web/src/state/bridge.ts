@@ -1,0 +1,94 @@
+/**
+ * The UI end of the worker channel. It starts the worker, sends commands, feeds messages to the
+ * store, and keeps the last two pose frames for the 3D view to interpolate between. Frames stay
+ * out of React: the scene reads `frames` every animation frame.
+ */
+import { type Command, isWorkerMessage, type WorkerMessage } from '@manufact/protocol';
+import type { EntityRef } from '@manufact/sim-core';
+import { dispatch, useApp } from './store';
+
+export interface FrameSlot {
+	robots: Float32Array;
+	/** Sim tick the poses are at, fractional. */
+	tick: number;
+	/** When the frame arrived, in performance.now() ms. */
+	at: number;
+}
+
+/** What the bridge needs of a Worker, so tests can stand in for one. */
+export interface WorkerLike {
+	postMessage(message: unknown): void;
+	onmessage: ((event: MessageEvent) => void) | null;
+	terminate(): void;
+}
+
+/** Store updates for the clock are throttled: the control bar doesn't need 30 renders a second. */
+const CLOCK_EVERY_MS = 100;
+
+export class Bridge {
+	/** The two newest frames; the scene draws between them. */
+	readonly frames: { prev: FrameSlot | null; curr: FrameSlot | null } = { prev: null, curr: null };
+	private lastClock = Number.NEGATIVE_INFINITY;
+
+	constructor(
+		private readonly worker: WorkerLike,
+		private readonly now: () => number = () => performance.now()
+	) {
+		worker.onmessage = (event) => this.receive(event.data);
+	}
+
+	send(command: Command): void {
+		this.worker.postMessage(command);
+	}
+
+	select(ref: EntityRef | null): void {
+		useApp.setState({ selection: ref, inspect: null });
+		this.send({ type: 'select', ref });
+	}
+
+	setOverlays(overlays: { paths: boolean; heat: boolean }): void {
+		useApp.setState({ overlays });
+		this.send({ type: 'overlays', ...overlays });
+	}
+
+	receive(data: unknown): void {
+		if (!isWorkerMessage(data)) {
+			dispatch({ type: 'error', message: 'the worker sent a malformed message' });
+			return;
+		}
+		const message: WorkerMessage = data;
+		if (message.type === 'frame') {
+			const at = this.now();
+			this.frames.prev = this.frames.curr;
+			this.frames.curr = { robots: message.robots, tick: message.tick, at };
+			const clock = useApp.getState().clock;
+			// Throttle clock renders, but never sit on a pause or speed change.
+			if (at - this.lastClock < CLOCK_EVERY_MS && clock.paused === message.paused && clock.speed === message.speed) return;
+			this.lastClock = at;
+		}
+		if (message.type === 'ready') {
+			this.frames.prev = null;
+			this.frames.curr = null;
+		}
+		dispatch(message);
+	}
+
+	dispose(): void {
+		this.worker.terminate();
+	}
+}
+
+/** The app's one bridge, set when the app starts. */
+let current: Bridge | null = null;
+
+export function startBridge(): Bridge {
+	current?.dispose();
+	const worker = new Worker(new URL('../worker/sim.worker.ts', import.meta.url), { type: 'module' });
+	current = new Bridge(worker);
+	return current;
+}
+
+export function bridge(): Bridge {
+	if (!current) throw new Error('the simulation worker has not started');
+	return current;
+}

@@ -1,14 +1,25 @@
 import { gridSize } from '@manufact/layouts';
+import type { Scenario } from '@manufact/protocol';
 import { ENGINE_VERSION } from '@manufact/sim-core';
 import { Grid, OrbitControls } from '@react-three/drei';
 import { Canvas } from '@react-three/fiber';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { sceneConfig } from './scene';
+import { startBridge } from './state/bridge';
+import { useApp } from './state/store';
+
+const SCENARIO: Scenario = { preset: 'small', seed: 42, settings: {}, speed: 1 };
 
 const grid = gridSize('small');
 
-/** Placeholder scene: an empty warehouse floor. Robots and pods arrive in M4. */
+/** Placeholder scene: an empty warehouse floor, with the sim running in its worker. */
 export function App() {
+	useEffect(() => {
+		const bridge = startBridge();
+		bridge.send({ type: 'load', scenario: SCENARIO });
+		return () => bridge.dispose();
+	}, []);
+	const tick = useApp((s) => Math.floor(s.clock.tick));
 	// Framed once for the viewport at load; users can orbit and zoom from there.
 	const [{ floor, cellSize, camera, fov }] = useState(() => sceneConfig(grid, window.innerWidth / Math.max(window.innerHeight, 1)));
 	return (
@@ -34,7 +45,9 @@ export function App() {
 			</Canvas>
 			<div className="overlay">
 				<h1>Manufact</h1>
-				<p>Warehouse emulator · sim-core {ENGINE_VERSION}</p>
+				<p>
+					Warehouse emulator · sim-core {ENGINE_VERSION} · tick {tick}
+				</p>
 			</div>
 		</>
 	);

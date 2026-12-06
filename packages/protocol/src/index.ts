@@ -1,27 +1,371 @@
 /**
- * Messages between the UI thread and the simulation worker. M4 fills this out with pose
- * frames and entity diffs; for now it defines the command envelope both sides agree on.
+ * Messages between the UI thread and the simulation worker, and the helpers both sides use to
+ * read them. The UI sends commands; the worker answers with a `ready` message after each load,
+ * then streams pose frames (~30 Hz), entity diffs (~4 Hz), the selected entity's view (~4 Hz)
+ * and overlays (~2 Hz, only while one is on).
+ *
+ * Robot poses travel as a flat Float32Array, `ROBOT_STRIDE` numbers per robot in the order of
+ * `F`, so a frame is one transferable buffer and the 3D view reads it without allocating.
  */
-import { isSimCommand, type SimCommand } from '@manufact/sim-core';
+import { type Cell, LAYOUT_PRESETS, type Layout, type LayoutPreset } from '@manufact/layouts';
+import {
+	ENTITY_KINDS,
+	type EntityKind,
+	type EntityRef,
+	isSimCommand,
+	isValidSpeed,
+	type MetricsSummary,
+	type OrderStatus,
+	type Picker,
+	type RobotState,
+	type SimCommand,
+	type SimEvent,
+	type SimSettings,
+	type StationKind,
+	type TaskKind,
+	type TaskPhase
+} from '@manufact/sim-core';
 
 export type { SimCommand } from '@manufact/sim-core';
+
+// ---------------------------------------------------------------------------------------------
+// Scenarios
+
+/** What to run: a floor preset, a seed, settings over the defaults, and the starting speed. */
+export interface Scenario {
+	preset: LayoutPreset;
+	seed: number;
+	settings: Partial<SimSettings>;
+	speed: number;
+}
+
+/** Shape check only; the sim validates the settings themselves when it is created. */
+export function isScenario(value: unknown): value is Scenario {
+	if (!isObject(value)) return false;
+	const { preset, seed, settings, speed } = value as Record<string, unknown>;
+	return (
+		typeof preset === 'string' &&
+		(LAYOUT_PRESETS as readonly string[]).includes(preset) &&
+		Number.isInteger(seed) &&
+		isObject(settings) &&
+		isValidSpeed(speed)
+	);
+}
+
+// ---------------------------------------------------------------------------------------------
+// UI → worker
 
 /**
  * Runner controls: handled by the worker's loop, not recorded in the sim's command log.
  * (Pausing and speed are sim commands, so replays reproduce them.)
  */
-export type RunnerCommand = { type: 'step'; ticks: number };
+export type RunnerCommand =
+	/** Run exactly this many ticks now, even while paused. */
+	| { type: 'step'; ticks: number }
+	/** Throw the current run away and start this one. */
+	| { type: 'load'; scenario: Scenario }
+	/** Stream this entity's view, or stop. */
+	| { type: 'select'; ref: EntityRef | null }
+	/** Which overlays to compute. */
+	| { type: 'overlays'; paths: boolean; heat: boolean };
 
 /** UI → worker commands. Sim commands are applied by the sim at the next tick boundary. */
 export type Command = SimCommand | RunnerCommand;
 
 export type CommandType = Command['type'];
 
+export function isEntityRef(value: unknown): value is EntityRef {
+	if (!isObject(value)) return false;
+	const { kind, id } = value as Record<string, unknown>;
+	return typeof kind === 'string' && (ENTITY_KINDS as readonly string[]).includes(kind) && Number.isInteger(id);
+}
+
 /** Narrow an unknown message (for example from `postMessage`) to a well-formed Command. */
 export function isCommand(value: unknown): value is Command {
-	if (typeof value === 'object' && value !== null && (value as { type?: unknown }).type === 'step') {
-		const ticks = (value as { ticks?: unknown }).ticks;
-		return Number.isInteger(ticks) && (ticks as number) >= 0;
+	if (!isObject(value)) return false;
+	const v = value as Record<string, unknown>;
+	switch (v.type) {
+		case 'step':
+			return Number.isSafeInteger(v.ticks) && (v.ticks as number) >= 0;
+		case 'load':
+			return isScenario(v.scenario);
+		case 'select':
+			return v.ref === null || isEntityRef(v.ref);
+		case 'overlays':
+			return typeof v.paths === 'boolean' && typeof v.heat === 'boolean';
+		default:
+			return isSimCommand(value);
 	}
-	return isSimCommand(value);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Worker → UI: pose frames
+
+/** Numbers per robot in a frame. */
+export const ROBOT_STRIDE = 8;
+
+/** Offset of each field within a robot's stride. Positions are in cells; integers are cell centres. */
+export const F = { id: 0, x: 1, z: 2, heading: 3, lift: 4, state: 5, battery: 6, pod: 7 } as const;
+
+/** Robot states by code: a frame stores the index. */
+export const ROBOT_STATES: readonly RobotState[] = [
+	'idle',
+	'moving',
+	'turning',
+	'lifting',
+	'lowering',
+	'atStation',
+	'charging',
+	'waiting',
+	'faulted'
+];
+
+const STATE_CODE = new Map(ROBOT_STATES.map((s, i) => [s, i]));
+export const stateCode = (state: RobotState): number => STATE_CODE.get(state) as number;
+
+/** One robot in a frame, as plain fields. */
+export interface RobotFrame {
+	id: number;
+	x: number;
+	z: number;
+	heading: number;
+	lift: number;
+	state: RobotState;
+	battery: number;
+	/** The pod it carries (or is lifting), else null. */
+	pod: number | null;
+}
+
+/** Packs robots into a frame buffer. */
+export function encodeRobots(robots: readonly RobotFrame[]): Float32Array {
+	const buf = new Float32Array(robots.length * ROBOT_STRIDE);
+	for (const [i, r] of robots.entries()) writeRobot(buf, i, r);
+	return buf;
+}
+
+export function writeRobot(buf: Float32Array, i: number, r: RobotFrame): void {
+	const o = i * ROBOT_STRIDE;
+	buf[o + F.id] = r.id;
+	buf[o + F.x] = r.x;
+	buf[o + F.z] = r.z;
+	buf[o + F.heading] = r.heading;
+	buf[o + F.lift] = r.lift;
+	buf[o + F.state] = stateCode(r.state);
+	buf[o + F.battery] = r.battery;
+	buf[o + F.pod] = r.pod ?? -1;
+}
+
+/** Reads robot `i` back out of a frame buffer. For tests and panels; the 3D view reads the buffer directly. */
+export function readRobot(buf: Float32Array, i: number): RobotFrame {
+	const o = i * ROBOT_STRIDE;
+	const pod = buf[o + F.pod] as number;
+	return {
+		id: buf[o + F.id] as number,
+		x: buf[o + F.x] as number,
+		z: buf[o + F.z] as number,
+		heading: buf[o + F.heading] as number,
+		lift: buf[o + F.lift] as number,
+		state: ROBOT_STATES[buf[o + F.state] as number] as RobotState,
+		battery: buf[o + F.battery] as number,
+		pod: pod < 0 ? null : pod
+	};
+}
+
+export const robotCount = (buf: Float32Array): number => Math.floor(buf.length / ROBOT_STRIDE);
+
+// ---------------------------------------------------------------------------------------------
+// Worker → UI: views of entities
+
+/** What never moves during a run, sent once with `ready`. */
+export interface StaticWorld {
+	layout: Layout;
+	stations: { id: number; kind: StationKind; picker: Picker | null; cell: Cell }[];
+	chargers: { id: number; cell: Cell }[];
+	pods: { id: number; home: Cell }[];
+}
+
+/** A row of the orders table. */
+export interface OrderView {
+	id: number;
+	status: OrderStatus;
+	priority: number;
+	lines: number;
+	units: number;
+	picked: number;
+	createdTick: number;
+	cutoffTick: number | null;
+	releasedTick: number | null;
+	shippedTick: number | null;
+	stationId: number | null;
+}
+
+export interface StationView {
+	id: number;
+	kind: StationKind;
+	picker: Picker | null;
+	/** Orders open at it (pick stations) or totes being packed or waiting (pack stations). */
+	openOrders: number;
+	/** The pod being worked on, if any. */
+	podId: number | null;
+	/** Robots waiting in its queue. */
+	queued: number;
+}
+
+export interface TaskView {
+	id: number;
+	kind: TaskKind;
+	phase: TaskPhase;
+	podId: number | null;
+	stationId: number | null;
+	chargerId: number | null;
+	picks: number;
+	picksDone: number;
+}
+
+export interface BinView {
+	face: number;
+	bin: number;
+	skuId: number | null;
+	sku: string | null;
+	qty: number;
+	/** What the system believes is there, if a record exists. */
+	recordQty: number | null;
+	reserved: number;
+}
+
+export interface LineView {
+	skuId: number;
+	sku: string;
+	qty: number;
+	picked: number;
+	allocs: { inventoryId: number; podId: number; qty: number; scheduled: boolean }[];
+}
+
+/** The inspector's view of one entity. `entity` says which kind; the rest depends on it. */
+export type EntityView =
+	| {
+			entity: 'robot';
+			id: number;
+			state: RobotState;
+			cell: Cell;
+			heading: number;
+			battery: number;
+			podId: number | null;
+			odometer: number;
+			task: TaskView | null;
+			/** Where its plan ends and when; null at rest. */
+			goal: Cell | null;
+			arrivesTick: number | null;
+			/** Cells still ahead on its plan. */
+			pathCells: number;
+	  }
+	| { entity: 'pod'; id: number; home: Cell; cell: Cell; carriedBy: number | null; taskId: number | null; bins: BinView[] }
+	| {
+			entity: 'station';
+			id: number;
+			kind: StationKind;
+			picker: Picker | null;
+			cell: Cell;
+			view: StationView;
+			/** Orders open at it, oldest first. */
+			orders: number[];
+			/** The robot presenting a pod, then those queued, nearest first. */
+			robots: number[];
+	  }
+	| {
+			entity: 'order';
+			id: number;
+			order: OrderView;
+			lines: LineView[];
+			toteId: number | null;
+			/** Robots and pods serving it now. */
+			robots: number[];
+			pods: number[];
+	  }
+	| { entity: 'charger'; id: number; cell: Cell; robotId: number | null };
+
+// ---------------------------------------------------------------------------------------------
+// Worker → UI messages
+
+export interface ReadyMessage {
+	type: 'ready';
+	engineVersion: string;
+	scenario: Scenario;
+	tickMs: number;
+	world: StaticWorld;
+}
+
+export interface FrameMessage {
+	type: 'frame';
+	/** Ticks done, plus how far into the next tick the frame is drawn (0 to 1). */
+	tick: number;
+	paused: boolean;
+	/** The speed asked for, and the speed reached over the last second (lower when the sim can't keep up). */
+	speed: number;
+	actualSpeed: number;
+	robots: Float32Array;
+}
+
+export interface DiffMessage {
+	type: 'diff';
+	tick: number;
+	/** Orders created or changed since the last diff. */
+	orders: OrderView[];
+	stations: StationView[];
+	metrics: MetricsSummary;
+}
+
+export interface InspectMessage {
+	type: 'inspect';
+	ref: EntityRef;
+	/** null once the entity is gone (a finished task, for example). */
+	view: EntityView | null;
+	/** Its most recent events, newest first. */
+	timeline: SimEvent[];
+}
+
+export interface OverlayMessage {
+	type: 'overlay';
+	/** Remaining planned paths as line segments, four numbers each (x1, z1, x2, z2, in cells); null when off. */
+	paths: Float32Array | null;
+	/** Per cell (row-major), how many robot holds the reservation table has on it over the next `horizonTicks`; null when off. */
+	heat: Uint16Array | null;
+	horizonTicks: number;
+}
+
+export interface ErrorMessage {
+	type: 'error';
+	message: string;
+}
+
+export type WorkerMessage = ReadyMessage | FrameMessage | DiffMessage | InspectMessage | OverlayMessage | ErrorMessage;
+
+const WORKER_TYPES = new Set<WorkerMessage['type']>(['ready', 'frame', 'diff', 'inspect', 'overlay', 'error']);
+
+/** Narrow a message from the worker. Checks the envelope and the fields the UI indexes into. */
+export function isWorkerMessage(value: unknown): value is WorkerMessage {
+	if (!isObject(value)) return false;
+	const v = value as Record<string, unknown>;
+	if (!WORKER_TYPES.has(v.type as WorkerMessage['type'])) return false;
+	switch (v.type as WorkerMessage['type']) {
+		case 'ready':
+			return isScenario(v.scenario) && isObject(v.world) && typeof v.tickMs === 'number';
+		case 'frame':
+			return v.robots instanceof Float32Array && v.robots.length % ROBOT_STRIDE === 0 && typeof v.tick === 'number';
+		case 'diff':
+			return Array.isArray(v.orders) && Array.isArray(v.stations) && isObject(v.metrics);
+		case 'inspect':
+			return isEntityRef(v.ref) && Array.isArray(v.timeline);
+		case 'overlay':
+			return (v.paths === null || v.paths instanceof Float32Array) && (v.heat === null || v.heat instanceof Uint16Array);
+		case 'error':
+			return typeof v.message === 'string';
+	}
+}
+
+/** Entity kinds the inspector can show. */
+export const INSPECTABLE: readonly EntityKind[] = ['robot', 'pod', 'station', 'order', 'charger'];
+
+function isObject(value: unknown): value is object {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

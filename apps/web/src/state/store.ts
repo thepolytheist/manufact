@@ -1,0 +1,114 @@
+/**
+ * UI state, fed by worker messages. Panels read it through `useApp`; the 3D view reads robot
+ * poses straight from the bridge's frame buffers instead, so moving robots never re-render React.
+ * `reduce` is the pure part: what a message changes.
+ */
+import type { InspectMessage, OrderView, OverlayMessage, ReadyMessage, StationView, WorkerMessage } from '@manufact/protocol';
+import type { EntityRef, MetricsSummary, OrderStatus } from '@manufact/sim-core';
+import { create } from 'zustand';
+
+export const ORDER_STATUSES: readonly OrderStatus[] = ['pending', 'allocated', 'picking', 'packing', 'shipped', 'exception'];
+
+export type CameraMode = 'orbit' | 'top' | 'follow';
+
+export interface ClockView {
+	tick: number;
+	paused: boolean;
+	speed: number;
+	actualSpeed: number;
+}
+
+export interface AppState {
+	ready: ReadyMessage | null;
+	clock: ClockView;
+	orders: ReadonlyMap<number, OrderView>;
+	/** Orders per status, kept in step with `orders`. */
+	counts: Record<OrderStatus, number>;
+	stations: readonly StationView[];
+	metrics: MetricsSummary | null;
+	selection: EntityRef | null;
+	/** The latest view of the selection; null until it arrives. */
+	inspect: InspectMessage | null;
+	overlays: { paths: boolean; heat: boolean };
+	overlay: OverlayMessage | null;
+	camera: CameraMode;
+	/** Recent errors from the worker, newest last. */
+	errors: readonly string[];
+	/** A one-off message, such as a URL parameter that was ignored. */
+	notice: string | null;
+}
+
+/** Errors kept for display. */
+const MAX_ERRORS = 5;
+
+const zeroCounts = (): Record<OrderStatus, number> => Object.fromEntries(ORDER_STATUSES.map((s) => [s, 0])) as Record<OrderStatus, number>;
+
+export function initialState(): AppState {
+	return {
+		ready: null,
+		clock: { tick: 0, paused: false, speed: 1, actualSpeed: 0 },
+		orders: new Map(),
+		counts: zeroCounts(),
+		stations: [],
+		metrics: null,
+		selection: null,
+		inspect: null,
+		overlays: { paths: false, heat: false },
+		overlay: null,
+		camera: 'orbit',
+		errors: [],
+		notice: null
+	};
+}
+
+const sameRef = (a: EntityRef | null, b: EntityRef | null) => a !== null && b !== null && a.kind === b.kind && a.id === b.id;
+
+/** What a worker message changes. Frames only move the clock; the scene reads their poses from the bridge. */
+export function reduce(state: AppState, message: WorkerMessage): Partial<AppState> {
+	switch (message.type) {
+		case 'ready':
+			return {
+				ready: message,
+				clock: { tick: 0, paused: false, speed: message.scenario.speed, actualSpeed: 0 },
+				orders: new Map(),
+				counts: zeroCounts(),
+				stations: [],
+				metrics: null,
+				selection: null,
+				inspect: null,
+				overlay: null,
+				errors: []
+			};
+		case 'frame':
+			return { clock: { tick: message.tick, paused: message.paused, speed: message.speed, actualSpeed: message.actualSpeed } };
+		case 'diff': {
+			const update: Partial<AppState> = { stations: message.stations, metrics: message.metrics };
+			if (message.orders.length > 0) {
+				const orders = new Map(state.orders);
+				const counts = { ...state.counts };
+				for (const order of message.orders) {
+					const before = orders.get(order.id);
+					if (before) counts[before.status]--;
+					counts[order.status]++;
+					orders.set(order.id, order);
+				}
+				update.orders = orders;
+				update.counts = counts;
+			}
+			return update;
+		}
+		case 'inspect':
+			// A view of something no longer selected arrives late after a new click: drop it.
+			return sameRef(state.selection, message.ref) ? { inspect: message } : {};
+		case 'overlay':
+			return { overlay: message.paths === null && message.heat === null ? null : message };
+		case 'error':
+			return { errors: [...state.errors, message.message].slice(-MAX_ERRORS) };
+	}
+}
+
+export const useApp = create<AppState>()(() => initialState());
+
+export function dispatch(message: WorkerMessage): void {
+	useApp.setState((state) => reduce(state, message));
+}

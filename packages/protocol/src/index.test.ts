@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { isCommand } from './index';
+import {
+	encodeRobots,
+	isCommand,
+	isEntityRef,
+	isScenario,
+	isWorkerMessage,
+	ROBOT_STATES,
+	ROBOT_STRIDE,
+	type RobotFrame,
+	readRobot,
+	robotCount,
+	type Scenario,
+	stateCode
+} from './index';
+
+const SCENARIO: Scenario = { preset: 'small', seed: 42, settings: { robots: 12 }, speed: 1 };
 
 describe('isCommand', () => {
 	it('accepts well-formed commands', () => {
@@ -7,16 +22,85 @@ describe('isCommand', () => {
 		expect(isCommand({ type: 'step', ticks: 5 })).toBe(true);
 		expect(isCommand({ type: 'setSpeed', speed: 2 })).toBe(true);
 		expect(isCommand({ type: 'injectFault', fault: 'stationDown', target: { kind: 'station', id: 1 } })).toBe(true);
+		expect(isCommand({ type: 'load', scenario: SCENARIO })).toBe(true);
+		expect(isCommand({ type: 'select', ref: { kind: 'robot', id: 3 } })).toBe(true);
+		expect(isCommand({ type: 'select', ref: null })).toBe(true);
+		expect(isCommand({ type: 'overlays', paths: true, heat: false })).toBe(true);
 	});
 
 	it('rejects malformed messages', () => {
 		expect(isCommand(null)).toBe(false);
 		expect(isCommand('pause')).toBe(false);
+		expect(isCommand([])).toBe(false);
 		expect(isCommand({ type: 'explode' })).toBe(false);
 		expect(isCommand({ type: 'step', ticks: -1 })).toBe(false);
 		expect(isCommand({ type: 'step', ticks: 1.5 })).toBe(false);
+		expect(isCommand({ type: 'step', ticks: 2 ** 53 })).toBe(false);
 		expect(isCommand({ type: 'setSpeed', multiplier: 2 })).toBe(false);
 		expect(isCommand({ type: 'setSpeed', speed: 0 })).toBe(false);
 		expect(isCommand({ type: 'setSpeed', speed: Number.NaN })).toBe(false);
+		expect(isCommand({ type: 'load', scenario: { ...SCENARIO, preset: 'huge' } })).toBe(false);
+		expect(isCommand({ type: 'load' })).toBe(false);
+		expect(isCommand({ type: 'select', ref: { kind: 'robot' } })).toBe(false);
+		expect(isCommand({ type: 'select', ref: { kind: 'dragon', id: 1 } })).toBe(false);
+		expect(isCommand({ type: 'select' })).toBe(false);
+		expect(isCommand({ type: 'overlays', paths: 1, heat: false })).toBe(false);
+	});
+});
+
+describe('isScenario', () => {
+	it('checks every field', () => {
+		expect(isScenario(SCENARIO)).toBe(true);
+		expect(isScenario({ ...SCENARIO, seed: 1.5 })).toBe(false);
+		expect(isScenario({ ...SCENARIO, settings: null })).toBe(false);
+		expect(isScenario({ ...SCENARIO, speed: 0 })).toBe(false);
+		expect(isScenario({ ...SCENARIO, speed: 1e6 })).toBe(false);
+	});
+
+	it('checks entity refs', () => {
+		expect(isEntityRef({ kind: 'order', id: 1 })).toBe(true);
+		expect(isEntityRef({ kind: 'order', id: '1' })).toBe(false);
+	});
+});
+
+describe('frames', () => {
+	const robots: RobotFrame[] = [
+		{ id: 1, x: 2.5, z: 7, heading: 1.5, lift: 0.25, state: 'moving', battery: 0.5, pod: 12 },
+		{ id: 2, x: 0, z: 0, heading: 0, lift: 0, state: 'faulted', battery: 0, pod: null }
+	];
+
+	it('round-trips robots through the buffer', () => {
+		const buf = encodeRobots(robots);
+		expect(buf.length).toBe(2 * ROBOT_STRIDE);
+		expect(robotCount(buf)).toBe(2);
+		expect([readRobot(buf, 0), readRobot(buf, 1)]).toEqual(robots);
+	});
+
+	it('codes every robot state', () => {
+		for (const state of ROBOT_STATES) expect(ROBOT_STATES[stateCode(state)]).toBe(state);
+	});
+});
+
+describe('isWorkerMessage', () => {
+	it('accepts each message type', () => {
+		const metrics = {};
+		const messages = [
+			{ type: 'ready', engineVersion: '0', scenario: SCENARIO, tickMs: 100, world: {} },
+			{ type: 'frame', tick: 1, paused: false, speed: 1, actualSpeed: 1, robots: new Float32Array(ROBOT_STRIDE) },
+			{ type: 'diff', tick: 1, orders: [], stations: [], metrics },
+			{ type: 'inspect', ref: { kind: 'robot', id: 1 }, view: null, timeline: [] },
+			{ type: 'overlay', paths: null, heat: new Uint16Array(4), horizonTicks: 300 },
+			{ type: 'error', message: 'boom' }
+		];
+		for (const m of messages) expect(isWorkerMessage(m), m.type).toBe(true);
+	});
+
+	it('rejects malformed ones', () => {
+		expect(isWorkerMessage({ type: 'nope' })).toBe(false);
+		expect(isWorkerMessage({ type: 'frame', tick: 1, robots: new Float32Array(3) })).toBe(false);
+		expect(isWorkerMessage({ type: 'frame', tick: 1, robots: [1, 2] })).toBe(false);
+		expect(isWorkerMessage({ type: 'overlay', paths: [], heat: null })).toBe(false);
+		expect(isWorkerMessage({ type: 'error' })).toBe(false);
+		expect(isWorkerMessage({ type: 'inspect', ref: null, timeline: [] })).toBe(false);
 	});
 });

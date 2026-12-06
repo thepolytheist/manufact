@@ -1,0 +1,22 @@
+/**
+ * The simulation worker: a thin shell around `Runner`. Messages go to the runner, and a timer
+ * loop lets it run ticks and post what is due. Everything worth testing lives in runner.ts.
+ */
+import { Runner } from './runner';
+
+/** Wall ms between loops. The runner paces ticks itself; this only bounds how stale a frame gets. */
+const LOOP_MS = 8;
+
+const scope = self as unknown as Worker;
+const runner = new Runner({
+	post: (message, transfer) => scope.postMessage(message, transfer ?? []),
+	now: () => performance.now()
+});
+
+scope.onmessage = (event: MessageEvent) => runner.handle(event.data);
+
+function loop(): void {
+	runner.loop();
+	setTimeout(loop, LOOP_MS);
+}
+loop();

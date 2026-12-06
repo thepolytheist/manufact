@@ -1,0 +1,71 @@
+import { ROBOT_STRIDE } from '@manufact/protocol';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { Bridge, type WorkerLike } from './bridge';
+import { initialState, useApp } from './store';
+
+function fakeWorker() {
+	const sent: unknown[] = [];
+	const worker: WorkerLike = { postMessage: (m) => sent.push(m), onmessage: null, terminate: () => {} };
+	return { worker, sent, emit: (data: unknown) => worker.onmessage?.({ data } as MessageEvent) };
+}
+
+const frame = (tick: number, paused = false) => ({
+	type: 'frame',
+	tick,
+	paused,
+	speed: 1,
+	actualSpeed: 1,
+	robots: new Float32Array(ROBOT_STRIDE)
+});
+
+describe('Bridge', () => {
+	beforeEach(() => useApp.setState(initialState()));
+
+	it('keeps the last two frames for interpolation', () => {
+		let now = 0;
+		const { worker, emit } = fakeWorker();
+		const bridge = new Bridge(worker, () => now);
+		emit(frame(1));
+		now = 33;
+		emit(frame(2));
+		now = 66;
+		emit(frame(3));
+		expect(bridge.frames.prev).toMatchObject({ tick: 2, at: 33 });
+		expect(bridge.frames.curr).toMatchObject({ tick: 3, at: 66 });
+	});
+
+	it('throttles clock updates, except for a pause', () => {
+		let now = 0;
+		const { worker, emit } = fakeWorker();
+		new Bridge(worker, () => now);
+		emit(frame(1));
+		now = 30;
+		emit(frame(2));
+		expect(useApp.getState().clock.tick).toBe(1);
+		now = 40;
+		emit(frame(3, true));
+		expect(useApp.getState().clock).toMatchObject({ tick: 3, paused: true });
+		now = 200;
+		emit(frame(4, true));
+		expect(useApp.getState().clock.tick).toBe(4);
+	});
+
+	it('sends selections and overlays, and records them', () => {
+		const { worker, sent } = fakeWorker();
+		const bridge = new Bridge(worker);
+		bridge.select({ kind: 'pod', id: 3 });
+		bridge.setOverlays({ paths: true, heat: false });
+		expect(sent).toEqual([
+			{ type: 'select', ref: { kind: 'pod', id: 3 } },
+			{ type: 'overlays', paths: true, heat: false }
+		]);
+		expect(useApp.getState()).toMatchObject({ selection: { kind: 'pod', id: 3 }, overlays: { paths: true, heat: false } });
+	});
+
+	it('reports a malformed message instead of applying it', () => {
+		const { worker, emit } = fakeWorker();
+		new Bridge(worker);
+		emit({ type: 'frame', robots: 'nope' });
+		expect(useApp.getState().errors).toEqual([expect.stringContaining('malformed')]);
+	});
+});
