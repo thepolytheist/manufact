@@ -1,6 +1,6 @@
 import { gridSize } from '@manufact/layouts';
 import { describe, expect, it } from 'vitest';
-import { sceneConfig } from './scene';
+import { sceneConfig } from './framing';
 
 const distance = ([x, y, z]: [number, number, number]) => Math.hypot(x, y, z);
 
