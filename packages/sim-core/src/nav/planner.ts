@@ -91,6 +91,8 @@ export class CooperativeAStar implements PathPlanner {
 		const { robotId, kin, mode } = req;
 		const startIv = reservations.safeInterval(req.from, req.now, robotId);
 		if (!startIv) return null;
+		// Someone rests on the goal with no end planned: it can never be ours to stop on.
+		if (reservations.at(goal).some((r) => r.robotId !== robotId && r.to === null)) return null;
 
 		const turnT = turnTicks(1, kin, tickMs);
 		const msPerCell = ((layout.cellSize / kin.maxSpeed) * 1000) / tickMs;
@@ -197,6 +199,6 @@ export class CooperativeAStar implements PathPlanner {
 			if (seg) segments.push(seg);
 		}
 		segments.reverse();
-		return { from: req.from, start: req.now, segments, goal, end };
+		return { from: req.from, heading: req.heading, start: req.now, segments, goal, end };
 	}
 }

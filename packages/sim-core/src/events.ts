@@ -7,7 +7,7 @@
  */
 import type { SimCommand } from './commands';
 import { cloneJson, deepFreeze } from './json';
-import type { EntityKind, EntityRef, FaultType, OrderStatus } from './model';
+import type { EntityKind, EntityRef, FaultType, OrderStatus, TaskKind } from './model';
 
 /** Payload of each event type. Add a type here and `SimEvent` and `emit` pick it up. */
 export interface EventPayloads {
@@ -21,6 +21,22 @@ export interface EventPayloads {
 	FaultInjected: { fault: FaultType };
 	FaultCleared: { fault: FaultType };
 	OrderShipped: Record<string, never>;
+	TaskCreated: { kind: TaskKind };
+	TaskAssigned: { kind: TaskKind };
+	TaskCompleted: { kind: TaskKind };
+	/** A robot gave a task back unfinished, e.g. to go and charge. */
+	TaskReleased: { kind: TaskKind; reason: string };
+	PodLifted: Record<string, never>;
+	PodLowered: Record<string, never>;
+	ChargingStarted: { battery: number };
+	ChargingFinished: { battery: number };
+	BatteryDepleted: Record<string, never>;
+	/** A robot has failed to find a path for a while. */
+	RobotStuck: { sinceTick: number };
+	/** Robots waiting on each other in a cycle. */
+	DeadlockDetected: { robots: number[] };
+	/** A robot was sent out of another's way. */
+	RobotYielded: { forRobot: number };
 }
 
 export type EventType = keyof EventPayloads;

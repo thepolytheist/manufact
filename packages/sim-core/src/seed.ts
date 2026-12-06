@@ -9,6 +9,7 @@ import type { Rng } from './rng';
 import { kinematicsFrom } from './robots/kinematics';
 import { type SimSettings, validateSettings } from './settings';
 import { insert } from './store';
+import { parkingSpots } from './tasks/spots';
 
 const POD_FACES = 4;
 const MAX_BIN_QTY = 20;
@@ -39,7 +40,7 @@ export function seedWorld(world: World, layout: Layout, settings: SimSettings, r
 		const faces: PodFace[] = Array.from({ length: POD_FACES }, () => ({
 			bins: Array.from({ length: settings.binsPerFace }, () => ({ skuId: null, qty: 0 }))
 		}));
-		const pod = insert(world.pod, { home, cell: home, faces });
+		const pod = insert(world.pod, { home, cell: home, carriedBy: null, faces });
 		faces.forEach((face, f) => {
 			face.bins.forEach((bin, b) => {
 				if (!rng.chance(settings.binFill)) return;
@@ -55,6 +56,11 @@ export function seedWorld(world: World, layout: Layout, settings: SimSettings, r
 	const highway = layout.zones.flatMap((zone, i) => (zone === 'highway' ? [{ x: i % layout.width, z: Math.floor(i / layout.width) }] : []));
 	const starts = [...layout.chargers, ...highway];
 	if (settings.robots > starts.length) throw new RangeError(`layout has room for ${starts.length} robots, asked for ${settings.robots}`);
+	// Robots wait for work off the highway: on a parking spot or a charger.
+	const restPlaces = parkingSpots(layout).length + layout.chargers.length;
+	if (settings.robots > restPlaces) {
+		throw new RangeError(`layout has ${restPlaces} parking spots and chargers, too few for ${settings.robots} robots`);
+	}
 	for (let i = 0; i < settings.robots; i++) {
 		const cell = starts[i]!;
 		const charger = chargers[i];
@@ -66,7 +72,12 @@ export function seedWorld(world: World, layout: Layout, settings: SimSettings, r
 			battery: robotRng.int(60, 100) / 100,
 			podId: null,
 			kin: kinematicsFrom(settings),
-			odometer: 0
+			odometer: 0,
+			taskId: null,
+			plan: null,
+			busyUntil: null,
+			retryAt: 0,
+			stuckSince: null
 		});
 		if (charger) charger.robotId = robot.id;
 	}

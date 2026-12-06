@@ -57,7 +57,7 @@ describe('CooperativeAStar', () => {
 		const p = plan(layout, new Reservations(layout), 1, { x: 0, z: 0 }, 0, [{ x: 0, z: 2 }]) as Plan;
 		expect(p.segments.map((s) => s.kind)).toEqual(['turn', 'turn', 'run']);
 		expect(p.end).toBe(turnTicks(2, kin, tickMs) + (runTicks(2, 1, kin, tickMs)[2] as number));
-		expect(poseAt(p, 0, p.end)).toMatchObject({ cell: { x: 0, z: 2 }, heading: 2, moving: false });
+		expect(poseAt(p, p.end)).toMatchObject({ cell: { x: 0, z: 2 }, heading: 2, moving: false });
 	});
 
 	it('keeps head-on robots apart', () => {

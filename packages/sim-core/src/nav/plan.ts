@@ -18,6 +18,8 @@ export type Segment =
 
 export interface Plan {
 	from: Cell;
+	/** Heading at `from` when the plan starts. */
+	heading: Heading;
 	/** The tick it was made. The robot rests on `from` until its first segment. */
 	start: number;
 	segments: Segment[];
@@ -57,8 +59,9 @@ export function occupancy(plan: Plan): Occupancy[] {
 }
 
 /** Where a robot following `plan` is at `tick`: the last cell centre it reached, and its heading. */
-export function poseAt(plan: Plan, heading: Heading, tick: number): { cell: Cell; heading: Heading; moving: boolean; turning: boolean } {
+export function poseAt(plan: Plan, tick: number): { cell: Cell; heading: Heading; moving: boolean; turning: boolean } {
 	let cell = plan.from;
+	let heading = plan.heading;
 	for (const seg of plan.segments) {
 		if (seg.kind === 'turn') {
 			if (tick < seg.start) return { cell, heading, moving: false, turning: false };

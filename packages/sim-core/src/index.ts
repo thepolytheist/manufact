@@ -10,9 +10,12 @@ import { hashValue } from './hash';
 import { applyCommand, assertCommand } from './intake';
 import { cloneJson } from './json';
 import { createWorld, type World } from './model';
+import { CooperativeAStar, type PathPlanner } from './nav/planner';
 import { Rng, type RngState } from './rng';
 import { seedWorld } from './seed';
 import { DEFAULT_SETTINGS, type SimSettings, validateSettings } from './settings';
+import { runSystems } from './systems';
+import { ALLOCATORS, type TaskAllocator } from './tasks/allocator';
 
 export * from './clock';
 export * from './commands';
@@ -28,6 +31,7 @@ export * from './robots/kinematics';
 export * from './seed';
 export * from './settings';
 export * from './store';
+export * from './tasks/allocator';
 
 /** Version of the simulation engine, recorded in scenarios and replays. */
 export const ENGINE_VERSION = '0.1.0';
@@ -55,6 +59,10 @@ export interface SimOptions {
 	settings?: Partial<SimSettings>;
 	/** A command log to replay: each command is applied at its recorded tick. */
 	replay?: readonly CommandRecord[];
+	/** Use this task allocator instead of the one the `allocator` setting names. */
+	allocator?: TaskAllocator;
+	/** Use this path planner instead of cooperative A*. */
+	planner?: PathPlanner;
 }
 
 export interface Sim {
@@ -170,8 +178,12 @@ export function createSim(options: SimOptions = {}): Sim {
 		for (; live > 0 && pending.length > 0; live--) applyCommand(state, events, pending.shift() as SimCommand);
 	}
 
+	const planner = options.planner ?? new CooperativeAStar();
 	function runTick(): void {
-		// M2 onwards: run the systems here, in their fixed order.
+		if (state.layout) {
+			const allocator = options.allocator ?? (ALLOCATORS[state.settings.allocator] as TaskAllocator);
+			runSystems({ state, events, layout: state.layout, now: state.clock.tick, planner, allocator });
+		}
 		state.clock.tick++;
 	}
 

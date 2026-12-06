@@ -25,6 +25,7 @@ describe('Reservations', () => {
 	it('holds consecutive cells with overlap while driving, and the goal forever', () => {
 		const plan: Plan = {
 			from: { x: 0, z: 0 },
+			heading: 1,
 			start: 0,
 			segments: [
 				{
