@@ -35,6 +35,11 @@ export interface StationSpot {
 	exit: Cell[];
 }
 
+/**
+ * A floor plan. Treat a layout as immutable once built: the sim caches what it derives from one
+ * (parking spots, the movement graph) per layout object, so editing its arrays in place would
+ * leave those caches stale. To change a floor, build a new layout.
+ */
 export interface Layout {
 	width: number;
 	depth: number;

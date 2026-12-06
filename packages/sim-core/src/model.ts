@@ -90,6 +90,10 @@ export interface InventoryRecord {
 	face: number;
 	bin: number;
 	qty: number;
+	/** Units promised to released orders and not picked yet. Never more than `qty`. */
+	reserved: number;
+	/** When the system last saw the bin run out (qty 0), for restocking; null while stocked. */
+	emptySince: number | null;
 }
 
 export type OrderStatus = 'pending' | 'allocated' | 'picking' | 'packing' | 'shipped' | 'exception';

@@ -4,6 +4,7 @@
  * `RUNTIME_RANGES`; seeding and the command validator both check against it.
  */
 import type { Picker } from './model';
+import { isSkew, MAX_SKU_SKEW } from './orders/popularity';
 
 /** Settings that may change mid-run. World-shaping settings (fleet size, catalog) apply only at the start. */
 export interface RuntimeSettings {
@@ -42,6 +43,11 @@ export interface RuntimeSettings {
 	podVisitsPerHour: number;
 	/** Placeholder pick time: how long a pod stays at a station, ms. */
 	stationDwellMs: number;
+
+	/** Zipf exponent of SKU popularity: 0 is uniform, higher favours the top SKUs. A multiple of 0.5 in [0, 3]. */
+	skuSkew: number;
+	/** Placeholder for inbound (M9): an empty bin on a pod at home is refilled after this long, ms. */
+	restockMs: number;
 }
 
 export interface SimSettings extends RuntimeSettings {
@@ -75,10 +81,18 @@ export const DEFAULT_SETTINGS: SimSettings = {
 	chargeTarget: 0.95,
 	allocator: 'greedy',
 	podVisitsPerHour: 300,
-	stationDwellMs: 8000
+	stationDwellMs: 8000,
+	skuSkew: 1,
+	restockMs: 600_000
 };
 
-type NumericRuntime = { [K in keyof RuntimeSettings]: RuntimeSettings[K] extends number ? K : never }[keyof RuntimeSettings];
+/** Numeric settings checked by their own rule rather than a range. */
+type SpecialNumeric = 'skuSkew';
+
+type NumericRuntime = Exclude<
+	{ [K in keyof RuntimeSettings]: RuntimeSettings[K] extends number ? K : never }[keyof RuntimeSettings],
+	SpecialNumeric
+>;
 
 /** Allowed range of each numeric runtime setting: [min, max], and whether min itself is allowed. */
 export const RUNTIME_RANGES: Record<NumericRuntime, { min: number; max: number; minInclusive: boolean }> = {
@@ -94,7 +108,8 @@ export const RUNTIME_RANGES: Record<NumericRuntime, { min: number; max: number; 
 	chargeThreshold: { min: 0, max: 1, minInclusive: true },
 	chargeTarget: { min: 0, max: 1, minInclusive: false },
 	podVisitsPerHour: { min: 0, max: 100_000, minInclusive: true },
-	stationDwellMs: { min: 0, max: 3_600_000, minInclusive: true }
+	stationDwellMs: { min: 0, max: 3_600_000, minInclusive: true },
+	restockMs: { min: 0, max: 86_400_000, minInclusive: true }
 };
 
 /** Allocator names `allocator` may take. The allocators themselves live in tasks/allocator.ts. */
@@ -112,6 +127,7 @@ export function runtimeSettingProblem(key: string, value: unknown): string | nul
 	}
 	if (key === 'allocator')
 		return typeof value === 'string' && ALLOCATOR_NAMES.includes(value) ? null : `must be one of ${ALLOCATOR_NAMES.join(', ')}`;
+	if (key === 'skuSkew') return isSkew(value) ? null : `must be a multiple of 0.5 in [0, ${MAX_SKU_SKEW}]`;
 	if (!Object.hasOwn(RUNTIME_RANGES, key)) return 'is not a runtime setting';
 	const { min, max, minInclusive } = RUNTIME_RANGES[key as NumericRuntime];
 	const ok = typeof value === 'number' && Number.isFinite(value) && (minInclusive ? value >= min : value > min) && value <= max;
@@ -127,7 +143,7 @@ export function validateSettings(s: SimSettings): void {
 	positiveInt('skus', s.skus);
 	positiveInt('binsPerFace', s.binsPerFace);
 	if (!(s.binFill >= 0 && s.binFill <= 1)) throw new RangeError(`binFill must be in [0, 1], got ${s.binFill}`);
-	for (const key of [...Object.keys(RUNTIME_RANGES), 'picker', 'pickers', 'allocator']) {
+	for (const key of [...Object.keys(RUNTIME_RANGES), 'picker', 'pickers', 'allocator', 'skuSkew']) {
 		const problem = runtimeSettingProblem(key, s[key as keyof RuntimeSettings]);
 		if (problem) throw new RangeError(`${key} ${problem}, got ${JSON.stringify(s[key as keyof RuntimeSettings])}`);
 	}

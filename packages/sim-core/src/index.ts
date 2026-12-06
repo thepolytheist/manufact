@@ -26,6 +26,7 @@ export * from './nav/graph';
 export * from './nav/plan';
 export * from './nav/planner';
 export * from './nav/reservations';
+export * from './orders/popularity';
 export * from './rng';
 export * from './robots/kinematics';
 export * from './seed';
@@ -35,7 +36,7 @@ export * from './tasks/allocator';
 export * from './tasks/spots';
 
 /** Version of the simulation engine, recorded in scenarios and replays. */
-export const ENGINE_VERSION = '0.2.0';
+export const ENGINE_VERSION = '0.3.0';
 
 /** Everything that defines a run at a given tick. Plain JSON: clone it, post it, save it. */
 export interface SimState {

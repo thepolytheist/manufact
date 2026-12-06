@@ -10,6 +10,7 @@ import { resolveDeadlocks } from './deadlock';
 import { demand } from './demand';
 import { move } from './motion';
 import { planPaths } from './planning';
+import { restock } from './restock';
 
 export type { SystemContext } from './context';
 
@@ -22,4 +23,5 @@ export function runSystems(ctx: SystemContext): void {
 	resolveDeadlocks(ctx);
 	move(ctx);
 	chargeEnergy(ctx);
+	restock(ctx);
 }

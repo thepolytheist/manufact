@@ -239,7 +239,7 @@ X.X.T>Q^X.X.
 		const sim = createSim({
 			seed: 2,
 			layout: loop,
-			settings: { robots: 2, podVisitsPerHour: 0, chargeThreshold: 0.8, idleDrainPerHour: 1 }
+			settings: { robots: 2, skus: 5, podVisitsPerHour: 0, chargeThreshold: 0.8, idleDrainPerHour: 1 }
 		});
 		sim.step(36_000 * 2);
 		expect(sim.events.ofType('BatteryDepleted')).toEqual([]);

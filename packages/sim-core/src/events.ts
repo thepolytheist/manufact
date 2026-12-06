@@ -37,6 +37,8 @@ export interface EventPayloads {
 	DeadlockDetected: { robots: number[] };
 	/** A robot was sent out of another's way. */
 	RobotYielded: { forRobot: number };
+	/** Placeholder inbound: an empty bin was refilled. */
+	BinRestocked: { inventoryId: number; qty: number };
 }
 
 export type EventType = keyof EventPayloads;
