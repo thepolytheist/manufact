@@ -4,39 +4,14 @@
  * slotting by SKU popularity.
  */
 import type { Layout } from '@manufact/layouts';
-import type { Picker, PodFace, World } from './model';
+import type { PodFace, World } from './model';
 import type { Rng } from './rng';
+import { kinematicsFrom } from './robots/kinematics';
+import { type SimSettings, validateSettings } from './settings';
 import { insert } from './store';
-
-export interface SimSettings {
-	/** Robots in the fleet. They start on chargers, then on highway cells. */
-	robots: number;
-	/** Distinct SKUs in the catalog. */
-	skus: number;
-	/** Bins on each of a pod's four faces. */
-	binsPerFace: number;
-	/** Fraction of bins stocked at the start. */
-	binFill: number;
-	/** Picker at every pick station, unless `pickers` overrides it per station. */
-	picker: Picker;
-	/** Per-station picker, by station order; missing entries use `picker`. */
-	pickers: Picker[];
-}
-
-export const DEFAULT_SETTINGS: SimSettings = { robots: 10, skus: 500, binsPerFace: 4, binFill: 0.7, picker: 'human', pickers: [] };
 
 const POD_FACES = 4;
 const MAX_BIN_QTY = 20;
-
-export function validateSettings(s: SimSettings): void {
-	const positiveInt = (name: string, v: number) => {
-		if (!Number.isInteger(v) || v < 1) throw new RangeError(`${name} must be a positive integer, got ${v}`);
-	};
-	positiveInt('robots', s.robots);
-	positiveInt('skus', s.skus);
-	positiveInt('binsPerFace', s.binsPerFace);
-	if (!(s.binFill >= 0 && s.binFill <= 1)) throw new RangeError(`binFill must be in [0, 1], got ${s.binFill}`);
-}
 
 /**
  * Fills an empty world from `layout`. `rng` is the 'inventory' stream; robot batteries use
@@ -89,7 +64,9 @@ export function seedWorld(world: World, layout: Layout, settings: SimSettings, r
 			state: charger ? 'charging' : 'idle',
 			// 60–100 % charge, in whole percent so the state stays readable.
 			battery: robotRng.int(60, 100) / 100,
-			podId: null
+			podId: null,
+			kin: kinematicsFrom(settings),
+			odometer: 0
 		});
 		if (charger) charger.robotId = robot.id;
 	}

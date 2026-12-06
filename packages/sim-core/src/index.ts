@@ -11,7 +11,8 @@ import { applyCommand, assertCommand } from './intake';
 import { cloneJson } from './json';
 import { createWorld, type World } from './model';
 import { Rng, type RngState } from './rng';
-import { DEFAULT_SETTINGS, type SimSettings, seedWorld } from './seed';
+import { seedWorld } from './seed';
+import { DEFAULT_SETTINGS, type SimSettings, validateSettings } from './settings';
 
 export * from './clock';
 export * from './commands';
@@ -20,7 +21,9 @@ export * from './hash';
 export * from './model';
 export * from './nav/graph';
 export * from './rng';
+export * from './robots/kinematics';
 export * from './seed';
+export * from './settings';
 export * from './store';
 
 /** Version of the simulation engine, recorded in scenarios and replays. */
@@ -138,6 +141,7 @@ export function createSim(options: SimOptions = {}): Sim {
 		world: createWorld(),
 		commands: []
 	};
+	validateSettings(state.settings);
 	if (state.layout) seedWorld(state.world, state.layout, state.settings, stream(state, 'inventory'), stream(state, 'robots'));
 
 	// Subscriber errors are held until the current call has finished updating the state, then thrown.

@@ -196,6 +196,35 @@ describe('command intake', () => {
 	});
 });
 
+describe('runtime settings', () => {
+	it('copies new kinematics to every robot', () => {
+		const sim = createSim({ layout });
+		sim.enqueue({ type: 'updateSettings', settings: { maxSpeed: 2, turnMs: 900 } });
+		sim.step();
+		for (const robot of rows(sim.state.world.robot)) expect(robot.kin).toMatchObject({ maxSpeed: 2, turnMs: 900 });
+	});
+
+	it('rejects out-of-range values at the door', () => {
+		expect(isSimCommand({ type: 'updateSettings', settings: { maxSpeed: 0 } })).toBe(false);
+		expect(isSimCommand({ type: 'updateSettings', settings: { chargeThreshold: 2 } })).toBe(false);
+		expect(isSimCommand({ type: 'updateSettings', settings: { allocator: 'magic' } })).toBe(false);
+		expect(isSimCommand({ type: 'updateSettings', settings: { robots: 5 } })).toBe(false);
+		expect(isSimCommand({ type: 'updateSettings', settings: { podVisitsPerHour: 0, liftMs: 0 } })).toBe(true);
+	});
+
+	it('refuses a change that only fails once merged, and records nothing', () => {
+		const sim = createSim();
+		sim.enqueue({ type: 'updateSettings', settings: { chargeTarget: 0.2 } });
+		expect(() => sim.step()).toThrow(RangeError);
+		expect(sim.state.settings.chargeTarget).toBe(0.95);
+		expect(sim.state.commands).toEqual([]);
+	});
+
+	it('checks settings when the sim is created', () => {
+		expect(() => createSim({ settings: { accel: -1 } })).toThrow(RangeError);
+	});
+});
+
 describe('replay', () => {
 	const script = (sim: ReturnType<typeof createSim>) => {
 		sim.step(10);

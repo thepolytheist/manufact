@@ -5,14 +5,9 @@
  */
 
 import { isValidSpeed } from './clock';
-import type { EntityKind, EntityRef, FaultType, Picker } from './model';
+import type { EntityKind, EntityRef, FaultType } from './model';
 import { ENTITY_KINDS } from './model';
-
-/** Settings that may change mid-run. World-shaping settings (fleet size, catalog) apply only at the start. */
-export interface RuntimeSettings {
-	picker: Picker;
-	pickers: Picker[];
-}
+import { type RuntimeSettings, runtimeSettingProblem } from './settings';
 
 export type SimCommand =
 	| { type: 'pause' }
@@ -46,7 +41,6 @@ const FAULT_TYPES: ReadonlySet<string> = new Set<FaultType>([
 	'mislabeledItem',
 	'inventoryDiscrepancy'
 ]);
-const PICKERS: ReadonlySet<string> = new Set<Picker>(['human', 'arm']);
 const KINDS: ReadonlySet<string> = new Set<EntityKind>(ENTITY_KINDS);
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -56,16 +50,7 @@ function isRef(v: unknown): v is EntityRef {
 }
 
 function isRuntimeSettings(v: unknown): v is Partial<RuntimeSettings> {
-	if (!isRecord(v)) return false;
-	for (const [key, value] of Object.entries(v)) {
-		if (key === 'picker' && !(typeof value === 'string' && PICKERS.has(value))) return false;
-		// Array.from visits holes too (as undefined), so sparse arrays are rejected; every() would skip them.
-		if (key === 'pickers' && !(Array.isArray(value) && Array.from(value, (p) => typeof p === 'string' && PICKERS.has(p)).every(Boolean))) {
-			return false;
-		}
-		if (key !== 'picker' && key !== 'pickers') return false;
-	}
-	return true;
+	return isRecord(v) && Object.entries(v).every(([key, value]) => runtimeSettingProblem(key, value) === null);
 }
 
 /** Narrows untrusted input (for example a worker message) to a well-formed SimCommand. */

@@ -3,6 +3,7 @@
  * (see store.ts). Systems change entities; they never hold references between ticks, only IDs.
  */
 import type { Cell } from '@manufact/layouts';
+import type { Kinematics } from './robots/kinematics';
 import { createTable, type Table } from './store';
 
 export type { Cell } from '@manufact/layouts';
@@ -22,6 +23,10 @@ export interface Robot {
 	battery: number;
 	/** The pod it is carrying, if any. */
 	podId: number | null;
+	/** Its own speed, acceleration and handling times. Settings set them; faults may change one robot's. */
+	kin: Kinematics;
+	/** Metres driven so far. */
+	odometer: number;
 }
 
 /** One storage slot on a pod face. This is the physical truth; see InventoryRecord for the system's view. */
