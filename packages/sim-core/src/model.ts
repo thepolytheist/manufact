@@ -110,6 +110,8 @@ export interface Station {
 	cell: Cell;
 	/** Waiting cells, from the highway end to the station. */
 	queue: Cell[];
+	/** Cells from the station back to the highway. */
+	exit: Cell[];
 }
 
 export interface Charger {

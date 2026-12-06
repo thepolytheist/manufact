@@ -45,7 +45,13 @@ export function validateSettings(s: SimSettings): void {
 export function seedWorld(world: World, layout: Layout, settings: SimSettings, rng: Rng, robotRng: Rng): void {
 	validateSettings(settings);
 	layout.stations.forEach((spot, i) => {
-		insert(world.station, { kind: 'pick', picker: settings.pickers[i] ?? settings.picker, cell: spot.cell, queue: spot.queue });
+		insert(world.station, {
+			kind: 'pick',
+			picker: settings.pickers[i] ?? settings.picker,
+			cell: spot.cell,
+			queue: spot.queue,
+			exit: spot.exit
+		});
 	});
 	for (const cell of layout.chargers) insert(world.charger, { cell, robotId: null });
 

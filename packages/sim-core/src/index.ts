@@ -18,6 +18,7 @@ export * from './commands';
 export * from './events';
 export * from './hash';
 export * from './model';
+export * from './nav/graph';
 export * from './rng';
 export * from './seed';
 export * from './store';
@@ -30,6 +31,8 @@ export interface SimState {
 	engineVersion: string;
 	seed: number;
 	settings: SimSettings;
+	/** The floor, or null for an empty world. Robots navigate it. */
+	layout: Layout | null;
 	clock: ClockState;
 	/** Positions of the named random streams in use. */
 	rng: Record<string, RngState>;
@@ -129,12 +132,13 @@ export function createSim(options: SimOptions = {}): Sim {
 		engineVersion: ENGINE_VERSION,
 		seed,
 		settings: { ...DEFAULT_SETTINGS, ...options.settings },
+		layout: options.layout ? cloneJson(options.layout) : null,
 		clock: createClock(options.tickMs ?? DEFAULT_TICK_MS),
 		rng: {},
 		world: createWorld(),
 		commands: []
 	};
-	if (options.layout) seedWorld(state.world, options.layout, state.settings, stream(state, 'inventory'), stream(state, 'robots'));
+	if (state.layout) seedWorld(state.world, state.layout, state.settings, stream(state, 'inventory'), stream(state, 'robots'));
 
 	// Subscriber errors are held until the current call has finished updating the state, then thrown.
 	const listenerErrors: unknown[] = [];
