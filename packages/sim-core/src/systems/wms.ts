@@ -38,6 +38,10 @@ export function wms(ctx: SystemContext): void {
 
 const available = (r: InventoryRecord): number => r.qty - r.reserved;
 
+/** Most urgent first: higher priority, then earlier cutoff, then older. Release and scheduling share it. */
+const urgency = (a: Order, b: Order): number =>
+	b.priority - a.priority || (a.cutoffTick ?? Number.POSITIVE_INFINITY) - (b.cutoffTick ?? Number.POSITIVE_INFINITY) || a.id - b.id;
+
 // Records never come or go after seeding, so the SKU index is derived once per inventory table.
 const indexCache = new WeakMap<World['inventory'], { nextId: number; bySku: Map<number, number[]> }>();
 
@@ -72,10 +76,7 @@ function release(ctx: SystemContext): void {
 		if ((o.status === 'allocated' || o.status === 'picking') && o.stationId !== null)
 			open.set(o.stationId, (open.get(o.stationId) ?? 0) + 1);
 	}
-	pending.sort(
-		(a, b) =>
-			b.priority - a.priority || (a.cutoffTick ?? Number.POSITIVE_INFINITY) - (b.cutoffTick ?? Number.POSITIVE_INFINITY) || a.id - b.id
-	);
+	pending.sort(urgency);
 	const index = skuIndex(world);
 	const trips = tripsByPod(world);
 	// Pods with no trip yet that orders released this tick have booked, and their station:
@@ -138,8 +139,11 @@ function release(ctx: SystemContext): void {
 function schedule(ctx: SystemContext): void {
 	const { world } = ctx.state;
 	const trips = tripsByPod(world);
-	for (const order of rows(world.order)) {
-		if (order.status !== 'allocated' && order.status !== 'picking') continue;
+	// In the order release used, so a pod's new trip goes where its most urgent orders were sent.
+	const open = rows(world.order)
+		.filter((o) => o.status === 'allocated' || o.status === 'picking')
+		.sort(urgency);
+	for (const order of open) {
 		order.lines.forEach((line, li) => {
 			for (const alloc of line.allocs) {
 				if (alloc.scheduled) continue;

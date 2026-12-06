@@ -72,6 +72,21 @@ describe('WMS', () => {
 		expect(trips[0]?.picks.map((p) => p.orderId)).toEqual([first.id, second.id]);
 	});
 
+	it('sends a shared pod to the station of its most urgent orders, whatever their ids', () => {
+		const sim = createSim({ seed: 3, layout, settings: { ordersPerHour: 0, slotsPerStation: 2 } });
+		const { sku, record } = singleBinSku(sim);
+		expect(record.qty).toBeGreaterThanOrEqual(3);
+		const low = addOrder(sim, [{ skuId: sku, qty: 1 }]);
+		const urgent = [addOrder(sim, [{ skuId: sku, qty: 1 }], 1), addOrder(sim, [{ skuId: sku, qty: 1 }], 1)];
+		sim.step();
+		expect(urgent[1]?.stationId).toBe(urgent[0]?.stationId);
+		expect(low.stationId).not.toBe(urgent[0]?.stationId);
+		const trips = rows(sim.state.world.task).filter((t) => t.kind === 'fetchPod');
+		expect(trips).toHaveLength(1);
+		expect(trips[0]?.stationId).toBe(urgent[0]?.stationId);
+		expect(trips[0]?.picks.map((p) => p.orderId)).toEqual(urgent.map((o) => o.id));
+	});
+
 	describe('a trip whose robot has faulted', () => {
 		/** Releases an order for `sku`, lets its robot set off, then faults the robot. */
 		function stallTrip(sim: Sim, sku: number) {
