@@ -39,6 +39,8 @@ function scene(a: { at: Cell; goal: Cell | null }, b: { at: Cell; goal: Cell | n
 				chargerId: null,
 				spot: goal,
 				picks: [],
+				pickDue: null,
+				graspFails: 0,
 				createdTick: 0
 			});
 			robot.taskId = task.id;

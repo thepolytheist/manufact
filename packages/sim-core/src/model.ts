@@ -254,6 +254,10 @@ export interface Task {
 	spot: Cell | null;
 	/** fetchPod: the picks to make at the station, in the order they were added. */
 	picks: Pick[];
+	/** fetchPod at the station: when the pick (or grasp attempt) under way ends; null between picks. */
+	pickDue: number | null;
+	/** fetchPod at the station: failed grasp attempts on the current pick. */
+	graspFails: number;
 	createdTick: number;
 }
 

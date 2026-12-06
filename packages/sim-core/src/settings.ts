@@ -43,8 +43,18 @@ export interface RuntimeSettings {
 	slotsPerStation: number;
 	/** Conveyor time from a pick station to packing, ms. */
 	conveyorMs: number;
-	/** Placeholder pick time: how long a pod stays at a station, ms. */
-	stationDwellMs: number;
+	/** Average time a human takes for one pick, ms. */
+	humanPickMs: number;
+	/** Chance a human pick puts one unit too many or too few in the tote. */
+	humanErrorRate: number;
+	/** Time of one robotic-arm grasp attempt, ms. */
+	armCycleMs: number;
+	/** Chance an arm grasp attempt fails. */
+	graspFailRate: number;
+	/** Grasp attempts an arm retries after a failure before giving up on the pick. */
+	maxGraspRetries: number;
+	/** Spread of service times around their mean: 0.4 means ±40 % at the extremes. */
+	serviceSpread: number;
 
 	/** Orders arriving per hour, on average (a Poisson process). */
 	ordersPerHour: number;
@@ -96,7 +106,12 @@ export const DEFAULT_SETTINGS: SimSettings = {
 	allocator: 'greedy',
 	slotsPerStation: 8,
 	conveyorMs: 60_000,
-	stationDwellMs: 8000,
+	humanPickMs: 6000,
+	humanErrorRate: 0.002,
+	armCycleMs: 4000,
+	graspFailRate: 0.03,
+	maxGraspRetries: 3,
+	serviceSpread: 0.4,
 	ordersPerHour: 240,
 	meanLinesPerOrder: 1.8,
 	maxLinesPerOrder: 10,
@@ -131,7 +146,12 @@ export const RUNTIME_RANGES: Record<NumericRuntime, { min: number; max: number; 
 	chargeTarget: { min: 0, max: 1, minInclusive: false },
 	slotsPerStation: { min: 1, max: 100, minInclusive: true },
 	conveyorMs: { min: 0, max: 3_600_000, minInclusive: true },
-	stationDwellMs: { min: 0, max: 3_600_000, minInclusive: true },
+	humanPickMs: { min: 0, max: 600_000, minInclusive: true },
+	humanErrorRate: { min: 0, max: 1, minInclusive: true },
+	armCycleMs: { min: 0, max: 600_000, minInclusive: true },
+	graspFailRate: { min: 0, max: 1, minInclusive: true },
+	maxGraspRetries: { min: 0, max: 100, minInclusive: true },
+	serviceSpread: { min: 0, max: 1, minInclusive: true },
 	restockMs: { min: 0, max: 86_400_000, minInclusive: true },
 	ordersPerHour: { min: 0, max: 100_000, minInclusive: true },
 	meanLinesPerOrder: { min: 1, max: 100, minInclusive: true },
@@ -143,7 +163,7 @@ export const RUNTIME_RANGES: Record<NumericRuntime, { min: number; max: number; 
 };
 
 /** Numeric runtime settings that must be whole numbers. */
-const INTEGER_SETTINGS: ReadonlySet<string> = new Set<NumericRuntime>(['maxLinesPerOrder', 'slotsPerStation']);
+const INTEGER_SETTINGS: ReadonlySet<string> = new Set<NumericRuntime>(['maxLinesPerOrder', 'slotsPerStation', 'maxGraspRetries']);
 
 /** Allocator names `allocator` may take. The allocators themselves live in tasks/allocator.ts. */
 export const ALLOCATOR_NAMES: readonly string[] = ['greedy'];

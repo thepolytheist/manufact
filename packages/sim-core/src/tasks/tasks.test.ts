@@ -159,6 +159,8 @@ describe('charging policy', () => {
 			chargerId: null,
 			spot: null,
 			picks: [],
+			pickDue: null,
+			graspFails: 0,
 			createdTick: 0
 		});
 		if (phase === 'toStation') {
@@ -217,6 +219,8 @@ describe('charging policy', () => {
 			chargerId: charger.id,
 			spot: null,
 			picks: [],
+			pickDue: null,
+			graspFails: 0,
 			createdTick: 0
 		});
 		robot.taskId = task.id;

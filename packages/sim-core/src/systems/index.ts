@@ -11,6 +11,7 @@ import { move } from './motion';
 import { generateOrders } from './orders';
 import { planPaths } from './planning';
 import { restock } from './restock';
+import { pickAtStations } from './stations';
 import { wms } from './wms';
 
 export type { SystemContext } from './context';
@@ -21,6 +22,7 @@ export function runSystems(ctx: SystemContext): void {
 	chargingPolicy(ctx);
 	allocate(ctx);
 	progress(ctx);
+	pickAtStations(ctx);
 	planPaths(ctx);
 	resolveDeadlocks(ctx);
 	move(ctx);

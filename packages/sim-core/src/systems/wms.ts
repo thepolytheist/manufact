@@ -154,6 +154,8 @@ function newTrip(ctx: SystemContext, order: Order, podId: number, pick: Task['pi
 		chargerId: null,
 		spot: null,
 		picks: [pick],
+		pickDue: null,
+		graspFails: 0,
 		createdTick: ctx.now
 	});
 	const pod = { kind: 'pod' as const, id: podId };
