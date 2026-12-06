@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useState } from 'react';
+import { type KeyboardEvent, useEffect, useState } from 'react';
 import { bridge } from '../state/bridge';
 import { useApp } from '../state/store';
 import { formatClock } from './format';
@@ -16,13 +16,19 @@ export function Timeline() {
 	const stopped = useApp((s) => s.stopped);
 	/** Where the thumb is while being dragged, before the seek is sent. */
 	const [drag, setDrag] = useState<number | null>(null);
+	/** The last seek sent, until the worker reports it: keys pressed meanwhile move on from it. */
+	const [sent, setSent] = useState<number | null>(null);
+	useEffect(() => {
+		if (sent !== null && clock.seekTarget === sent) setSent(null);
+	}, [sent, clock.seekTarget]);
 	if (!ready || stopped) return null;
 	const { tickMs } = ready;
 	const minute = Math.max(1, Math.round(60_000 / tickMs));
 	const head = Math.max(clock.head, Math.floor(clock.tick));
-	const at = drag ?? clock.seekTarget ?? Math.floor(clock.tick);
+	const at = drag ?? sent ?? clock.seekTarget ?? Math.floor(clock.tick);
 	const seek = (tick: number) => {
 		setDrag(null);
+		setSent(tick);
 		bridge().send({ type: 'seek', tick });
 	};
 	const onKey = (e: KeyboardEvent<HTMLInputElement>) => {

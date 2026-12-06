@@ -147,6 +147,11 @@ test('the replay scrubber goes back in the run, and Live returns to the head', a
 	await expect(clock).toHaveText(/00:00:00$/);
 	await page.keyboard.press('ArrowRight');
 	await expect(clock).toHaveText(/00:01:00$/);
+	// Keys pressed before a seek lands move on from its target, not from where the run was.
+	await page.keyboard.press('Home');
+	await page.keyboard.press('ArrowRight');
+	await page.keyboard.press('ArrowRight');
+	await expect(clock).toHaveText(/00:02:00$/);
 	await expect(page.getByText('Replay · a change here branches the run')).toBeVisible();
 	// The recording keeps its length while replaying.
 	expect(Number(await scrubber.getAttribute('max'))).toBe(head);

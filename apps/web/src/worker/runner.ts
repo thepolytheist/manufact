@@ -323,12 +323,16 @@ export class Runner {
 	private seek(sim: Sim, tick: number): void {
 		const target = Math.min(Math.max(0, tick), this.recorder.head);
 		const id = ++this.seeks;
+		// Leaving the head: keep its hash, so a replay exported from anywhere is checked to its end.
+		if (!this.behind(sim)) this.recorder.checkpoint(sim.state.clock.tick, sim.hash());
 		// Play state carries over: the transport takes over from wherever it was.
 		const { paused, speed } = this.play(sim);
 		this.transport = { playing: !paused, speed };
 		this.replaying = true;
 		this.owed = 0;
 		this.seeking = { target, id, ready: false };
+		// Tell the page at once, so it moves on from the target rather than from where the run was.
+		this.postFrame();
 		const snapshot = this.recorder.nearest(target);
 		const now = sim.state.clock.tick;
 		// Stepping on from here is cheaper than restoring when no snapshot is closer.
@@ -503,7 +507,8 @@ export class Runner {
 			this.notice(`Replay diverged at ${formatClock(tick, tickMs)}: this run doesn't reproduce the recording.`);
 		} else if (verify.checked.size === verify.total) {
 			this.verify = null;
-			this.notice(`Replay verified: all ${verify.total} checkpoints match the recording.`);
+			const which = verify.total === 1 ? 'its one checkpoint matches' : `all ${verify.total} checkpoints match`;
+			this.notice(`Replay verified: ${which} the recording.`);
 		}
 	}
 

@@ -605,6 +605,13 @@ describe('Runner seeking', () => {
 		expect(sim().state.settings.ordersPerHour).toBe(100);
 	});
 
+	it('reports a seek in a frame as soon as it starts', { timeout: 60_000 }, async () => {
+		const { runner, of } = await recorded();
+		const frames = of('frame').length;
+		send(runner, { type: 'seek', tick: 2 * MINUTE });
+		expect(of('frame').slice(frames)[0]?.seekTarget).toBe(2 * MINUTE);
+	});
+
 	it('lets a newer seek replace one in progress, and refuses other changes meanwhile', { timeout: 60_000 }, async () => {
 		const { runner, sim, of } = await recorded();
 		send(runner, { type: 'seek', tick: 2 * MINUTE });
@@ -660,6 +667,19 @@ describe('Runner seeking', () => {
 		// Exported again, it is the same recording up to its old end.
 		const again = exported(other.runner, other.of);
 		expect(again.commands.slice(0, 4)).toEqual(replay.commands);
+	});
+
+	it('keeps the head in a replay exported while scrubbed back', { timeout: 60_000 }, async () => {
+		const { runner, of, sim } = await recorded();
+		// A head with no snapshot of its own: a few ticks past the last one.
+		send(runner, { type: 'step', ticks: 7 });
+		const head = sim().state.clock.tick;
+		const headHash = sim().hash();
+		expect(runner.recorder.kept.some((k) => k.tick === head)).toBe(false);
+		await seek(runner, 2 * MINUTE);
+		const replay = exported(runner, of);
+		expect(replay.endTick).toBe(head);
+		expect(replay.checkpoints.at(-1)).toEqual({ tick: head, hash: headHash });
 	});
 
 	it('says where a replay that does not reproduce diverges', { timeout: 60_000 }, async () => {
