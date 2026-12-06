@@ -9,11 +9,13 @@ import { EventLog } from './events';
 import { hashValue } from './hash';
 import { applyCommand, assertCommand } from './intake';
 import { cloneJson } from './json';
+import { createMetrics, type Metrics } from './metrics';
 import { createWorld, type World } from './model';
 import { CooperativeAStar, type PathPlanner } from './nav/planner';
 import { Rng, type RngState } from './rng';
 import { seedWorld } from './seed';
 import { DEFAULT_SETTINGS, type SimSettings, validateSettings } from './settings';
+import { rows } from './store';
 import { runSystems } from './systems';
 import { ALLOCATORS, type TaskAllocator } from './tasks/allocator';
 
@@ -21,6 +23,7 @@ export * from './clock';
 export * from './commands';
 export * from './events';
 export * from './hash';
+export * from './metrics';
 export * from './model';
 export * from './nav/graph';
 export * from './nav/plan';
@@ -52,6 +55,8 @@ export interface SimState {
 	world: World;
 	/** Every command applied so far: with the seed, enough to replay the run. */
 	commands: CommandRecord[];
+	/** Running totals for throughput, cycle time and utilization; see `metricsSummary`. */
+	metrics: Metrics;
 }
 
 export interface SimOptions {
@@ -164,10 +169,12 @@ export function createSim(options: SimOptions = {}): Sim {
 		clock: createClock(options.tickMs ?? DEFAULT_TICK_MS),
 		rng: {},
 		world: createWorld(),
-		commands: []
+		commands: [],
+		metrics: createMetrics([])
 	};
 	validateSettings(state.settings);
 	if (state.layout) seedWorld(state.world, state.layout, state.settings, stream(state, 'inventory'), stream(state, 'robots'));
+	state.metrics = createMetrics(rows(state.world.station).flatMap((s) => (s.kind === 'pick' ? [s.id] : [])));
 
 	// Subscriber errors are held until the current call has finished updating the state, then thrown.
 	const listenerErrors: unknown[] = [];

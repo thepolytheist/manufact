@@ -1,5 +1,14 @@
 import { LAYOUT_PRESETS, type LayoutPreset, presetLayout } from '@manufact/layouts';
-import { type CommandRecord, count, createSim, ENGINE_VERSION, ENTITY_KINDS, isSimCommand } from '@manufact/sim-core';
+import {
+	type CommandRecord,
+	count,
+	createSim,
+	ENGINE_VERSION,
+	ENTITY_KINDS,
+	isSimCommand,
+	type MetricsSummary,
+	metricsSummary
+} from '@manufact/sim-core';
 
 export interface Options {
 	preset: LayoutPreset;
@@ -30,6 +39,8 @@ export interface Summary {
 	minBattery: number;
 	/** Robots that ran flat. */
 	depleted: number;
+	/** Orders, throughput, cycle time, utilization: see `metricsSummary`. */
+	metrics: MetricsSummary;
 	stateHash: string;
 }
 
@@ -127,6 +138,7 @@ export function run(opts: Options, replay: readonly CommandRecord[] = []): Summa
 		tasksDone: sim.events.ofType('TaskCompleted').filter((e) => e.kind === 'fetchPod').length,
 		minBattery: Math.round(minBattery * 1000) / 1000,
 		depleted: sim.events.ofType('BatteryDepleted').length,
+		metrics: metricsSummary(sim.state),
 		stateHash: sim.hash()
 	};
 }

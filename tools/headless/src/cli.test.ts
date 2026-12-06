@@ -65,6 +65,7 @@ describe('run', () => {
 		expect(summary.events).toBeGreaterThan(1);
 		expect(summary.entities.robot).toBe(10);
 		expect(summary.stateHash).toMatch(/^[0-9a-f]{14}$/);
+		expect(summary.metrics).toMatchObject({ simHours: 0.001, ordersShipped: 0, cycleMinutes: null, faultMttrMinutes: null });
 	});
 
 	it('replays a command log, including commands at the final tick', () => {
