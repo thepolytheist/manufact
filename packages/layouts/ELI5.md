@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=7ac0f46 -->
+<!-- eli5:generated commit=369abdb -->
 # layouts
 
 Draws the warehouse floor: which grid cells hold pods, where robots may drive, and where the
@@ -51,3 +51,7 @@ that every station and charger is reachable.
   floor fits fewer stations than you might expect; the generator says how many fit.
 - Pod lists are in row-major order, and sim-core gives pods their IDs in that order. Changing
   the generator changes which pod gets which ID.
+- Treat a layout as read-only once built: sim-core caches parking spots and the move graph per
+  layout object, so editing one in place leaves those stale. Build a new layout instead.
+- The pack/ship area (`packShip`) is where sim-core puts its pack stations and shipping dock.
+  Robots never drive there; totes reach it on a modelled conveyor.
