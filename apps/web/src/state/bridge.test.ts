@@ -80,5 +80,6 @@ describe('Bridge', () => {
 		new Bridge(worker);
 		worker.onerror?.({ message: 'SyntaxError: bad module' } as ErrorEvent);
 		expect(useApp.getState().errors).toEqual([expect.stringMatching(/failed to start or crashed: SyntaxError: bad module\. Reload/)]);
+		expect(useApp.getState().stopped).toBe(true);
 	});
 });

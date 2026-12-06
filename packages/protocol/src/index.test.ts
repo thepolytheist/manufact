@@ -105,6 +105,8 @@ describe('isWorkerMessage', () => {
 		expect(isWorkerMessage({ ...frame, actualSpeed: undefined })).toBe(false);
 		expect(isWorkerMessage({ type: 'overlay', paths: [], heat: null })).toBe(false);
 		expect(isWorkerMessage({ type: 'error' })).toBe(false);
+		expect(isWorkerMessage({ type: 'error', message: 'x', fatal: 'yes' })).toBe(false);
+		expect(isWorkerMessage({ type: 'error', message: 'x', fatal: true })).toBe(true);
 		expect(isWorkerMessage({ type: 'inspect', ref: null, timeline: [] })).toBe(false);
 	});
 });

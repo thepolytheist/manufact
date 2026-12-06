@@ -336,6 +336,8 @@ export interface OverlayMessage {
 export interface ErrorMessage {
 	type: 'error';
 	message: string;
+	/** The run has stopped and won't advance until the next load. Other errors leave it running. */
+	fatal?: boolean;
 }
 
 export type WorkerMessage = ReadyMessage | FrameMessage | DiffMessage | InspectMessage | OverlayMessage | ErrorMessage;
@@ -366,7 +368,7 @@ export function isWorkerMessage(value: unknown): value is WorkerMessage {
 		case 'overlay':
 			return (v.paths === null || v.paths instanceof Float32Array) && (v.heat === null || v.heat instanceof Uint16Array);
 		case 'error':
-			return typeof v.message === 'string';
+			return typeof v.message === 'string' && (v.fatal === undefined || typeof v.fatal === 'boolean');
 	}
 }
 

@@ -13,20 +13,22 @@ const CAMERAS: { mode: CameraMode; label: string }[] = [
 	{ mode: 'follow', label: 'Follow' }
 ];
 
-/** Loads a preset: the URL changes to match, so a reload or a shared link gives the same run. */
+/**
+ * Loads a preset. The URL changes to match once the worker confirms the load (see App), so a
+ * reload or a shared link gives the run on screen, and a refused load leaves the URL alone.
+ */
 export function loadPreset(preset: LayoutPreset): void {
 	const { ready, clock } = useApp.getState();
 	// Keep the other parameters, and the speed as it is now, where the new floor accepts them;
 	// parseScenario drops the rest with a notice.
 	const current = ready ? { ...ready.scenario, speed: clock.speed } : DEFAULT_SCENARIO;
 	const { scenario, notices } = parseScenario(scenarioSearch({ ...current, preset }));
-	window.history.replaceState(null, '', urlFor(scenario));
 	useApp.setState({ notice: notices.join(' ') || null });
 	bridge().send({ type: 'load', scenario });
 }
 
 /** The page URL for a scenario, keeping the test hook if it is on. */
-function urlFor(scenario: Scenario): string {
+export function urlFor(scenario: Scenario): string {
 	const params = new URLSearchParams(scenarioSearch(scenario));
 	if (new URLSearchParams(window.location.search).get('e2e') === '1') params.set('e2e', '1');
 	const query = params.toString();
@@ -42,21 +44,32 @@ export function ControlBar() {
 	const camera = useApp((s) => s.camera);
 	const selection = useApp((s) => s.selection);
 	const overlays = useApp((s) => s.overlays);
-	if (!ready) return <div className="topbar">Loading…</div>;
+	const stopped = useApp((s) => s.stopped);
+	if (!ready) return <div className="topbar">{stopped ? 'The simulation could not start.' : 'Loading…'}</div>;
 	const tickMs = ready.tickMs;
 	const send = (command: Parameters<ReturnType<typeof bridge>['send']>[0]) => bridge().send(command);
 	return (
 		<div className="topbar" role="toolbar" aria-label="Simulation controls">
 			<strong className="brand">Manufact</strong>
-			<button type="button" onClick={() => send({ type: clock.paused ? 'resume' : 'pause' })} aria-label={clock.paused ? 'Play' : 'Pause'}>
-				{clock.paused ? '▶ Play' : '❚❚ Pause'}
-			</button>
-			<button type="button" disabled={!clock.paused} onClick={() => send({ type: 'step', ticks: 1 })} title="One tick">
+			{stopped ? (
+				<button type="button" onClick={() => loadPreset(ready.scenario.preset)} title="The run stopped on an error: start it again">
+					↻ Restart
+				</button>
+			) : (
+				<button
+					type="button"
+					onClick={() => send({ type: clock.paused ? 'resume' : 'pause' })}
+					aria-label={clock.paused ? 'Play' : 'Pause'}
+				>
+					{clock.paused ? '▶ Play' : '❚❚ Pause'}
+				</button>
+			)}
+			<button type="button" disabled={stopped || !clock.paused} onClick={() => send({ type: 'step', ticks: 1 })} title="One tick">
 				+1 tick
 			</button>
 			<button
 				type="button"
-				disabled={!clock.paused}
+				disabled={stopped || !clock.paused}
 				onClick={() => send({ type: 'step', ticks: Math.round(1000 / tickMs) })}
 				title="One second"
 			>
@@ -64,7 +77,7 @@ export function ControlBar() {
 			</button>
 			<label>
 				Speed{' '}
-				<select value={clock.speed} onChange={(e) => send({ type: 'setSpeed', speed: Number(e.target.value) })}>
+				<select value={clock.speed} disabled={stopped} onChange={(e) => send({ type: 'setSpeed', speed: Number(e.target.value) })}>
 					{(SPEEDS.includes(clock.speed as (typeof SPEEDS)[number]) ? SPEEDS : [...SPEEDS, clock.speed].sort((a, b) => a - b)).map((s) => (
 						<option key={s} value={s}>
 							{formatSpeed(s)}

@@ -258,12 +258,12 @@ export class Runner {
 			body();
 		} catch (error) {
 			this.failed = true;
-			this.error(`the simulation stopped: ${message(error)}`);
+			this.error(`the simulation stopped: ${message(error)}`, true);
 		}
 	}
 
-	private error(text: string): void {
-		this.host.post({ type: 'error', message: text });
+	private error(text: string, fatal = false): void {
+		this.host.post(fatal ? { type: 'error', message: text, fatal } : { type: 'error', message: text });
 	}
 
 	/** The scenario running now, for tests. */

@@ -42,7 +42,8 @@ export class Bridge {
 		worker.onerror = (event) =>
 			dispatch({
 				type: 'error',
-				message: `the simulation worker failed to start or crashed${event.message ? `: ${event.message}` : ''}. Reload the page to try again.`
+				message: `the simulation worker failed to start or crashed${event.message ? `: ${event.message}` : ''}. Reload the page to try again.`,
+				fatal: true
 			});
 		worker.onmessageerror = () => dispatch({ type: 'error', message: 'a message from the simulation worker could not be read' });
 	}

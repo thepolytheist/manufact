@@ -34,6 +34,8 @@ export interface AppState {
 	camera: CameraMode;
 	/** Recent errors from the worker, newest last. */
 	errors: readonly string[];
+	/** The run stopped on an error and won't advance until a scenario loads again. */
+	stopped: boolean;
 	/** A one-off message, such as a URL parameter that was ignored. */
 	notice: string | null;
 }
@@ -57,6 +59,7 @@ export function initialState(): AppState {
 		overlay: null,
 		camera: 'orbit',
 		errors: [],
+		stopped: false,
 		notice: null
 	};
 }
@@ -78,6 +81,7 @@ export function reduce(state: AppState, message: WorkerMessage): Partial<AppStat
 				inspect: null,
 				overlay: null,
 				errors: [],
+				stopped: false,
 				// Nothing is selected on the new floor, so there is no robot to follow: frame the floor instead.
 				...(state.camera === 'follow' ? { camera: 'orbit' as const } : {})
 			};
@@ -105,7 +109,10 @@ export function reduce(state: AppState, message: WorkerMessage): Partial<AppStat
 		case 'overlay':
 			return { overlay: message.paths === null && message.heat === null ? null : message };
 		case 'error':
-			return { errors: [...state.errors, message.message].slice(-MAX_ERRORS) };
+			return {
+				errors: [...state.errors, message.message].slice(-MAX_ERRORS),
+				...(message.fatal ? { stopped: true, clock: { ...state.clock, paused: true, actualSpeed: 0 } } : {})
+			};
 	}
 }
 

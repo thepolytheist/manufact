@@ -27,6 +27,9 @@ describe('EventLog', () => {
 		expect(log.timeline(robot).map((e) => e.type)).toEqual(['PodAssigned', 'RobotArrived']);
 		expect(log.timeline(order).map((e) => e.type)).toEqual(['OrderCreated', 'ItemPicked']);
 		expect(log.timeline({ kind: 'robot', id: 99 })).toEqual([]);
+		expect(log.timeline(order, 1).map((e) => e.type)).toEqual(['ItemPicked']);
+		expect(log.timeline(order, 5).map((e) => e.type)).toEqual(['OrderCreated', 'ItemPicked']);
+		expect(log.timeline(order, 0)).toEqual([]);
 	});
 
 	it('lists an entity named twice in one event once', () => {

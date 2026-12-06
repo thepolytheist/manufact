@@ -5,7 +5,7 @@ import { CAMERA_FOV } from './scene/framing';
 import { Scene } from './scene/Scene';
 import { type Bridge, startBridge } from './state/bridge';
 import { useApp } from './state/store';
-import { ControlBar } from './ui/ControlBar';
+import { ControlBar, urlFor } from './ui/ControlBar';
 import { Inspector } from './ui/Inspector';
 import { Messages } from './ui/Messages';
 import { OrderDetail } from './ui/OrderDetail';
@@ -23,6 +23,10 @@ export function App() {
 		return () => b.dispose();
 	}, []);
 	const ready = useApp((s) => s.ready);
+	// The URL follows the run the worker accepted, so a reload or a shared link reproduces what is on screen.
+	useEffect(() => {
+		if (ready) window.history.replaceState(null, '', urlFor(ready.scenario));
+	}, [ready]);
 	return (
 		<div className="app">
 			<ControlBar />

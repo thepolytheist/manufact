@@ -184,6 +184,7 @@ describe('Runner', () => {
 		runner.handle({ type: 'updateSettings', settings: { chargeTarget: 0.1 } });
 		run(1000);
 		expect(of('error').map((e) => e.message)).toEqual([expect.stringContaining('command refused')]);
+		expect(of('error')[0]?.fatal).toBeUndefined();
 		expect(runner.running).toBe(true);
 		expect(tick()).toBe(10);
 	});
@@ -197,7 +198,7 @@ describe('Runner', () => {
 			throw new Error('planner exploded');
 		};
 		run(1000);
-		expect(of('error').map((e) => e.message)).toEqual([expect.stringContaining('planner exploded')]);
+		expect(of('error')).toEqual([expect.objectContaining({ message: expect.stringContaining('planner exploded'), fatal: true })]);
 		expect(runner.running).toBe(false);
 		const frames = of('frame').length;
 		run(1000);

@@ -197,9 +197,11 @@ export function entityView(state: SimState, ref: EntityRef): EntityView | null {
 			// A pick station's orders name it; a pack station's are the ones whose totes it holds.
 			const orders =
 				s.kind === 'pack'
-					? rows(world.tote).flatMap((t) =>
-							t.stationId === s.id && (t.status === 'packing' || t.status === 'packed') && t.orderId !== null ? [t.orderId] : []
-						)
+					? rows(world.tote)
+							.flatMap((t) =>
+								t.stationId === s.id && (t.status === 'packing' || t.status === 'packed') && t.orderId !== null ? [t.orderId] : []
+							)
+							.sort((a, b) => a - b)
 					: rows(world.order)
 							.filter((o) => o.stationId === s.id && (o.status === 'allocated' || o.status === 'picking'))
 							.map((o) => o.id);
@@ -258,7 +260,7 @@ export function entityView(state: SimState, ref: EntityRef): EntityView | null {
 
 /** The entity's last `limit` events, newest first. */
 export function recentTimeline(events: EventLog, ref: EntityRef, limit = 100): SimEvent[] {
-	return events.timeline(ref).slice(-limit).reverse();
+	return events.timeline(ref, limit).reverse();
 }
 
 /**

@@ -69,6 +69,15 @@ describe('reduce', () => {
 		let s = initialState();
 		for (let i = 0; i < 8; i++) s = apply(s, { type: 'error', message: `e${i}` });
 		expect(s.errors).toEqual(['e3', 'e4', 'e5', 'e6', 'e7']);
+		expect(s.stopped).toBe(false);
+	});
+
+	it('marks the run stopped on a fatal error, until the next load', () => {
+		const s = apply(initialState(), { type: 'error', message: 'boom', fatal: true });
+		expect(s.stopped).toBe(true);
+		expect(s.clock.paused).toBe(true);
+		const ready = { type: 'ready', scenario: { preset: 'small', seed: 1, settings: {}, speed: 1 } } as unknown as ReadyMessage;
+		expect(apply(s, ready).stopped).toBe(false);
 	});
 
 	it('clears the overlay when both are off', () => {

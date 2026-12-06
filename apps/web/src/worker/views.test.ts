@@ -1,6 +1,6 @@
 import { cellIndex, presetLayout } from '@manufact/layouts';
 import { readRobot, robotCount } from '@manufact/protocol';
-import { createSim, rows, type Sim } from '@manufact/sim-core';
+import { createSim, rows, type Sim, type Tote } from '@manufact/sim-core';
 import { describe, expect, it } from 'vitest';
 import {
 	entityView,
@@ -102,7 +102,23 @@ describe('pack stations', () => {
 		expect(station?.kind).toBe('pack');
 		expect(station?.openOrders).toBe(totes.length);
 		const view = entityView(sim.state, { kind: 'station', id: tote.stationId as number });
-		expect(view?.entity === 'station' && view.orders).toEqual(totes.map((t) => t.orderId));
+		expect(view?.entity === 'station' && view.orders).toEqual(totes.map((t) => t.orderId).sort((a, b) => (a as number) - (b as number)));
+	});
+
+	it('list their orders oldest first, whatever the tote order', () => {
+		const sim = createSim({ seed: 3, layout: presetLayout('small'), settings: { robots: 8, ordersPerHour: 1200 } });
+		const held = (s: number) =>
+			rows(sim.state.world.tote).filter((t) => t.stationId === s && (t.status === 'packing' || t.status === 'packed'));
+		const station = () => rows(sim.state.world.station).find((s) => s.kind === 'pack' && held(s.id).length >= 2);
+		for (let i = 0; i < 600 && !station(); i++) sim.step(100);
+		const pack = station();
+		if (!pack) throw new Error('no pack station held two totes');
+		// An older order released later gets the higher tote ID: make the first tote hold the newer order.
+		const [a, b] = held(pack.id) as [Tote, Tote];
+		[a.orderId, b.orderId] = [Math.max(a.orderId as number, b.orderId as number), Math.min(a.orderId as number, b.orderId as number)];
+		const view = entityView(sim.state, { kind: 'station', id: pack.id });
+		const orders = view?.entity === 'station' ? view.orders : [];
+		expect(orders).toEqual([...orders].sort((x, y) => x - y));
 	});
 });
 
