@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=8554a7f -->
+<!-- eli5:generated commit=037a347 -->
 # sim-core
 
 The simulation engine: it holds everything that exists in the warehouse and moves it forward
@@ -11,6 +11,8 @@ in fixed time steps, the same way every time for the same inputs.
   from.
 - Robots find their way with [nav](src/nav/ELI5.md): the move graph, the reservation
   timetable and the path planner.
+- Orders flow through [order flow](src/orders/ELI5.md): arrival, stock booking, picking,
+  packing and shipping.
 - Used by `tools/headless` (runs it in Node and prints a summary), by `packages/protocol`
   (which reuses its command types), and by the repo test `test/determinism.test.ts`. The web
   page only reads its version number for now; in M4 a Web Worker will run it.
@@ -22,20 +24,29 @@ event log.
 ## What's inside
 
 - `index.ts`: `createSim` ties the pieces together and defines `SimState`, the whole run as
-  plain JSON (seed, settings, clock, random-stream positions, world, applied commands).
+  plain JSON (seed, settings, clock, random-stream positions, world, applied commands,
+  metrics).
 - `clock.ts`: the tick counter, pause and speed. `TickPacer` turns real elapsed time into a
   whole number of ticks without losing any to rounding.
 - `rng.ts`: the seeded random number generator, with named streams such as `'inventory'`.
 - `model.ts`: the entity types (robots, pods, SKUs, orders, totes, stations, chargers,
   faults, tasks) and the `World`, one table per kind.
-- `settings.ts`: fleet size, robot speeds, battery rates, the allocator name and the demand
-  rate, with the ranges `updateSettings` checks against.
+- `settings.ts`: fleet size, catalog, robot speeds, battery rates, the allocator name, the
+  order profile, picker and packer times and error rates, with the ranges `updateSettings`
+  checks against.
 - `store.ts`: those tables: plain objects keyed by numeric ID.
-- `seed.ts`: builds the starting world from a layout and checks there is a parking spot for
-  every robot (chargers don't count: a robot done charging needs somewhere to go). The stock fill is random for now; M3 replaces it with real slotting.
-- `systems/`: what happens inside a tick, in a fixed order: placeholder demand, the charging
-  policy, allocation, task progress, path planning, deadlock recovery, motion, then charging
-  energy. Each turns the state at tick `now` into the state at `now + 1`.
+- `seed.ts`: builds the starting world from a layout: pick, pack and ship stations, chargers,
+  pods, robots and stock. Every SKU gets at least one bin and popular SKUs get more, on
+  different pods. It refuses, before building anything, a fleet with no parking spot each
+  (chargers don't count: a robot done charging needs somewhere to go) or a catalog too big for
+  the bins.
+- `systems/`: what happens inside a tick, in a fixed order: new orders, the WMS, the charging
+  policy, allocation, task progress, picking at stations, path planning, deadlock recovery,
+  motion, charging energy, packing and shipping, restocking, then metrics. Each turns the state
+  at tick `now` into the state at `now + 1`.
+- `orders/`: see its guide above.
+- `metrics.ts`: running totals for throughput, cycle time, utilization, station idle time and
+  pod reuse, and `metricsSummary`, which turns them into readable figures.
 - `tasks/`: tasks (fetch a pod, charge, park, yield) and their phases, the `TaskAllocator`
   strategy (greedy nearest idle robot by default) and the parking spots: storage cells that
   are no pod's home and that an empty robot can reach and leave.
@@ -85,8 +96,10 @@ next tick boundary.
 - During a replay the log already holds every command. A subscriber that enqueues in
   reaction to events would add them a second time, so don't. Making replay the only source
   of commands is M7 work (#47).
-- Work comes from placeholder demand (`systems/demand.ts`): random "bring pod P to station
-  S" trips at `podVisitsPerHour`. M3's orders replace it.
+- Robot work comes from orders: the WMS turns booked stock into `fetchPod` trips. Restocking
+  empty bins is a placeholder until inbound arrives in M9.
+- Metrics live in the state, so they are part of the hash: a change to what is counted changes
+  the hash even when the warehouse behaves the same.
 - Finished tasks leave the task table; their history lives only in the event log.
 - Events from systems are stamped `now + 1`, the tick they produce, while command events
   carry the boundary they were applied at.

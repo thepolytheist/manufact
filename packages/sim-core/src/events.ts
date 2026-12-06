@@ -13,17 +13,21 @@ import type { EntityKind, EntityRef, FaultType, OrderStatus, TaskKind } from './
 export interface EventPayloads {
 	SimStarted: { seed: number; engineVersion: string };
 	CommandApplied: { command: SimCommand };
-	OrderCreated: { lines: number };
+	OrderCreated: { lines: number; priority: number };
 	OrderStatusChanged: { from: OrderStatus; to: OrderStatus };
 	PodAssigned: { stationId: number };
 	RobotArrived: { x: number; z: number };
 	ItemPicked: { skuId: number; qty: number };
 	FaultInjected: { fault: FaultType };
 	FaultCleared: { fault: FaultType };
-	OrderShipped: Record<string, never>;
+	/** `late` if it shipped after its cutoff. */
+	OrderShipped: { late: boolean };
+	/** The pack scan compared a tote with its order: `ok`, or why not. */
+	PackVerified: { ok: boolean; reason: string | null };
 	TaskCreated: { kind: TaskKind };
 	TaskAssigned: { kind: TaskKind };
-	TaskCompleted: { kind: TaskKind };
+	/** `picks` is how many picks the trip made: 0 for anything but a pod trip. */
+	TaskCompleted: { kind: TaskKind; picks: number };
 	/** A robot gave a task back unfinished, e.g. to go and charge. */
 	TaskReleased: { kind: TaskKind; reason: string };
 	PodLifted: Record<string, never>;
@@ -37,6 +41,11 @@ export interface EventPayloads {
 	DeadlockDetected: { robots: number[] };
 	/** A robot was sent out of another's way. */
 	RobotYielded: { forRobot: number };
+	/** A robotic arm failed to grasp an item; it retries until it runs out of attempts. */
+	GraspFailed: { attempt: number };
+	/** Placeholder inbound: an empty bin was refilled. */
+	/** `qty` units went into the bin; `recounted` if the record was also set to the bin's count. */
+	BinRestocked: { inventoryId: number; qty: number; recounted: boolean };
 }
 
 export type EventType = keyof EventPayloads;

@@ -8,7 +8,7 @@ const pod = { kind: 'pod', id: 9 } as const;
 
 function sampleLog(): EventLog {
 	const log = new EventLog();
-	log.emit(0, 'OrderCreated', [order], { lines: 2 });
+	log.emit(0, 'OrderCreated', [order], { lines: 2, priority: 0 });
 	log.emit(5, 'PodAssigned', [pod, robot], { stationId: 1 });
 	log.emit(12, 'RobotArrived', [robot], { x: 4, z: 7 });
 	log.emit(20, 'ItemPicked', [order, pod], { skuId: 17, qty: 1 });
@@ -45,9 +45,9 @@ describe('EventLog', () => {
 		const log = new EventLog();
 		const seen: SimEvent[] = [];
 		const off = log.subscribe((e) => seen.push(e));
-		log.emit(1, 'OrderShipped', [order], {});
+		log.emit(1, 'OrderShipped', [order], { late: false });
 		off();
-		log.emit(2, 'OrderShipped', [order], {});
+		log.emit(2, 'OrderShipped', [order], { late: false });
 		expect(seen.map((e) => e.tick)).toEqual([1]);
 	});
 
@@ -70,7 +70,7 @@ describe('EventLog', () => {
 			throw new Error('first');
 		});
 		log.subscribe((e) => seen.push(e.seq));
-		expect(() => log.emit(0, 'OrderShipped', [order], {})).toThrow(AggregateError);
+		expect(() => log.emit(0, 'OrderShipped', [order], { late: false })).toThrow(AggregateError);
 		expect(seen).toEqual([0]);
 		expect(log.length).toBe(1);
 
@@ -79,7 +79,7 @@ describe('EventLog', () => {
 		handled.subscribe(() => {
 			throw new Error('second');
 		});
-		handled.emit(0, 'OrderShipped', [order], {});
+		handled.emit(0, 'OrderShipped', [order], { late: false });
 		expect(reported).toHaveLength(1);
 	});
 

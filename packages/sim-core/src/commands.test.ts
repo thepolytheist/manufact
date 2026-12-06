@@ -168,7 +168,7 @@ describe('command intake', () => {
 		const sim = createSim({ layout });
 		sim.enqueue({ type: 'updateSettings', settings: { pickers: ['human', 'arm'] } });
 		sim.step();
-		expect(rows(sim.state.world.station).map((s) => s.picker)).toEqual(['human', 'arm']);
+		expect(rows(sim.state.world.station).map((s) => s.picker)).toEqual(['human', 'arm', null, null, null]);
 		expect(sim.state.settings.pickers).toEqual(['human', 'arm']);
 	});
 
@@ -212,7 +212,7 @@ describe('runtime settings', () => {
 		expect(isSimCommand({ type: 'updateSettings', settings: { chargeThreshold: 2 } })).toBe(false);
 		expect(isSimCommand({ type: 'updateSettings', settings: { allocator: 'magic' } })).toBe(false);
 		expect(isSimCommand({ type: 'updateSettings', settings: { robots: 5 } })).toBe(false);
-		expect(isSimCommand({ type: 'updateSettings', settings: { podVisitsPerHour: 0, liftMs: 0 } })).toBe(true);
+		expect(isSimCommand({ type: 'updateSettings', settings: { ordersPerHour: 0, liftMs: 0 } })).toBe(true);
 	});
 
 	it('refuses a change that only fails once merged, and records nothing', () => {
@@ -221,6 +221,18 @@ describe('runtime settings', () => {
 		expect(() => sim.step()).toThrow(RangeError);
 		expect(sim.state.settings.chargeTarget).toBe(0.95);
 		expect(sim.state.commands).toEqual([]);
+	});
+
+	it('refuses an order rate above one order per tick, at creation and at runtime', () => {
+		expect(() => createSim({ tickMs: 100, settings: { ordersPerHour: 40_000 } })).toThrow(/at most 36000/);
+		expect(() => createSim({ tickMs: 50, settings: { ordersPerHour: 40_000 } })).not.toThrow();
+		const sim = createSim({ tickMs: 100 });
+		sim.enqueue({ type: 'updateSettings', settings: { ordersPerHour: 40_000 } });
+		expect(() => sim.step()).toThrow(/ordersPerHour/);
+		expect(sim.state.commands).toEqual([]);
+		sim.enqueue({ type: 'updateSettings', settings: { ordersPerHour: 36_000 } });
+		sim.step();
+		expect(sim.state.settings.ordersPerHour).toBe(36_000);
 	});
 
 	it('checks settings when the sim is created', () => {

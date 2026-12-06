@@ -1,16 +1,18 @@
-// Charging keeps the fleet running: with default settings no robot runs flat in four sim-hours,
-// and every robot charges along the way. Takes about ten seconds.
+// Charging keeps the fleet running: on a busy floor (orders near the small preset's capacity) no
+// robot runs flat in five sim-hours, and every robot charges along the way. Robots start at 60–100 %
+// charge and a busy one uses about two thirds of a charge in four hours, so the last of them reach
+// the charge threshold late in the fifth. Takes about fifteen seconds.
 import { presetLayout } from '@manufact/layouts';
 import { createSim, rows } from '@manufact/sim-core';
 import { describe, expect, it } from 'vitest';
 
-const FOUR_HOURS = 4 * 36_000;
+const FIVE_HOURS = 5 * 36_000;
 
 describe('charging', () => {
-	it('keeps every robot above empty for four sim-hours', { timeout: 120_000 }, () => {
-		const sim = createSim({ seed: 42, layout: presetLayout('small') });
+	it('keeps every robot above empty for five sim-hours', { timeout: 120_000 }, () => {
+		const sim = createSim({ seed: 42, layout: presetLayout('small'), settings: { ordersPerHour: 270 } });
 		let lowest = 1;
-		for (let t = 0; t < FOUR_HOURS; t++) {
+		for (let t = 0; t < FIVE_HOURS; t++) {
 			sim.step();
 			for (const r of rows(sim.state.world.robot)) lowest = Math.min(lowest, r.battery);
 		}

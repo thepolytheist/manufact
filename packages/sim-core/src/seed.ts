@@ -1,10 +1,10 @@
 /**
  * Builds the starting world from a layout: stations, chargers, pods, robots, the SKU catalog
- * and the initial stock. Stock placement is a simple random fill for now; M3 replaces it with
- * slotting by SKU popularity.
+ * and the initial stock, slotted by SKU popularity.
  */
 import type { Layout } from '@manufact/layouts';
-import type { PodFace, World } from './model';
+import type { Pod, PodFace, World } from './model';
+import { popularity } from './orders/popularity';
 import type { Rng } from './rng';
 import { kinematicsFrom } from './robots/kinematics';
 import { type SimSettings, validateSettings } from './settings';
@@ -12,7 +12,9 @@ import { insert } from './store';
 import { parkingSpots } from './tasks/spots';
 
 const POD_FACES = 4;
-const MAX_BIN_QTY = 20;
+/** Units in a full bin; seeding fills bins with 5 to this many, restocking fills them to it. */
+export const FULL_BIN_QTY = 20;
+const MIN_SEED_QTY = 5;
 
 /**
  * Fills an empty world from `layout`. `rng` is the 'inventory' stream; robot batteries use
@@ -30,6 +32,11 @@ export function seedWorld(world: World, layout: Layout, settings: SimSettings, r
 	// charging must have a spot to leave for, or it blocks the charger for good.
 	const spots = parkingSpots(layout).length;
 	if (settings.robots > spots) throw new RangeError(`layout has ${spots} parking spots, too few for ${settings.robots} robots`);
+	// A floor without pods (for movement tests) stocks nothing; any other must hold every SKU.
+	const stocked = stockedBins(layout, settings);
+	if (layout.pods.length > 0 && stocked < settings.skus) {
+		throw new RangeError(`layout stocks ${stocked} bins at binFill ${settings.binFill}, too few for ${settings.skus} SKUs`);
+	}
 	layout.stations.forEach((spot, i) => {
 		insert(world.station, {
 			kind: 'pick',
@@ -39,6 +46,17 @@ export function seedWorld(world: World, layout: Layout, settings: SimSettings, r
 			exit: spot.exit
 		});
 	});
+	// Packing and the shipping dock sit in the pack/ship area. Robots never go there: totes reach
+	// it on the conveyor, so these stations have no queue or exit.
+	const packArea = layout.zones.flatMap((zone, i) =>
+		zone === 'packShip' ? [{ x: i % layout.width, z: Math.floor(i / layout.width) }] : []
+	);
+	const fallback = (layout.stations.at(-1) as Layout['stations'][number]).cell;
+	const areaCell = (i: number) => packArea[i % Math.max(1, packArea.length)] ?? fallback;
+	for (let i = 0; i < settings.packers; i++) {
+		insert(world.station, { kind: 'pack', picker: null, cell: areaCell(i), queue: [], exit: [] });
+	}
+	insert(world.station, { kind: 'ship', picker: null, cell: packArea.at(-1) ?? fallback, queue: [], exit: [] });
 	for (const cell of layout.chargers) insert(world.charger, { cell, robotId: null });
 
 	for (let i = 1; i <= settings.skus; i++) {
@@ -46,20 +64,7 @@ export function seedWorld(world: World, layout: Layout, settings: SimSettings, r
 		insert(world.sku, { code, label: code });
 	}
 
-	for (const home of layout.pods) {
-		const faces: PodFace[] = Array.from({ length: POD_FACES }, () => ({
-			bins: Array.from({ length: settings.binsPerFace }, () => ({ skuId: null, qty: 0 }))
-		}));
-		const pod = insert(world.pod, { home, cell: home, carriedBy: null, faces });
-		faces.forEach((face, f) => {
-			face.bins.forEach((bin, b) => {
-				if (!rng.chance(settings.binFill)) return;
-				bin.skuId = rng.int(1, settings.skus);
-				bin.qty = rng.int(1, MAX_BIN_QTY);
-				insert(world.inventory, { skuId: bin.skuId, podId: pod.id, face: f, bin: b, qty: bin.qty });
-			});
-		});
-	}
+	slot(world, layout, settings, rng);
 
 	// Robots start docked on chargers, then on highway cells in row-major order.
 	const chargers = Object.values(world.charger.rows);
@@ -83,4 +88,61 @@ export function seedWorld(world: World, layout: Layout, settings: SimSettings, r
 		});
 		if (charger) charger.robotId = robot.id;
 	}
+}
+
+/** How many bins seeding stocks: `binFill` of every bin on every pod, rounded. */
+function stockedBins(layout: Layout, settings: SimSettings): number {
+	return Math.round(layout.pods.length * POD_FACES * settings.binsPerFace * settings.binFill);
+}
+
+/**
+ * Creates the pods and stocks them. Every SKU gets at least one bin, and the rest are shared out
+ * in proportion to popularity (largest remainder, ties to the more popular SKU), so popular SKUs
+ * sit on more pods and fewer trips are needed to reach them.
+ *
+ * Bins are filled position by position across the pods, in a shuffled pod order: the copies of
+ * one SKU land on different pods as long as it has no more copies than there are pods.
+ */
+function slot(world: World, layout: Layout, settings: SimSettings, rng: Rng): void {
+	const pods: Pod[] = layout.pods.map((home) => {
+		const faces: PodFace[] = Array.from({ length: POD_FACES }, () => ({
+			bins: Array.from({ length: settings.binsPerFace }, () => ({ skuId: null, qty: 0 }))
+		}));
+		return insert(world.pod, { home, cell: home, carriedBy: null, faces });
+	});
+
+	const stocked = stockedBins(layout, settings);
+	if (stocked === 0) return;
+	const { weights } = popularity(settings.skus, settings.skuSkew);
+	const spare = stocked - settings.skus;
+	const quota = weights.map((w) => 1 + Math.floor(w * spare));
+	let left = stocked - quota.reduce((a, b) => a + b, 0);
+	const byRemainder = weights.map((w, i) => ({ i, r: w * spare - Math.floor(w * spare) })).sort((a, b) => b.r - a.r || a.i - b.i);
+	for (const { i } of byRemainder) {
+		if (left <= 0) break;
+		quota[i] = (quota[i] as number) + 1;
+		left--;
+	}
+
+	// Fisher–Yates over the pods, from the 'inventory' stream.
+	const order = pods.map((_, i) => i);
+	for (let i = order.length - 1; i > 0; i--) {
+		const j = rng.int(0, i);
+		[order[i], order[j]] = [order[j] as number, order[i] as number];
+	}
+	const perPod = POD_FACES * settings.binsPerFace;
+	let next = 0;
+	quota.forEach((copies, i) => {
+		for (let c = 0; c < copies; c++, next++) {
+			const pod = pods[order[next % pods.length] as number] as Pod;
+			const position = Math.floor(next / pods.length);
+			if (position >= perPod) throw new Error('slotting ran out of bins');
+			const face = Math.floor(position / settings.binsPerFace);
+			const b = position % settings.binsPerFace;
+			const bin = (pod.faces[face] as PodFace).bins[b] as PodFace['bins'][number];
+			bin.skuId = i + 1;
+			bin.qty = rng.int(MIN_SEED_QTY, FULL_BIN_QTY);
+			insert(world.inventory, { skuId: bin.skuId, podId: pod.id, face, bin: b, qty: bin.qty, reserved: 0, emptySince: null });
+		}
+	});
 }

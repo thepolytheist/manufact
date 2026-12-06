@@ -90,14 +90,29 @@ export interface InventoryRecord {
 	face: number;
 	bin: number;
 	qty: number;
+	/** Units promised to released orders and not picked yet. Never more than `qty`. */
+	reserved: number;
+	/** When the system last saw the bin run out (qty 0), for restocking; null while stocked. */
+	emptySince: number | null;
 }
 
 export type OrderStatus = 'pending' | 'allocated' | 'picking' | 'packing' | 'shipped' | 'exception';
 
+/** Units of a line booked against one inventory record. */
+export interface Allocation {
+	inventoryId: number;
+	qty: number;
+	/** True once a pod trip carries this pick. */
+	scheduled: boolean;
+}
+
 export interface OrderLine {
 	skuId: number;
 	qty: number;
+	/** Units the system has recorded as picked. */
 	picked: number;
+	/** Where its units are booked; empty until the order is released. */
+	allocs: Allocation[];
 }
 
 export interface Order {
@@ -109,6 +124,12 @@ export interface Order {
 	/** Tick by which it must ship, if any. */
 	cutoffTick: number | null;
 	lines: OrderLine[];
+	/** The pick station it was released to. */
+	stationId: number | null;
+	/** The tote collecting its items. */
+	toteId: number | null;
+	releasedTick: number | null;
+	shippedTick: number | null;
 }
 
 export interface ToteItem {
@@ -118,11 +139,20 @@ export interface ToteItem {
 	label: string;
 }
 
+/**
+ * Where a tote is: at its pick station being filled, riding the conveyor to packing, waiting
+ * there, being packed, or verified and waiting for the carrier.
+ */
+export type ToteStatus = 'open' | 'conveyor' | 'queued' | 'packing' | 'packed';
+
 export interface Tote {
 	id: number;
 	orderId: number | null;
 	stationId: number | null;
 	items: ToteItem[];
+	status: ToteStatus;
+	/** When it reaches packing (on the conveyor), or when its pack scan ends (packing). */
+	dueTick: number | null;
 }
 
 export type StationKind = 'pick' | 'pack' | 'ship' | 'exception';
@@ -196,6 +226,16 @@ export type TaskPhase =
 	| 'charging'
 	| 'toSpot';
 
+/** One pick a pod trip brings a pod to a station for: units of an order line from one bin. */
+export interface Pick {
+	orderId: number;
+	/** Index of the line in the order. */
+	line: number;
+	inventoryId: number;
+	qty: number;
+	done: boolean;
+}
+
 /**
  * A unit of robot work. Open tasks wait for the allocator; assigned ones belong to a robot. A
  * finished task is removed from the table (the event log keeps its history), so the table only
@@ -212,6 +252,12 @@ export interface Task {
 	chargerId: number | null;
 	/** Parking spot for park, yield and waiting charge tasks. */
 	spot: Cell | null;
+	/** fetchPod: the picks to make at the station, in the order they were added. */
+	picks: Pick[];
+	/** fetchPod at the station: when the pick (or grasp attempt) under way ends; null between picks. */
+	pickDue: number | null;
+	/** fetchPod at the station: failed grasp attempts on the current pick. */
+	graspFails: number;
 	createdTick: number;
 }
 

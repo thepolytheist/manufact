@@ -4,6 +4,7 @@
  * `RUNTIME_RANGES`; seeding and the command validator both check against it.
  */
 import type { Picker } from './model';
+import { isSkew, MAX_SKU_SKEW } from './orders/popularity';
 
 /** Settings that may change mid-run. World-shaping settings (fleet size, catalog) apply only at the start. */
 export interface RuntimeSettings {
@@ -38,10 +39,43 @@ export interface RuntimeSettings {
 
 	/** Task allocator by name; see `ALLOCATORS`. */
 	allocator: string;
-	/** Placeholder demand until M3's orders: pod trips to stations per hour. */
-	podVisitsPerHour: number;
-	/** Placeholder pick time: how long a pod stays at a station, ms. */
-	stationDwellMs: number;
+	/** Orders a pick station works on at once: the totes on its put wall. */
+	slotsPerStation: number;
+	/** Conveyor time from a pick station to packing, ms. */
+	conveyorMs: number;
+	/** Average time to scan and pack one tote, ms. */
+	packScanMs: number;
+	/** Time between carrier departures; each takes every verified order, ms. */
+	shipIntervalMs: number;
+	/** Average time a human takes for one pick, ms. */
+	humanPickMs: number;
+	/** Chance a human pick puts one unit too many or too few in the tote. */
+	humanErrorRate: number;
+	/** Time of one robotic-arm grasp attempt, ms. */
+	armCycleMs: number;
+	/** Chance an arm grasp attempt fails. */
+	graspFailRate: number;
+	/** Grasp attempts an arm retries after a failure before giving up on the pick. */
+	maxGraspRetries: number;
+	/** Spread of service times around their mean: 0.4 means ±40 % at the extremes. */
+	serviceSpread: number;
+
+	/** Orders arriving per hour, on average (a Poisson process). */
+	ordersPerHour: number;
+	/** Average lines per order, at least 1 (geometric, capped at `maxLinesPerOrder`). */
+	meanLinesPerOrder: number;
+	maxLinesPerOrder: number;
+	/** Average units per line, at least 1 (geometric). */
+	meanUnitsPerLine: number;
+	/** Fraction of orders that are express: priority 1 and the shorter cutoff. */
+	expressShare: number;
+	/** Time from arrival to the shipping cutoff, ms. */
+	cutoffMs: number;
+	expressCutoffMs: number;
+	/** Zipf exponent of SKU popularity: 0 is uniform, higher favours the top SKUs. A multiple of 0.5 in [0, 3]. */
+	skuSkew: number;
+	/** Placeholder for inbound (M9): an empty bin on a pod at home is refilled after this long, ms. */
+	restockMs: number;
 }
 
 export interface SimSettings extends RuntimeSettings {
@@ -53,6 +87,8 @@ export interface SimSettings extends RuntimeSettings {
 	binsPerFace: number;
 	/** Fraction of bins stocked at the start. */
 	binFill: number;
+	/** Pack stations, each with one packer. */
+	packers: number;
 }
 
 export const DEFAULT_SETTINGS: SimSettings = {
@@ -60,6 +96,7 @@ export const DEFAULT_SETTINGS: SimSettings = {
 	skus: 500,
 	binsPerFace: 4,
 	binFill: 0.7,
+	packers: 2,
 	picker: 'human',
 	pickers: [],
 	maxSpeed: 1.5,
@@ -74,11 +111,34 @@ export const DEFAULT_SETTINGS: SimSettings = {
 	chargeThreshold: 0.3,
 	chargeTarget: 0.95,
 	allocator: 'greedy',
-	podVisitsPerHour: 300,
-	stationDwellMs: 8000
+	slotsPerStation: 8,
+	conveyorMs: 60_000,
+	packScanMs: 20_000,
+	shipIntervalMs: 1_800_000,
+	humanPickMs: 6000,
+	humanErrorRate: 0.002,
+	armCycleMs: 4000,
+	graspFailRate: 0.03,
+	maxGraspRetries: 3,
+	serviceSpread: 0.4,
+	ordersPerHour: 240,
+	meanLinesPerOrder: 1.8,
+	maxLinesPerOrder: 10,
+	meanUnitsPerLine: 1.3,
+	expressShare: 0.1,
+	cutoffMs: 14_400_000,
+	expressCutoffMs: 3_600_000,
+	skuSkew: 1,
+	restockMs: 600_000
 };
 
-type NumericRuntime = { [K in keyof RuntimeSettings]: RuntimeSettings[K] extends number ? K : never }[keyof RuntimeSettings];
+/** Numeric settings checked by their own rule rather than a range. */
+type SpecialNumeric = 'skuSkew';
+
+type NumericRuntime = Exclude<
+	{ [K in keyof RuntimeSettings]: RuntimeSettings[K] extends number ? K : never }[keyof RuntimeSettings],
+	SpecialNumeric
+>;
 
 /** Allowed range of each numeric runtime setting: [min, max], and whether min itself is allowed. */
 export const RUNTIME_RANGES: Record<NumericRuntime, { min: number; max: number; minInclusive: boolean }> = {
@@ -93,9 +153,28 @@ export const RUNTIME_RANGES: Record<NumericRuntime, { min: number; max: number; 
 	chargePerHour: { min: 0, max: 100, minInclusive: false },
 	chargeThreshold: { min: 0, max: 1, minInclusive: true },
 	chargeTarget: { min: 0, max: 1, minInclusive: false },
-	podVisitsPerHour: { min: 0, max: 100_000, minInclusive: true },
-	stationDwellMs: { min: 0, max: 3_600_000, minInclusive: true }
+	slotsPerStation: { min: 1, max: 100, minInclusive: true },
+	conveyorMs: { min: 0, max: 3_600_000, minInclusive: true },
+	packScanMs: { min: 0, max: 3_600_000, minInclusive: true },
+	shipIntervalMs: { min: 0, max: 86_400_000, minInclusive: false },
+	humanPickMs: { min: 0, max: 600_000, minInclusive: true },
+	humanErrorRate: { min: 0, max: 1, minInclusive: true },
+	armCycleMs: { min: 0, max: 600_000, minInclusive: true },
+	graspFailRate: { min: 0, max: 1, minInclusive: true },
+	maxGraspRetries: { min: 0, max: 100, minInclusive: true },
+	serviceSpread: { min: 0, max: 1, minInclusive: true },
+	restockMs: { min: 0, max: 86_400_000, minInclusive: true },
+	ordersPerHour: { min: 0, max: 100_000, minInclusive: true },
+	meanLinesPerOrder: { min: 1, max: 100, minInclusive: true },
+	maxLinesPerOrder: { min: 1, max: 100, minInclusive: true },
+	meanUnitsPerLine: { min: 1, max: 100, minInclusive: true },
+	expressShare: { min: 0, max: 1, minInclusive: true },
+	cutoffMs: { min: 0, max: 604_800_000, minInclusive: false },
+	expressCutoffMs: { min: 0, max: 604_800_000, minInclusive: false }
 };
+
+/** Numeric runtime settings that must be whole numbers. */
+const INTEGER_SETTINGS: ReadonlySet<string> = new Set<NumericRuntime>(['maxLinesPerOrder', 'slotsPerStation', 'maxGraspRetries']);
 
 /** Allocator names `allocator` may take. The allocators themselves live in tasks/allocator.ts. */
 export const ALLOCATOR_NAMES: readonly string[] = ['greedy'];
@@ -112,26 +191,43 @@ export function runtimeSettingProblem(key: string, value: unknown): string | nul
 	}
 	if (key === 'allocator')
 		return typeof value === 'string' && ALLOCATOR_NAMES.includes(value) ? null : `must be one of ${ALLOCATOR_NAMES.join(', ')}`;
+	if (key === 'skuSkew') return isSkew(value) ? null : `must be a multiple of 0.5 in [0, ${MAX_SKU_SKEW}]`;
 	if (!Object.hasOwn(RUNTIME_RANGES, key)) return 'is not a runtime setting';
 	const { min, max, minInclusive } = RUNTIME_RANGES[key as NumericRuntime];
-	const ok = typeof value === 'number' && Number.isFinite(value) && (minInclusive ? value >= min : value > min) && value <= max;
-	return ok ? null : `must be a number in ${minInclusive ? '[' : '('}${min}, ${max}]`;
+	const whole = INTEGER_SETTINGS.has(key);
+	const ok =
+		typeof value === 'number' &&
+		Number.isFinite(value) &&
+		(minInclusive ? value >= min : value > min) &&
+		value <= max &&
+		(!whole || Number.isInteger(value));
+	return ok ? null : `must be a ${whole ? 'whole number' : 'number'} in ${minInclusive ? '[' : '('}${min}, ${max}]`;
 }
 
-/** Throws a RangeError if a full settings object is invalid, including the start-only settings. */
-export function validateSettings(s: SimSettings): void {
+/**
+ * Throws a RangeError if a full settings object is invalid, including the start-only settings.
+ * Given the sim's `tickMs`, it also checks the order rate is one the generator can produce: it
+ * makes at most one order per tick, so a higher rate would be silently clipped.
+ */
+export function validateSettings(s: SimSettings, tickMs?: number): void {
 	const positiveInt = (name: string, v: number) => {
 		if (!Number.isInteger(v) || v < 1) throw new RangeError(`${name} must be a positive integer, got ${v}`);
 	};
 	positiveInt('robots', s.robots);
 	positiveInt('skus', s.skus);
 	positiveInt('binsPerFace', s.binsPerFace);
+	positiveInt('packers', s.packers);
 	if (!(s.binFill >= 0 && s.binFill <= 1)) throw new RangeError(`binFill must be in [0, 1], got ${s.binFill}`);
-	for (const key of [...Object.keys(RUNTIME_RANGES), 'picker', 'pickers', 'allocator']) {
+	for (const key of [...Object.keys(RUNTIME_RANGES), 'picker', 'pickers', 'allocator', 'skuSkew']) {
 		const problem = runtimeSettingProblem(key, s[key as keyof RuntimeSettings]);
 		if (problem) throw new RangeError(`${key} ${problem}, got ${JSON.stringify(s[key as keyof RuntimeSettings])}`);
 	}
 	if (s.chargeTarget <= s.chargeThreshold) {
 		throw new RangeError(`chargeTarget (${s.chargeTarget}) must be above chargeThreshold (${s.chargeThreshold})`);
+	}
+	if (tickMs !== undefined && s.ordersPerHour * tickMs > 3_600_000) {
+		throw new RangeError(
+			`ordersPerHour ${s.ordersPerHour} is more than one order per ${tickMs} ms tick; at most ${Math.floor(3_600_000 / tickMs)}`
+		);
 	}
 }

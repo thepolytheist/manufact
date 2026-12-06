@@ -62,7 +62,7 @@ describe('movement properties', () => {
 			const sim = createSim({
 				seed: c.seed,
 				layout: c.layout,
-				settings: { robots: c.robots, podVisitsPerHour: 150 * c.layout.stations.length }
+				settings: { robots: c.robots, skus: 100, ordersPerHour: 100 * c.layout.stations.length }
 			});
 			let prev = new Map(rows(sim.state.world.robot).map((r) => [r.id, key(r.cell)]));
 			// Progress, measured from the outside: a robot's cell, task, phase or state changing.

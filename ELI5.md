@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=7ac0f46 -->
+<!-- eli5:generated commit=369abdb -->
 # Manufact
 
 Manufact is a 3D emulator of an automated warehouse: robots carry shelf pods to pick stations
@@ -7,13 +7,14 @@ so orders can be filled, and you can watch, inspect and break things on purpose.
 ## Where it fits
 
 The project is a pnpm monorepo. Today it has a deterministic simulation engine in which
-robots fetch pods, avoid each other and recharge, a warehouse floor generator, a headless
-runner and a placeholder 3D page. Real orders, the worker bridge, the 3D robots and fault
-behaviour arrive in later milestones (see `docs/roadmap.md`).
+orders arrive and are picked, packed and shipped while robots fetch pods, avoid each other and
+recharge; a warehouse floor generator; a headless runner; and a placeholder 3D page. The worker
+bridge, the 3D robots and fault behaviour arrive in later milestones (see `docs/roadmap.md`).
 
 - [`packages/sim-core`](packages/sim-core/ELI5.md) is the engine. It owns the warehouse
   state and is the only place that changes it. Its [nav](packages/sim-core/src/nav/ELI5.md)
-  folder plans collision-free routes.
+  folder plans collision-free routes, and its [order flow](packages/sim-core/src/orders/ELI5.md)
+  takes orders from arrival to shipping.
 - [`packages/layouts`](packages/layouts/ELI5.md) draws the warehouse floor and its one-way
   lanes. sim-core builds the world from it and plans routes along it.
 - `packages/protocol` holds the message types the browser page and the simulation will
@@ -31,11 +32,13 @@ input) change it tick by tick, and events report what happened.
 - `apps/web/`: Vite + React + React Three Fiber. `scene.ts` frames the camera so the whole
   floor fits on any screen shape.
 - `tools/headless/`: `pnpm headless` prints a one-line JSON summary of a run (trips done,
-  lowest battery seen, robots that ran flat), ending in a state hash.
+  lowest battery seen, robots that ran flat, and metrics such as orders shipped, throughput
+  and cycle time), ending in a state hash.
 - `test/`: repo-wide checks. One makes sure every workspace package follows the naming,
   tsconfig and has-a-test rules. One runs the same simulated hour twice and compares hashes.
-  Another pins down what the determinism lint rules catch. The rest drive the robots: a
-  4-hour charging run, and property tests that no two robots ever collide or stay stuck.
+  Another pins down what the determinism lint rules catch. The rest drive the warehouse: a
+  two-hour order run that ships orders and accounts for every unit of stock, a 5-hour charging
+  run on a busy floor, and property tests that no two robots ever collide or stay stuck.
 - `biome/`: a custom lint plugin (written in GritQL, Biome's pattern language) that bans
   `Math.random` in sim-core.
 - `docs/`: the architecture and the milestone plan.

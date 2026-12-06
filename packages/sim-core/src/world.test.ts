@@ -11,7 +11,10 @@ describe('world seeding', () => {
 
 	it('creates stations, chargers, pods and robots from the layout', () => {
 		const opts = presetOptions('small');
-		expect(count(world.station)).toBe(opts.stations);
+		const kinds = rows(world.station).map((s) => s.kind);
+		expect(kinds).toEqual([...Array(opts.stations).fill('pick'), ...Array(sim.state.settings.packers).fill('pack'), 'ship']);
+		const packArea = rows(world.station).filter((s) => s.kind !== 'pick');
+		for (const s of packArea) expect(layout.zones[s.cell.z * layout.width + s.cell.x]).toBe('packShip');
 		expect(count(world.charger)).toBe(opts.chargers);
 		expect(count(world.pod)).toBe(layout.pods.length);
 		expect(count(world.robot)).toBe(sim.state.settings.robots);
@@ -37,7 +40,7 @@ describe('world seeding', () => {
 
 	it('uses the per-station picker setting', () => {
 		const s = createSim({ layout, settings: { pickers: ['arm'] } });
-		expect(rows(s.state.world.station).map((st) => st.picker)).toEqual(['arm', 'human']);
+		expect(rows(s.state.world.station).map((st) => st.picker)).toEqual(['arm', 'human', null, null, null]);
 	});
 
 	it('rejects bad settings', () => {

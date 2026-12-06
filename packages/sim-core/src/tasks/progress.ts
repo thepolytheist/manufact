@@ -2,7 +2,7 @@
  * Task progress: moves each robot's task through its phases when the robot is at rest, and says
  * where it has to go next (`goalsFor`, read by the planning system).
  *
- * fetchPod: toPod → lift → toStation → atStation → toHome → lower → done.
+ * fetchPod: toPod → lift → toStation → atStation (the station picks) → toHome → lower → done.
  * charge: awaitCharger (parked) → toCharger → charging → done (the charging system ends it).
  * park and yield: toSpot → done.
  */
@@ -55,13 +55,12 @@ function advance(ctx: SystemContext, robot: Robot, task: Task): void {
 		case 'toStation': {
 			const station = must(world.station, task.stationId as number);
 			if (!at(robot.cell, station.cell)) return;
+			// The station's picker takes over (systems/stations.ts) and sends the pod home when done.
 			task.phase = 'atStation';
-			busy(settings.stationDwellMs, 'atStation');
+			robot.state = 'atStation';
 			return;
 		}
 		case 'atStation':
-			task.phase = 'toHome';
-			robot.state = 'idle';
 			return;
 		case 'toHome': {
 			const pod = must(world.pod, task.podId as number);

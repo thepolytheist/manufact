@@ -20,7 +20,7 @@ X.X.T>Q^X.X.X.
 
 /** Two robots placed by hand, each with a park task to `goal`, or none. */
 function scene(a: { at: Cell; goal: Cell | null }, b: { at: Cell; goal: Cell | null }, floor = layout): Sim {
-	const sim = createSim({ seed: 1, layout: floor, settings: { robots: 2, podVisitsPerHour: 0 } });
+	const sim = createSim({ seed: 1, layout: floor, settings: { robots: 2, ordersPerHour: 0 } });
 	const { world } = sim.state;
 	for (const charger of rows(world.charger)) charger.robotId = null;
 	[a, b].forEach(({ at, goal }, i) => {
@@ -38,6 +38,9 @@ function scene(a: { at: Cell; goal: Cell | null }, b: { at: Cell; goal: Cell | n
 				stationId: null,
 				chargerId: null,
 				spot: goal,
+				picks: [],
+				pickDue: null,
+				graspFails: 0,
 				createdTick: 0
 			});
 			robot.taskId = task.id;

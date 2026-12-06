@@ -56,22 +56,35 @@ tools/
   9. `FaultEngine`: holds scheduled and probabilistic faults, applies them, and drives recovery workflows.
   10. `Metrics`: rolling throughput (lines/hr and orders/hr), order cycle time, robot utilization, station idle time, and fault MTTR.
 
-  **As built in M2** (`packages/sim-core/src/systems/index.ts`): command intake runs at the tick boundary, then each tick runs:
-  1. placeholder demand, which M3's order generator and WMS replace;
-  2. the charging policy;
-  3. allocation;
-  4. task progress;
-  5. path planning;
-  6. deadlock recovery;
-  7. motion;
-  8. charging energy.
+  **As built in M3** (`packages/sim-core/src/systems/index.ts`): command intake runs at the tick boundary, then each tick runs:
+  1. the order generator;
+  2. the WMS (release, stock booking, pod trips);
+  3. the charging policy;
+  4. allocation;
+  5. task progress;
+  6. picking at stations;
+  7. path planning;
+  8. deadlock recovery;
+  9. motion;
+  10. charging energy;
+  11. conveyor, packing and shipping;
+  12. restocking (a placeholder until inbound in M9);
+  13. metrics.
 
-  Other M2 choices:
+  Choices made in M2:
   - **Lanes:** the layout gives each cell its allowed exit directions. The highway ring runs counter-clockwise, inner lanes alternate, and each station is a U-turn.
   - **Planning:** planning uses safe-interval A* (cooperative A* over cell, heading and free time window). Moves are turns and straight runs timed by a trapezoidal speed profile.
   - **Collision safety:** a cell is held from the moment a robot leaves the previous cell's centre until it reaches the next one. Every plan ends where the robot can rest. Together, these guarantee that no two plans conflict.
   - **Idle robots** park on storage cells that are no pod's home, so highways only ever hold moving robots.
   - **Finished tasks** leave the task table. Their history stays in the event log.
+
+  Choices made in M3:
+  - **Order lifecycle:** pending → allocated → picking → packing → shipped, or exception after a failed pack scan. Every change is an `OrderStatusChanged` event.
+  - **Batching:** a pick station works on `slotsPerStation` orders at once (its put wall). A pod trip takes on every pick for its pod at its station until it leaves, so one visit serves several orders; the WMS steers orders and stock bookings towards pods already bound for a station.
+  - **Stock:** the inventory record is the system's view and the bin is the physical truth. Picking records the booked units; a miscount or failed grasp only changes the tote and the bin, and the pack scan catches it. Recovery is M5.
+  - **Pack and ship** are modelled as a conveyor delay, a queue of pack stations and carrier departures; robots never drive there.
+  - **Exact arithmetic:** order and service-time draws use only + − × ÷ and √, so the SKU popularity skew is a multiple of 0.5.
+  - **Metrics** are running totals in the state, so they survive save and restore.
 - **Fault catalog (v1):**
   - Robot stall/motor failure
   - Localization loss (robot off-grid, needs rescue)
