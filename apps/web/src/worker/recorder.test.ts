@@ -104,4 +104,24 @@ describe('Recorder', () => {
 		expect(rec.kept.map((k) => k.tick)).toEqual([0, MINUTE, 2 * MINUTE]);
 		expect(rec.checkpoints.map((c) => c.tick)).toEqual([0, MINUTE, 2 * MINUTE]);
 	});
+
+	it('keeps a checkpoint the hash after every command of its tick, even ones that arrive later', () => {
+		const s = sim();
+		const rec = new Recorder();
+		rec.observe(s);
+		const before = rec.checkpoints[0]?.hash;
+		// Sent while the run sits at tick 0, after the snapshot was taken.
+		s.enqueue({ type: 'updateSettings', settings: { ordersPerHour: 500 } });
+		s.flush();
+		rec.observe(s);
+		expect(rec.checkpoints[0]).toEqual({ tick: 0, hash: s.hash() });
+		expect(rec.checkpoints[0]?.hash).not.toBe(before);
+	});
+
+	it('starts a replayed timeline with its checkpoints', () => {
+		const rec = new Recorder();
+		rec.reset([], 1200, [{ tick: 600, hash: 'ab' }]);
+		expect(rec.checkpoints).toEqual([{ tick: 600, hash: 'ab' }]);
+		expect(rec.head).toBe(1200);
+	});
 });

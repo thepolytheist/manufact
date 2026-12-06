@@ -136,6 +136,8 @@ test('the replay scrubber goes back in the run, and Live returns to the head', a
 	// At 50× the run passes two sim-minutes in about 2.5 s.
 	await expect(clock).toHaveText(/00:0[2-9]:\d\d$/, { timeout: 15_000 });
 	await page.getByRole('button', { name: 'Pause' }).click();
+	// Read the head once the pause has landed, or it is still moving.
+	await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
 	const scrubber = page.getByTestId('scrubber');
 	const head = Number(await scrubber.getAttribute('max'));
 	expect(head).toBeGreaterThanOrEqual(1200);
@@ -151,5 +153,32 @@ test('the replay scrubber goes back in the run, and Live returns to the head', a
 	await page.getByRole('button', { name: 'Live ⏭' }).click();
 	await expect(page.getByText('Replay · a change here branches the run')).toBeHidden();
 	expect(Number(await scrubber.inputValue())).toBe(head);
+	expect(errors).toEqual([]);
+});
+
+test('a run exports as a replay that imports back, replays and is verified', async ({ page }) => {
+	const errors: string[] = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	await page.goto('/?e2e=1&speed=50');
+	const clock = page.getByTestId('clock');
+	await expect(clock).toHaveText(/00:0[1-9]:\d\d$/, { timeout: 15_000 });
+	await page.getByRole('button', { name: 'Settings' }).click();
+	const panel = page.getByTestId('settings');
+	const [download] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Export replay' }).click()]);
+	expect(download.suggestedFilename()).toBe('manufact-small-seed42-replay.json');
+	const file = await download.path();
+
+	// Importing it starts the recorded run again from the start, replaying, and checks it as it goes.
+	await panel.getByTestId('import-replay').setInputFiles(file);
+	await expect(page.getByText('Replay · a change here branches the run')).toBeVisible();
+	await expect(page.getByText(/Replay verified: all \d+ checkpoints match the recording\./)).toBeVisible({ timeout: 20_000 });
+	await expect(page.getByText(/diverged/)).toHaveCount(0);
+
+	// A replay from another engine is refused, and the run carries on.
+	const other = JSON.stringify({ format: 'manufact-replay', engine: '0.0.1' });
+	await panel.getByTestId('import-replay').setInputFiles({ name: 'old.json', mimeType: 'application/json', buffer: Buffer.from(other) });
+	await expect(
+		page.getByText(/Can't import old\.json: made with engine 0\.0\.1; this is .*; replays only reproduce on the same engine/)
+	).toBeVisible();
 	expect(errors).toEqual([]);
 });

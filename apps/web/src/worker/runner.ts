@@ -23,8 +23,24 @@
  * change the recording, and the sim's recorded pauses are passed over. Any other command branches
  * the run: the recorded future is dropped and the command applies from here. Reaching the head
  * returns to live control, with the sim's clock set to match what the user had chosen.
+ *
+ * Replay files: `export {what: 'replay'}` writes the scenario as loaded, the command log, the head
+ * and the recorder's checkpoints (plus the head's hash when the sim is there). `loadReplay` starts a
+ * run that replays one from tick 0, and checks the state hash at each checkpoint it reaches: the
+ * first mismatch says the run diverged; matching them all says it is verified.
  */
-import { type Command, isEnvelope, parseScenario, type Scenario, simOptions, type WorkerMessage } from '@manufact/protocol';
+import {
+	type Command,
+	isEnvelope,
+	parseReplay,
+	parseScenario,
+	REPLAY_FORMAT,
+	REPLAY_VERSION,
+	type Replay,
+	type Scenario,
+	simOptions,
+	type WorkerMessage
+} from '@manufact/protocol';
 import {
 	type CommandRecord,
 	createSim,
@@ -124,6 +140,8 @@ export class Runner {
 	private seeks = 0;
 	/** The next diff is a full one (after a seek). */
 	private fullDiff = false;
+	/** An imported replay's checkpoints still to check, by tick; null when not verifying. */
+	private verify: { checks: Map<number, string>; checked: Set<number>; total: number } | null = null;
 
 	constructor(
 		private readonly host: RunnerHost,
@@ -155,10 +173,18 @@ export class Runner {
 	handle(data: unknown): void {
 		// A load whose scenario fails the schema says which fields are wrong, not just "malformed".
 		const inner = typeof data === 'object' && data !== null ? (data as { command?: unknown }).command : undefined;
-		if (typeof inner === 'object' && inner !== null && (inner as { type?: unknown }).type === 'load') {
+		const type = typeof inner === 'object' && inner !== null ? (inner as { type?: unknown }).type : undefined;
+		if (type === 'load') {
 			const parsed = parseScenario((inner as { scenario?: unknown }).scenario);
 			if (!parsed.ok) {
 				this.error(`can't load the scenario: ${parsed.problems.join('; ')}`);
+				return;
+			}
+		}
+		if (type === 'loadReplay') {
+			const parsed = parseReplay((inner as { replay?: unknown }).replay);
+			if (!parsed.ok) {
+				this.error(`can't load the replay: ${parsed.problems.join('; ')}`);
 				return;
 			}
 		}
@@ -171,6 +197,10 @@ export class Runner {
 			this.load(message.scenario, data.run);
 			return;
 		}
+		if (message.type === 'loadReplay') {
+			this.loadReplay(message.replay, data.run);
+			return;
+		}
 		const sim = this.sim;
 		if (!sim) {
 			this.error(`no scenario loaded; can't apply ${message.type}`);
@@ -181,7 +211,7 @@ export class Runner {
 		this.attempt(() => this.apply(sim, message));
 	}
 
-	private apply(sim: Sim, command: Exclude<Command, { type: 'load' }>): void {
+	private apply(sim: Sim, command: Exclude<Command, { type: 'load' | 'loadReplay' }>): void {
 		switch (command.type) {
 			case 'step':
 				if (this.failed) return;
@@ -212,9 +242,13 @@ export class Runner {
 				this.postOverlay();
 				return;
 			case 'export': {
+				if (command.what === 'replay') {
+					this.host.post({ type: 'export', what: 'replay', text: `${JSON.stringify(this.bundle(sim))}\n` });
+					return;
+				}
 				const { state } = sim;
 				const csv = command.what === 'metrics' ? metricsCsv(state.metrics.series, state.clock.tickMs) : ordersCsv(state);
-				this.host.post({ type: 'export', what: command.what, csv });
+				this.host.post({ type: 'export', what: command.what, text: csv });
 				const forgotten = command.what === 'orders' ? forgottenOrders(state) : 0;
 				if (forgotten > 0)
 					this.notice(
@@ -279,6 +313,8 @@ export class Runner {
 		const { tick, tickMs } = sim.state.clock;
 		sim.endReplay();
 		this.recorder.truncate(tick, sim.state.commands.length);
+		// The run no longer follows the recording: there is nothing left to verify.
+		this.verify = null;
 		this.notice(`Branched at ${formatClock(tick, tickMs)}: the recorded run after this point was discarded.`);
 		this.goLive(sim);
 	}
@@ -369,13 +405,27 @@ export class Runner {
 	}
 
 	private load(scenario: Scenario, run: number): void {
+		this.start(run, scenario, null, () => {
+			const sim = createSim({ ...simOptions(scenario), retainEvents: this.retainEvents });
+			if (scenario.speed !== 1) sim.setSpeed(scenario.speed);
+			return sim;
+		});
+	}
+
+	/** Plays a recorded run from its start: the recording is the run's future, as after a seek back. */
+	private loadReplay(replay: Replay, run: number): void {
+		this.start(run, replay.scenario, replay, () =>
+			createSim({ ...simOptions(replay.scenario), replay: replay.commands, retainEvents: this.retainEvents })
+		);
+	}
+
+	private start(run: number, scenario: Scenario, replay: Replay | null, make: () => Sim): void {
 		// Build the new run and its ready message before touching the current one: if either fails,
 		// the old run (and the page showing it) carries on, and the page is told the load failed.
 		let sim: Sim;
 		let ready: WorkerMessage;
 		try {
-			sim = createSim({ ...simOptions(scenario), retainEvents: this.retainEvents });
-			if (scenario.speed !== 1) sim.setSpeed(scenario.speed);
+			sim = make();
 			sim.flush();
 			ready = {
 				type: 'ready',
@@ -385,20 +435,25 @@ export class Runner {
 				world: staticWorld(sim.state)
 			};
 		} catch (error) {
-			this.error(`can't load the scenario: ${message(error)}`);
+			this.error(`can't load the ${replay ? 'replay' : 'scenario'}: ${message(error)}`);
 			return;
 		}
 		this.sim = sim;
 		this.run = run;
 		this.scenario = scenario;
 		this.loadedScenario = scenario;
-		this.replaying = false;
 		this.seeking = null;
 		this.fullDiff = false;
-		this.transport = { playing: true, speed: scenario.speed };
-		this.recorder.reset();
+		this.transport = { playing: true, speed: sim.state.clock.speed };
+		this.recorder.reset(replay?.commands ?? [], replay?.endTick ?? 0, replay?.checkpoints ?? []);
 		this.recorder.observe(sim);
-		this.seenCommands = sim.state.commands.length;
+		this.replaying = replay !== null && this.behind(sim);
+		this.verify =
+			replay && replay.checkpoints.length > 0
+				? { checks: new Map(replay.checkpoints.map((c) => [c.tick, c.hash])), checked: new Set(), total: replay.checkpoints.length }
+				: null;
+		// A replay's scenario is the one it loaded; changes recorded at tick 0 are folded in below.
+		this.seenCommands = replay ? 0 : sim.state.commands.length;
 		this.owed = 0;
 		this.lastWall = null;
 		this.seenEvents = 0;
@@ -411,10 +466,45 @@ export class Runner {
 		// Once the new run is in place, a failed post stops it like any other: the page shows it stopped.
 		this.attempt(() => {
 			this.host.post(ready);
+			this.followCommands(sim);
+			this.check(sim);
 			this.postFrame();
 			this.postDiff();
 			if (this.overlays.paths || this.overlays.heat) this.postOverlay();
 		});
+	}
+
+	/** The run so far as a replay file: the scenario as loaded, the whole recording and its checkpoints. */
+	private bundle(sim: Sim): Replay {
+		const head = this.recorder.head;
+		// The head's own hash, when the sim stands there, so a replay is checked to its very end.
+		if (!this.behind(sim) && sim.state.clock.tick === head) this.recorder.checkpoint(head, sim.hash());
+		return {
+			format: REPLAY_FORMAT,
+			version: REPLAY_VERSION,
+			engine: ENGINE_VERSION,
+			scenario: this.loadedScenario as Scenario,
+			commands: this.recorder.log.map((r) => ({ tick: r.tick, seq: r.seq, command: r.command })),
+			endTick: head,
+			checkpoints: this.recorder.checkpoints.map(({ tick, hash }) => ({ tick, hash }))
+		};
+	}
+
+	/** At a tick boundary of an imported replay: compares the hash with the recording's, if it has one here. */
+	private check(sim: Sim): void {
+		const verify = this.verify;
+		if (!verify) return;
+		const { tick, tickMs } = sim.state.clock;
+		const expected = verify.checks.get(tick);
+		if (expected === undefined || verify.checked.has(tick)) return;
+		verify.checked.add(tick);
+		if (sim.hash() !== expected) {
+			this.verify = null;
+			this.notice(`Replay diverged at ${formatClock(tick, tickMs)}: this run doesn't reproduce the recording.`);
+		} else if (verify.checked.size === verify.total) {
+			this.verify = null;
+			this.notice(`Replay verified: all ${verify.total} checkpoints match the recording.`);
+		}
 	}
 
 	/** One pass: run the ticks wall time calls for, then post whatever is due. */
@@ -591,6 +681,7 @@ export class Runner {
 			}
 		}
 		this.recorder.observe(sim);
+		this.check(sim);
 		// Outside the refusal handling: failing to tell the page is a real failure, not a refused command.
 		this.followCommands(sim);
 	}

@@ -127,7 +127,25 @@ describe('Bridge', () => {
 			(...file) => saved.push(file)
 		);
 		useApp.setState({ scenario: { ...presetScenario('small'), seed: 9 } });
-		emit({ type: 'export', what: 'orders', csv: 'order_id\r\n' });
+		emit({ type: 'export', what: 'orders', text: 'order_id\r\n' });
 		expect(saved).toEqual([['manufact-small-seed9-orders.csv', 'order_id\r\n', 'text/csv;charset=utf-8']]);
+	});
+
+	it('saves an exported replay as JSON, and starts a new run for an imported one', () => {
+		const { worker, sent, emit } = fakeWorker();
+		const saved: [string, string, string][] = [];
+		const bridge = new Bridge(
+			worker,
+			() => 0,
+			(...file) => saved.push(file)
+		);
+		useApp.setState({ scenario: { ...presetScenario('small'), seed: 9 } });
+		emit({ type: 'export', what: 'replay', text: '{}\n' });
+		expect(saved).toEqual([['manufact-small-seed9-replay.json', '{}\n', 'application/json']]);
+		bridge.send({ type: 'pause' });
+		bridge.send({ type: 'loadReplay', replay: {} as never });
+		bridge.send({ type: 'pause' });
+		const runs = (sent as { run: number }[]).map((e) => e.run).slice(-3);
+		expect(runs).toEqual([runs[0], (runs[0] as number) + 1, (runs[0] as number) + 1]);
 	});
 });

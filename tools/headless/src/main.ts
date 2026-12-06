@@ -1,12 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { parseArgs, parseCommandLog, readScenario, run, scenarioFromFlags } from './cli';
+import { main } from './cli';
 
-try {
-	const opts = parseArgs(process.argv.slice(2));
-	const replay = opts.commands ? parseCommandLog(readFileSync(opts.commands, 'utf8')) : [];
-	const scenario = opts.scenario ? readScenario(readFileSync(opts.scenario, 'utf8'), opts.scenario) : scenarioFromFlags(opts);
-	console.log(JSON.stringify(run(opts, replay, scenario)));
-} catch (err) {
-	console.error(err instanceof Error ? err.message : err);
-	process.exitCode = 1;
-}
+process.exitCode = main(process.argv.slice(2), {
+	readFile: (path) => readFileSync(path, 'utf8'),
+	out: (line) => console.log(line),
+	err: (line) => console.error(line)
+});

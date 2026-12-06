@@ -97,10 +97,10 @@ export class Recorder {
 		};
 	}
 
-	/** Starts a new timeline: a fresh run, or one replaying `log` (whose end is at `head`). */
-	reset(log: readonly CommandRecord[] = [], head = 0): void {
+	/** Starts a new timeline: a fresh run, or one replaying `log` (whose end is at `head`), with its checkpoints. */
+	reset(log: readonly CommandRecord[] = [], head = 0, checkpoints: readonly Checkpoint[] = []): void {
 		this.snapshots = [];
-		this.checkpointList = [];
+		this.checkpointList = checkpoints.map(({ tick, hash }) => ({ tick, hash }));
 		this.records = [...log];
 		this.headTick = head;
 		this.work = 0;
@@ -141,7 +141,14 @@ export class Recorder {
 	 */
 	observe(sim: Sim): void {
 		const { commands, clock } = sim.state;
-		for (let i = this.records.length; i < commands.length; i++) this.records.push(commands[i] as CommandRecord);
+		const recorded = this.records.length;
+		for (let i = recorded; i < commands.length; i++) this.records.push(commands[i] as CommandRecord);
+		// A checkpoint is the hash once every command of its tick is applied. Commands that arrive
+		// later at the same tick (sent while paused, say) are part of it, so the hash moves with them.
+		if (this.records.length > recorded) {
+			const current = this.checkpointList.find((c) => c.tick === clock.tick);
+			if (current) current.hash = sim.hash();
+		}
 		if (clock.tick > this.headTick) this.headTick = clock.tick;
 		if (this.due(clock.tick, clock.tickMs)) this.take(sim);
 	}

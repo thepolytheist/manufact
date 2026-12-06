@@ -8,7 +8,12 @@ describe('parseArgs', () => {
 	});
 
 	it('parses flags', () => {
-		expect(parseArgs(['--preset', 'large', '--ticks', '10', '--seed', '-7'])).toEqual({ preset: 'large', seed: -7, ticks: 10 });
+		expect(parseArgs(['--preset', 'large', '--ticks', '10', '--seed', '-7'])).toEqual({
+			preset: 'large',
+			seed: -7,
+			ticks: 10,
+			duration: 'ticks'
+		});
 		expect(parseArgs(['--ticks', '0']).ticks).toBe(0);
 		expect(parseArgs(['--commands', 'log.jsonl']).commands).toBe('log.jsonl');
 		expect(parseArgs(['--robots', '200', '--orders-per-hour', '1000']).settings).toEqual({ robots: 200, ordersPerHour: 1000 });
@@ -37,6 +42,29 @@ describe('parseArgs', () => {
 		expect(() => parseArgs(['--robots', '0'])).toThrow(/--robots must be a positive integer/);
 		expect(parseArgs(['--orders-per-hour', '0']).settings).toEqual({ ordersPerHour: 0 });
 		expect(() => parseArgs(['--orders-per-hour', '-1'])).toThrow(/--orders-per-hour must be/);
+	});
+});
+
+describe('--replay', () => {
+	it('takes a replay file, with or without a duration', () => {
+		expect(parseArgs(['--replay', 'r.json'])).toEqual({ preset: 'small', seed: 1, ticks: 600, replay: 'r.json' });
+		expect(parseArgs(['--replay', 'r.json', '--hours', '1']).duration).toBe('hours');
+	});
+
+	it('refuses the flags a replay sets itself', () => {
+		for (const flags of [
+			['--scenario', 's.json'],
+			['--commands', 'log.jsonl'],
+			['--preset', 'large'],
+			['--seed', '3'],
+			['--robots', '5'],
+			['--orders-per-hour', '100']
+		]) {
+			expect(() => parseArgs(['--replay', 'r.json', ...flags])).toThrow(
+				`--replay holds its own scenario and command log; drop ${flags[0]}`
+			);
+		}
+		expect(() => parseArgs(['--replay', ' '])).toThrow(/--replay needs a file path/);
 	});
 });
 
@@ -101,6 +129,7 @@ describe('scenario files', () => {
 			seed: 1,
 			ticks: 36_000,
 			hours: 1,
+			duration: 'hours',
 			scenario: 'peak.json'
 		});
 		for (const flag of ['--preset', '--seed', '--robots', '--orders-per-hour']) {

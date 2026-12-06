@@ -1,7 +1,7 @@
 import { presetScenario, SCENARIO_PRESETS } from '@manufact/protocol';
 import { ENGINE_VERSION } from '@manufact/sim-core';
 import { describe, expect, it } from 'vitest';
-import { readScenarioFile, scenarioFile, scenarioFileName } from './files';
+import { exportFileName, readReplayFile, readScenarioFile, scenarioFile, scenarioFileName } from './files';
 
 describe('scenario files', () => {
 	it('names the file after the scenario and its seed', () => {
@@ -31,5 +31,31 @@ describe('scenario files', () => {
 			ok: false,
 			message: expect.stringMatching(/^Can't import bad\.json: settings\.robots: .*; settings\.chargeTarget: /)
 		});
+	});
+});
+
+describe('replay files', () => {
+	it('are named after the scenario, like the CSV exports', () => {
+		const small = { ...presetScenario('small'), seed: 5 };
+		expect(exportFileName(small, 'replay')).toBe('manufact-small-seed5-replay.json');
+		expect(exportFileName(small, 'orders')).toBe('manufact-small-seed5-orders.csv');
+	});
+
+	it("refuses another engine's replay, naming the file", () => {
+		const replay = {
+			format: 'manufact-replay',
+			version: 1,
+			engine: '0.0.1',
+			scenario: presetScenario('small'),
+			commands: [],
+			endTick: 0,
+			checkpoints: []
+		};
+		expect(readReplayFile(JSON.stringify(replay), 'old.json')).toEqual({
+			ok: false,
+			message: `Can't import old.json: made with engine 0.0.1; this is ${ENGINE_VERSION}; replays only reproduce on the same engine`
+		});
+		const read = readReplayFile(JSON.stringify({ ...replay, engine: ENGINE_VERSION }), 'new.json');
+		expect(read.ok).toBe(true);
 	});
 });

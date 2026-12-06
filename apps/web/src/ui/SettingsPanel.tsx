@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS, type Picker } from '@manufact/sim-core';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { bridge } from '../state/bridge';
 import { dispatch, useApp } from '../state/store';
-import { downloadText, readScenarioFile, scenarioFile } from './files';
+import { downloadText, readReplayFile, readScenarioFile, scenarioFile } from './files';
 import {
 	changes,
 	FIELDS,
@@ -102,6 +102,7 @@ function SettingsForm({ current }: { current: Scenario }) {
 					</button>
 				</div>
 				<ScenarioFiles current={current} />
+				<ReplayFiles />
 			</div>
 			{diff.restart.length > 0 && (
 				<p className="muted" data-testid="needs-restart">
@@ -264,6 +265,48 @@ function ScenarioFiles({ current }: { current: Scenario }) {
 				accept=".json,application/json"
 				hidden
 				data-testid="import-scenario"
+				onChange={(e) => {
+					const file = e.target.files?.[0];
+					e.target.value = '';
+					if (file) void importFile(file);
+				}}
+			/>
+		</div>
+	);
+}
+
+/**
+ * Export the run recorded so far as a replay file, or import one and play it from its start. A
+ * replay reproduces the run tick for tick; its checkpoints are verified as it plays.
+ */
+function ReplayFiles() {
+	const input = useRef<HTMLInputElement>(null);
+	const importFile = async (file: File) => {
+		const read = readReplayFile(await file.text(), file.name);
+		if (!read.ok) {
+			dispatch({ type: 'error', message: read.message });
+			return;
+		}
+		bridge().send({ type: 'loadReplay', replay: read.replay });
+	};
+	return (
+		<div className="settings-actions">
+			<button
+				type="button"
+				onClick={() => bridge().exportFile('replay')}
+				title="Save the run so far, every change included, to play back exactly"
+			>
+				Export replay
+			</button>
+			<button type="button" onClick={() => input.current?.click()} title="Load a replay file and play it from its start">
+				Import replay…
+			</button>
+			<input
+				ref={input}
+				type="file"
+				accept=".json,application/json"
+				hidden
+				data-testid="import-replay"
 				onChange={(e) => {
 					const file = e.target.files?.[0];
 					e.target.value = '';

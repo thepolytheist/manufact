@@ -1,5 +1,14 @@
 import { gridSize } from '@manufact/layouts';
-import { presetScenario, readRobot, robotCount, type Scenario, simOptions, type WorkerMessage } from '@manufact/protocol';
+import {
+	parseReplay,
+	presetScenario,
+	type Replay,
+	readRobot,
+	robotCount,
+	type Scenario,
+	simOptions,
+	type WorkerMessage
+} from '@manufact/protocol';
 import { createSim } from '@manufact/sim-core';
 import { describe, expect, it, vi } from 'vitest';
 import { CADENCE, MAX_GAP_MS, Runner, type RunnerOptions, STEP_BUDGET_MS } from './runner';
@@ -22,7 +31,8 @@ vi.mock('./views', async (importOriginal) => {
 const runs = new WeakMap<Runner, number>();
 function send(runner: Runner, command: unknown): void {
 	let run = runs.get(runner) ?? 0;
-	if (typeof command === 'object' && command !== null && (command as { type?: unknown }).type === 'load') runs.set(runner, ++run);
+	const type = typeof command === 'object' && command !== null ? (command as { type?: unknown }).type : undefined;
+	if (type === 'load' || type === 'loadReplay') runs.set(runner, ++run);
 	runner.handle({ run, command });
 }
 
@@ -295,9 +305,9 @@ describe('Runner', () => {
 		send(runner, { type: 'export', what: 'orders' });
 		const [metrics, orders] = of('export');
 		expect(metrics?.what).toBe('metrics');
-		expect(metrics?.csv.split('\r\n')[0]?.startsWith('﻿minute,day,sim_time,')).toBe(true);
-		expect(metrics?.csv.trimEnd().split('\r\n')).toHaveLength(1 + (runner.current?.state.metrics.series.length ?? 0));
-		expect(orders?.csv.trimEnd().split('\r\n')).toHaveLength(1 + (runner.current?.state.metrics.ordersCreated ?? 0));
+		expect(metrics?.text.split('\r\n')[0]?.startsWith('﻿minute,day,sim_time,')).toBe(true);
+		expect(metrics?.text.trimEnd().split('\r\n')).toHaveLength(1 + (runner.current?.state.metrics.series.length ?? 0));
+		expect(orders?.text.trimEnd().split('\r\n')).toHaveLength(1 + (runner.current?.state.metrics.ordersCreated ?? 0));
 	});
 
 	it('follows the settings and speed changes the sim applies, and only those', () => {
@@ -609,5 +619,85 @@ describe('Runner seeking', () => {
 		await seek(runner, 99 * MINUTE);
 		expect(sim().state.clock.tick).toBe(runner.recorder.head);
 		expect(runner.isReplaying).toBe(false);
+	});
+
+	/** Exports the recording as a replay file and reads it back. */
+	function exported(runner: Runner, of: ReturnType<typeof setup>['of']): Replay {
+		send(runner, { type: 'export', what: 'replay' });
+		const text = of('export').at(-1)?.text as string;
+		const parsed = parseReplay(text);
+		if (!parsed.ok) throw new Error(parsed.problems.join('; '));
+		return parsed.replay;
+	}
+
+	/** Loads a replay and plays it past its end. */
+	function playReplay(t: ReturnType<typeof setup>, replay: Replay) {
+		send(t.runner, { type: 'loadReplay', replay });
+		t.runner.loop();
+		expect(t.runner.isReplaying).toBe(true);
+		for (let i = 0; i < 200 && (t.runner.current?.state.clock.tick ?? 0) < replay.endTick; i++) t.run(50, 50);
+	}
+
+	it('exports a replay that imports back, plays to the end and is verified', { timeout: 60_000 }, async () => {
+		const { runner, of, head, headHash } = await recorded();
+		const replay = exported(runner, of);
+		expect(replay.scenario).toEqual({ ...SCENARIO, speed: 1000 });
+		expect(replay.endTick).toBe(head);
+		expect(replay.commands.map((r) => r.command.type)).toEqual(['setSpeed', 'updateSettings', 'injectFault', 'pause']);
+		expect(replay.checkpoints.at(-1)).toEqual({ tick: head, hash: headHash });
+		expect(replay.checkpoints.length).toBeGreaterThan(5);
+		// A fresh worker plays it: every checkpoint matches, and the end is the same state.
+		const other = setup();
+		playReplay(other, replay);
+		const sim = other.runner.current as NonNullable<typeof other.runner.current>;
+		expect(other.of('ready').at(-1)?.scenario).toEqual(replay.scenario);
+		expect(other.of('notice').map((n) => n.message)).toEqual([
+			`Replay verified: all ${replay.checkpoints.length} checkpoints match the recording.`
+		]);
+		expect(other.of('error')).toEqual([]);
+		expect(sim.state.clock.tick).toBeGreaterThanOrEqual(head);
+		expect(other.runner.isReplaying).toBe(false);
+		// Exported again, it is the same recording up to its old end.
+		const again = exported(other.runner, other.of);
+		expect(again.commands.slice(0, 4)).toEqual(replay.commands);
+	});
+
+	it('says where a replay that does not reproduce diverges', { timeout: 60_000 }, async () => {
+		const { runner, of } = await recorded();
+		const replay = exported(runner, of);
+		const changed = structuredClone(replay);
+		const record = changed.commands[1] as Replay['commands'][number];
+		record.command = { type: 'updateSettings', settings: { ordersPerHour: 901 } };
+		const other = setup();
+		playReplay(other, changed);
+		const notices = other.of('notice').map((n) => n.message);
+		expect(notices).toHaveLength(1);
+		const first = changed.checkpoints.find((c) => c.tick > record.tick) as Replay['checkpoints'][number];
+		expect(notices[0]).toMatch(/^Replay diverged at Day 1 · \d\d:\d\d:\d\d: this run doesn't reproduce the recording\.$/);
+		expect(notices[0]).toContain(`00:0${Math.floor(first.tick / MINUTE)}:00`);
+	});
+
+	it("refuses another engine's replay, keeping the run it has", async () => {
+		const { runner, of, head } = await recorded();
+		const replay = exported(runner, of);
+		send(runner, { type: 'loadReplay', replay: { ...replay, engine: '0.0.1' } });
+		expect(of('error').at(-1)?.message).toMatch(
+			/^can't load the replay: made with engine 0\.0\.1; this is .*; replays only reproduce on the same engine$/
+		);
+		expect(runner.current?.state.clock.tick).toBe(head);
+	});
+
+	it('stops verifying once a replay branches', { timeout: 60_000 }, async () => {
+		const { runner, of } = await recorded();
+		const replay = exported(runner, of);
+		const other = setup();
+		send(other.runner, { type: 'loadReplay', replay });
+		other.runner.loop();
+		other.run(20, 20);
+		send(other.runner, { type: 'updateSettings', settings: { ordersPerHour: 100 } });
+		for (let i = 0; i < 50; i++) other.run(50, 50);
+		const notices = other.of('notice').map((n) => n.message);
+		expect(notices).toHaveLength(1);
+		expect(notices[0]).toMatch(/^Branched at /);
 	});
 });

@@ -5,7 +5,7 @@
  */
 import { type Command, type Envelope, type ExportKind, isWorkerMessage, type WorkerMessage } from '@manufact/protocol';
 import type { EntityRef } from '@manufact/sim-core';
-import { csvFileName, downloadText } from '../ui/files';
+import { downloadText, exportFileName } from '../ui/files';
 import { dispatch, useApp } from './store';
 
 export interface FrameSlot {
@@ -58,7 +58,7 @@ export class Bridge {
 	 * for the old one and still in flight is dropped by the worker instead of landing in the new run.
 	 */
 	send(command: Command): void {
-		if (command.type === 'load') this.run++;
+		if (command.type === 'load' || command.type === 'loadReplay') this.run++;
 		const envelope: Envelope = { run: this.run, command };
 		this.worker.postMessage(envelope);
 	}
@@ -69,8 +69,8 @@ export class Bridge {
 		this.send({ type: 'select', ref });
 	}
 
-	/** Asks the worker for a CSV of the run; it arrives as an `export` message and is saved as a file. */
-	exportCsv(what: ExportKind): void {
+	/** Asks the worker for a file of the run (a CSV or a replay); it arrives as an `export` message and is saved. */
+	exportFile(what: ExportKind): void {
 		this.send({ type: 'export', what });
 	}
 
@@ -101,8 +101,9 @@ export class Bridge {
 		}
 		if (message.type === 'export') {
 			const { scenario } = useApp.getState();
-			const name = scenario ? csvFileName(scenario, message.what) : `manufact-${message.what}.csv`;
-			this.save(name, message.csv, 'text/csv;charset=utf-8');
+			const replay = message.what === 'replay';
+			const name = scenario ? exportFileName(scenario, message.what) : `manufact-${message.what}.${replay ? 'json' : 'csv'}`;
+			this.save(name, message.text, replay ? 'application/json' : 'text/csv;charset=utf-8');
 		}
 		if (message.type === 'ready') {
 			this.frames.prev = null;

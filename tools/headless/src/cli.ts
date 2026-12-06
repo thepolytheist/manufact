@@ -1,5 +1,5 @@
 import { LAYOUT_PRESETS, type LayoutPreset } from '@manufact/layouts';
-import { parseScenario, presetScenario, type Scenario, simOptions } from '@manufact/protocol';
+import { type Checkpoint, parseReplay, parseScenario, presetScenario, type Replay, type Scenario, simOptions } from '@manufact/protocol';
 import {
 	type CommandRecord,
 	count,
@@ -25,6 +25,10 @@ export interface Options {
 	settings?: Partial<SimSettings>;
 	/** Path of a scenario file to run instead of `--preset`, `--seed` and the settings flags. */
 	scenario?: string;
+	/** Path of a replay file to play and verify, instead of a scenario and a command log. */
+	replay?: string;
+	/** Set when `--ticks` or `--hours` was given; a replay otherwise runs to its end. */
+	duration?: 'ticks' | 'hours';
 }
 
 /** What a run prints: enough to compare two runs at a glance. */
@@ -53,14 +57,24 @@ export interface Summary {
 	/** Orders, throughput, cycle time, utilization: see `metricsSummary`. */
 	metrics: MetricsSummary;
 	stateHash: string;
+	/** For a replay: the checkpoints reached and any whose hash differs from the recording's. */
+	verified?: Verified;
+}
+
+export interface Verified {
+	checked: number;
+	mismatches: { tick: number; expected: string; actual: string }[];
 }
 
 const USAGE = `Usage: pnpm headless [--preset ${LAYOUT_PRESETS.join('|')}] [--seed N] [--robots N] [--orders-per-hour N] [--ticks N | --hours H] [--commands log.jsonl]
-       pnpm headless --scenario file.json [--ticks N | --hours H] [--commands log.jsonl]`;
+       pnpm headless --scenario file.json [--ticks N | --hours H] [--commands log.jsonl]
+       pnpm headless --replay replay.json [--ticks N | --hours H]`;
 
-const FLAGS = ['--preset', '--seed', '--ticks', '--hours', '--commands', '--robots', '--orders-per-hour', '--scenario'];
+const FLAGS = ['--preset', '--seed', '--ticks', '--hours', '--commands', '--robots', '--orders-per-hour', '--scenario', '--replay'];
 /** Flags a scenario file sets itself. */
 const SCENARIO_FLAGS = ['--preset', '--seed', '--robots', '--orders-per-hour'];
+/** Flags a replay file sets itself: its scenario and its command log. */
+const REPLAY_FLAGS = [...SCENARIO_FLAGS, '--scenario', '--commands'];
 
 /** Ticks per simulated hour at the default 100 ms tick. */
 const DEFAULT_TICK_MS = 100;
@@ -90,7 +104,10 @@ export function parseArgs(argv: readonly string[]): Options {
 		}
 		i++;
 		seen.add(flag);
-		if (flag === '--scenario') {
+		if (flag === '--replay') {
+			if (value.trim() === '') throw new Error(`--replay needs a file path.\n${USAGE}`);
+			opts.replay = value;
+		} else if (flag === '--scenario') {
 			if (value.trim() === '') throw new Error(`--scenario needs a file path.\n${USAGE}`);
 			opts.scenario = value;
 		} else if (flag === '--preset') {
@@ -111,6 +128,7 @@ export function parseArgs(argv: readonly string[]): Options {
 		} else {
 			if (duration && duration !== flag) throw new Error(`Use --ticks or --hours, not both.\n${USAGE}`);
 			duration = flag;
+			opts.duration = flag === '--ticks' ? 'ticks' : 'hours';
 			if (flag === '--ticks') {
 				opts.ticks = number(flag, value, (n) => Number.isSafeInteger(n) && n >= 0, 'a non-negative integer up to 2^53 - 1');
 			} else {
@@ -120,6 +138,9 @@ export function parseArgs(argv: readonly string[]): Options {
 			}
 		}
 	}
+	const replayClash = REPLAY_FLAGS.find((f) => seen.has(f));
+	if (opts.replay !== undefined && replayClash)
+		throw new Error(`--replay holds its own scenario and command log; drop ${replayClash}.\n${USAGE}`);
 	const clash = SCENARIO_FLAGS.find((f) => seen.has(f));
 	if (opts.scenario !== undefined && clash)
 		throw new Error(`--scenario sets the floor, seed and settings itself; drop ${clash}.\n${USAGE}`);
@@ -136,6 +157,24 @@ export function readScenario(text: string, name = 'scenario file'): Scenario {
 	const result = parseScenario(text);
 	if (!result.ok) throw new Error(`${name} is not a valid scenario:\n  ${result.problems.join('\n  ')}`);
 	return result.scenario;
+}
+
+/** Reads a replay file. Throws an Error listing every problem (another engine's replay is refused). */
+export function readReplay(text: string, name = 'replay file'): Replay {
+	const result = parseReplay(text);
+	if (!result.ok) throw new Error(`${name} can't be replayed:\n  ${result.problems.join('\n  ')}`);
+	return result.replay;
+}
+
+/**
+ * Plays a replay and checks its hashes: to its end, or for as long as `--ticks`/`--hours` say.
+ * `verified.mismatches` lists each checkpoint whose hash differs from the recording's.
+ */
+export function runReplay(opts: Options, replay: Replay): Summary {
+	// Without --ticks or --hours, to the end of the recording.
+	const { hours: _, ...rest } = opts;
+	const duration = opts.duration === undefined ? { ...rest, ticks: replay.endTick } : opts;
+	return run(duration, replay.commands, replay.scenario, replay.checkpoints);
 }
 
 /** Parse a JSONL command log. Throws with the line number of the first bad line. */
@@ -160,7 +199,12 @@ export function parseCommandLog(text: string): CommandRecord[] {
 }
 
 /** Run a headless simulation of `scenario` (by default the one the flags describe) and return its summary. */
-export function run(opts: Options, replay: readonly CommandRecord[] = [], scenario: Scenario = scenarioFromFlags(opts)): Summary {
+export function run(
+	opts: Options,
+	replay: readonly CommandRecord[] = [],
+	scenario: Scenario = scenarioFromFlags(opts),
+	checkpoints?: readonly Checkpoint[]
+): Summary {
 	// Hours count in the scenario's own tick, which a scenario file may set to something other than 100 ms.
 	const ticks = opts.hours === undefined ? opts.ticks : hoursToTicks(opts.hours, scenario.tickMs);
 	if (!Number.isSafeInteger(ticks) || ticks < 0) {
@@ -170,10 +214,24 @@ export function run(opts: Options, replay: readonly CommandRecord[] = [], scenar
 	// A scenario's speed only paces a live view; headless runs as fast as it can, so it is ignored.
 	const lowest = () => Math.min(1, ...Object.values(sim.state.world.robot.rows).map((r) => r.battery));
 	let minBattery = lowest();
+	// A checkpoint is the hash once every command of its tick is applied: flush, then compare.
+	const expected = new Map((checkpoints ?? []).map((c) => [c.tick, c.hash]));
+	const verified: Verified = { checked: 0, mismatches: [] };
+	const check = () => {
+		const tick = sim.state.clock.tick;
+		const hash = expected.get(tick);
+		if (hash === undefined) return;
+		sim.flush();
+		verified.checked++;
+		const actual = sim.hash();
+		if (actual !== hash) verified.mismatches.push({ tick, expected: hash, actual });
+	};
+	check();
 	// One tick at a time, to catch the lowest battery level along the way.
 	for (let i = 0; i < ticks; i++) {
 		sim.step();
 		minBattery = Math.min(minBattery, lowest());
+		check();
 	}
 	// Apply commands recorded at the final tick too (for example a closing pause), without another tick.
 	sim.flush();
@@ -193,6 +251,36 @@ export function run(opts: Options, replay: readonly CommandRecord[] = [], scenar
 		minBattery: Math.round(minBattery * 1000) / 1000,
 		depleted: sim.events.ofType('BatteryDepleted').length,
 		metrics: metricsSummary(sim.state),
-		stateHash: sim.hash()
+		stateHash: sim.hash(),
+		...(checkpoints ? { verified } : {})
 	};
+}
+
+/** What `main` needs from the outside world, so tests can stand in for the file system and console. */
+export interface Io {
+	readFile(path: string): string;
+	out(line: string): void;
+	err(line: string): void;
+}
+
+/**
+ * The CLI: parses `argv`, runs, prints the summary, and returns the exit code. A replay whose
+ * hashes don't match its recording exits with 1, so scripts and CI can rely on it.
+ */
+export function main(argv: readonly string[], io: Io): number {
+	try {
+		const opts = parseArgs(argv);
+		if (opts.replay) {
+			const summary = runReplay(opts, readReplay(io.readFile(opts.replay), opts.replay));
+			io.out(JSON.stringify(summary));
+			return summary.verified && summary.verified.mismatches.length > 0 ? 1 : 0;
+		}
+		const replay = opts.commands ? parseCommandLog(io.readFile(opts.commands)) : [];
+		const scenario = opts.scenario ? readScenario(io.readFile(opts.scenario), opts.scenario) : scenarioFromFlags(opts);
+		io.out(JSON.stringify(run(opts, replay, scenario)));
+		return 0;
+	} catch (error) {
+		io.err(error instanceof Error ? error.message : String(error));
+		return 1;
+	}
 }
