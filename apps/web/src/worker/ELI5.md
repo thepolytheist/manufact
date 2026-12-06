@@ -42,8 +42,9 @@ carry `seekTarget`, and sim commands are refused with "Wait for the seek to fini
 seek replaces it. The first diff after it is full.
 
 **Replaying and branching.** Behind the head the runner is replaying. Play, pause and speed are
-its own (`transport`), so they leave the recording alone. Any other sim command branches:
-`endReplay()` drops the recorded future, the recorder forgets everything after now, and a
+its own (`transport`), so they leave the recording alone. Any other sim command is applied,
+and once the sim accepts it the run branches (a refused one changes nothing): `endReplay()`
+drops the recorded future, the recorder forgets everything after now, and a
 notice says so. At the head the runner goes live, setting the sim clock to match the transport.
 
 **Replay files.** `export {what: 'replay'}` writes the scenario as loaded, the log, the head and
@@ -55,7 +56,8 @@ posts "Replay diverged at …", and matching them all posts "Replay verified".
 
 **Page → worker:** `Envelope {run, command}`. A `load` or `loadReplay` starts a new run number;
 a command for any other run is dropped silently, since its run is gone. Malformed messages
-and bad scenarios or replays are reported with an `error` naming the problems.
+and bad scenarios or replays are reported with an `error` naming the problems. A refused load
+keeps the old run but takes the new number, since the page has moved on to it.
 
 **Worker → page:** `ready` after a load, then `frame`, `diff`, `inspect`, `overlay`, and on
 request `export`; `scenario` when the running scenario changes; `notice` and `error`. The

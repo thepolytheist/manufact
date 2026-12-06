@@ -1,7 +1,7 @@
 import { presetScenario, SCENARIO_PRESETS } from '@manufact/protocol';
 import { ENGINE_VERSION } from '@manufact/sim-core';
 import { describe, expect, it } from 'vitest';
-import { exportFileName, readReplayFile, readScenarioFile, scenarioFile, scenarioFileName } from './files';
+import { exportFileName, readFileText, readReplayFile, readScenarioFile, scenarioFile, scenarioFileName } from './files';
 
 describe('scenario files', () => {
 	it('names the file after the scenario and its seed', () => {
@@ -57,5 +57,13 @@ describe('replay files', () => {
 		});
 		const read = readReplayFile(JSON.stringify({ ...replay, engine: ENGINE_VERSION }), 'new.json');
 		expect(read.ok).toBe(true);
+	});
+});
+
+describe('readFileText', () => {
+	it("reads a file's text, and names the file when it can't", async () => {
+		expect(await readFileText({ name: 'a.json', text: async () => '{}' })).toEqual({ ok: true, text: '{}' });
+		const gone = { name: 'gone.json', text: () => Promise.reject(new Error('the file was removed')) };
+		expect(await readFileText(gone)).toEqual({ ok: false, message: "Can't read gone.json: the file was removed" });
 	});
 });

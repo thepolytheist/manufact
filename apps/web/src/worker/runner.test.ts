@@ -2,6 +2,8 @@ import { gridSize } from '@manufact/layouts';
 import {
 	parseReplay,
 	presetScenario,
+	REPLAY_FORMAT,
+	REPLAY_VERSION,
 	type Replay,
 	readRobot,
 	robotCount,
@@ -9,7 +11,7 @@ import {
 	simOptions,
 	type WorkerMessage
 } from '@manufact/protocol';
-import { createSim } from '@manufact/sim-core';
+import { createSim, ENGINE_VERSION } from '@manufact/sim-core';
 import { describe, expect, it, vi } from 'vitest';
 import { CADENCE, MAX_GAP_MS, Runner, type RunnerOptions, STEP_BUDGET_MS } from './runner';
 import { orderCounts } from './views';
@@ -457,6 +459,36 @@ describe('Runner recording', () => {
 		expect(tick()).toBeGreaterThanOrEqual(0);
 	});
 
+	it('keeps taking commands for the run it has after refusing a load', () => {
+		const { runner, loaded, run, of } = setup();
+		loaded();
+		run(100);
+		const before = runner.current;
+		// Passes the schema, but sim-core refuses its first command: there is no robot 999.
+		const replay: Replay = {
+			format: REPLAY_FORMAT,
+			version: REPLAY_VERSION,
+			engine: ENGINE_VERSION,
+			scenario: SCENARIO,
+			commands: [{ tick: 0, seq: 0, command: { type: 'injectFault', fault: 'robotStall', target: { kind: 'robot', id: 999 } } }],
+			endTick: 0,
+			checkpoints: []
+		};
+		send(runner, { type: 'loadReplay', replay });
+		expect(of('error').at(-1)?.message).toMatch(/^can't load the replay: /);
+		expect(runner.current).toBe(before);
+		// The page has moved on to the refused load's run number; its commands still reach the run it shows.
+		send(runner, { type: 'pause' });
+		runner.loop();
+		expect(runner.current?.state.clock.paused).toBe(true);
+		// The same after a scenario the schema refuses.
+		send(runner, { type: 'load', scenario: { ...SCENARIO, seed: 1.5 } });
+		expect(of('error').at(-1)?.message).toMatch(/^can't load the scenario: /);
+		send(runner, { type: 'resume' });
+		runner.loop();
+		expect(runner.current?.state.clock.paused).toBe(false);
+	});
+
 	it('keeps memory bounded over a long run: snapshots, events and orders stay under their caps', { timeout: 120_000 }, async () => {
 		const budgetBytes = 2_000_000;
 		const { runner, loaded, run } = setup({
@@ -595,14 +627,71 @@ describe('Runner seeking', () => {
 		expect(runner.recorder.head).toBe(3 * MINUTE);
 		expect(runner.recorder.kept.length).toBeLessThan(before);
 		expect(runner.recorder.kept.every((k) => k.tick <= 3 * MINUTE)).toBe(true);
-		// The recording now holds what came before, then the branch: the transport's pause, then the change.
+		// The recording now holds what came before, then the branch: the change (applied first, so a
+		// refused one wouldn't branch), then the transport's pause.
 		expect(runner.recorder.log.map((r) => [r.tick, r.command.type])).toEqual([
 			[0, 'setSpeed'],
 			[expect.any(Number), 'updateSettings'],
-			[3 * MINUTE, 'pause'],
-			[3 * MINUTE, 'updateSettings']
+			[3 * MINUTE, 'updateSettings'],
+			[3 * MINUTE, 'pause']
 		]);
 		expect(sim().state.settings.ordersPerHour).toBe(100);
+	});
+
+	it("doesn't branch for a change the sim refuses", { timeout: 60_000 }, async () => {
+		const { runner, sim, of, head } = await recorded();
+		const fault = runner.recorder.log.find((r) => r.command.type === 'injectFault');
+		await seek(runner, (fault?.tick ?? 0) + 1);
+		const remaining = sim().replayRemaining;
+		const log = runner.recorder.log.length;
+		// Robot 2 already has this fault: the sim refuses another.
+		send(runner, { type: 'injectFault', fault: 'robotStall', target: { kind: 'robot', id: 2 } });
+		runner.loop();
+		expect(of('error').at(-1)?.message).toMatch(/^command refused: /);
+		expect(of('notice')).toEqual([]);
+		expect(runner.isReplaying).toBe(true);
+		expect(sim().replayRemaining).toBe(remaining);
+		expect(runner.recorder.head).toBe(head);
+		expect(runner.recorder.log).toHaveLength(log);
+		// One the sim accepts still branches.
+		send(runner, { type: 'injectFault', fault: 'robotStall', target: { kind: 'robot', id: 3 } });
+		runner.loop();
+		expect(of('notice').at(-1)?.message).toMatch(/^Branched at /);
+		expect(runner.recorder.log.at(-2)?.command).toMatchObject({ type: 'injectFault', target: { id: 3 } });
+	});
+
+	it('keeps a pause sent just before a seek', { timeout: 60_000 }, async () => {
+		const { runner, sim, run } = await recorded();
+		send(runner, { type: 'step', ticks: 0 });
+		// Live and playing, then a pause and a seek back arrive together, before the next boundary.
+		send(runner, { type: 'resume' });
+		runner.loop();
+		run(20, 20);
+		expect(sim().state.clock.paused).toBe(false);
+		send(runner, { type: 'pause' });
+		await seek(runner, 2 * MINUTE);
+		expect(runner.isReplaying).toBe(true);
+		const tick = sim().state.clock.tick;
+		run(200, 20);
+		expect(sim().state.clock.tick).toBe(tick);
+	});
+
+	it('counts orders from the state a seek lands on, however many events it re-ran', { timeout: 60_000 }, async () => {
+		const t = setup({ runner: { retainEvents: 50, recorder: { minSimMs: 600_000, maxSimMs: 600_000 } } });
+		t.loaded({ ...SCENARIO, speed: 1000 });
+		const sim = () => t.runner.current as NonNullable<typeof t.runner.current>;
+		while (sim().state.clock.tick < 6 * MINUTE) {
+			t.run(20, 20);
+			await settle();
+		}
+		send(t.runner, { type: 'pause' });
+		t.runner.loop();
+		await seek(t.runner, 5 * MINUTE);
+		const full = t
+			.of('diff')
+			.filter((d) => d.full)
+			.at(-1);
+		expect(full?.orderCounts).toEqual(orderCounts(sim().state));
 	});
 
 	it('reports a seek in a frame as soon as it starts', { timeout: 60_000 }, async () => {

@@ -52,6 +52,17 @@ export function readReplayFile(text: string, fileName: string): ImportedReplay {
 	return result.ok ? result : { ok: false, message: `Can't import ${fileName}: ${result.problems.join('; ')}` };
 }
 
+/** A picked file's text, or a message naming the file when it can't be read (removed, or no permission). */
+export async function readFileText(
+	file: Pick<File, 'name' | 'text'>
+): Promise<{ ok: true; text: string } | { ok: false; message: string }> {
+	try {
+		return { ok: true, text: await file.text() };
+	} catch (error) {
+		return { ok: false, message: `Can't read ${file.name}: ${error instanceof Error ? error.message : String(error)}` };
+	}
+}
+
 /** Saves text as a file through the browser's download. */
 export function downloadText(filename: string, text: string, type: string): void {
 	const url = URL.createObjectURL(new Blob([text], { type }));

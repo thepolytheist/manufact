@@ -1,6 +1,7 @@
 import { ENGINE_VERSION } from '@manufact/sim-core';
 import { describe, expect, it } from 'vitest';
-import { parseReplay, REPLAY_FORMAT, REPLAY_VERSION, type Replay } from './replay';
+import { isEnvelope } from './index';
+import { isReplay, parseReplay, REPLAY_FORMAT, REPLAY_VERSION, type Replay } from './replay';
 import { presetScenario } from './scenario';
 
 const replay = (): Replay => ({
@@ -82,5 +83,12 @@ describe('parseReplay', () => {
 		).toEqual(['checkpoints.1.tick: checkpoints must be in increasing tick order']);
 		expect(with_([{ tick: 5000, hash: 'ab' }])).toEqual(['checkpoints.0.tick: is after endTick (1200)']);
 		expect(with_([{ tick: 0, hash: 'not a hash' }])).toEqual(['checkpoints.0.hash: must be a hex state hash']);
+	});
+
+	it('takes JSON text, but the isReplay guard takes only the object', () => {
+		expect(isReplay(replay())).toBe(true);
+		expect(isReplay(JSON.stringify(replay()))).toBe(false);
+		expect(isEnvelope({ run: 1, command: { type: 'loadReplay', replay: JSON.stringify(replay()) } })).toBe(false);
+		expect(isEnvelope({ run: 1, command: { type: 'loadReplay', replay: replay() } })).toBe(true);
 	});
 });

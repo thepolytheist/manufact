@@ -113,7 +113,7 @@ export interface Sim {
 	readonly replayRemaining: number;
 	/**
 	 * Stop replaying: drops the replay records not applied yet and returns them. Live commands
-	 * then decide what happens next; this is how a replayed run branches.
+	 * then decide what happens next; this is how a replayed run branches. Throws if called from an event subscriber.
 	 */
 	endReplay(): CommandRecord[];
 	/** Queue a copy of a command for the next tick boundary. Throws if it is malformed. */
@@ -304,6 +304,8 @@ function build(
 			return scheduled.length - nextScheduled;
 		},
 		endReplay() {
+			// Mid-boundary the cursor still points at the record being applied: changing the schedule then would corrupt it.
+			if (busy) throw new Error("can't endReplay from an event subscriber; enqueue a command instead");
 			return scheduled.splice(nextScheduled);
 		},
 		enqueue(command) {

@@ -51,6 +51,7 @@ import {
 	restoreSim,
 	rows,
 	type Sim,
+	type SimCommand,
 	type SimState
 } from '@manufact/sim-core';
 import { formatClock } from '../ui/format';
@@ -60,6 +61,7 @@ import {
 	droppedPods,
 	entityView,
 	faultView,
+	fullDiffOrders,
 	orderCounts,
 	orderView,
 	pathSegments,
@@ -174,17 +176,18 @@ export class Runner {
 		// A load whose scenario fails the schema says which fields are wrong, not just "malformed".
 		const inner = typeof data === 'object' && data !== null ? (data as { command?: unknown }).command : undefined;
 		const type = typeof inner === 'object' && inner !== null ? (inner as { type?: unknown }).type : undefined;
+		const run = typeof data === 'object' && data !== null ? (data as { run?: unknown }).run : undefined;
 		if (type === 'load') {
 			const parsed = parseScenario((inner as { scenario?: unknown }).scenario);
 			if (!parsed.ok) {
-				this.error(`can't load the scenario: ${parsed.problems.join('; ')}`);
+				this.refuseLoad(run, `can't load the scenario: ${parsed.problems.join('; ')}`);
 				return;
 			}
 		}
 		if (type === 'loadReplay') {
 			const parsed = parseReplay((inner as { replay?: unknown }).replay);
 			if (!parsed.ok) {
-				this.error(`can't load the replay: ${parsed.problems.join('; ')}`);
+				this.refuseLoad(run, `can't load the replay: ${parsed.problems.join('; ')}`);
 				return;
 			}
 		}
@@ -209,6 +212,16 @@ export class Runner {
 		// Meant for a run that has since been replaced: drop it.
 		if (data.run !== this.run) return;
 		this.attempt(() => this.apply(sim, message));
+	}
+
+	/**
+	 * A refused load keeps the run it had, under the refused load's number: the page has moved on to
+	 * that number, so its next commands must still reach the run it shows. Anything still in flight
+	 * for the old number is dropped, as after a load that worked.
+	 */
+	private refuseLoad(run: unknown, problem: string): void {
+		if (typeof run === 'number' && Number.isSafeInteger(run) && run >= 0) this.run = run;
+		this.error(problem);
 	}
 
 	private apply(sim: Sim, command: Exclude<Command, { type: 'load' | 'loadReplay' }>): void {
@@ -274,7 +287,8 @@ export class Runner {
 						this.notice('Wait for the seek to finish.');
 						return;
 					}
-					this.branch(sim);
+					this.branchWith(sim, command);
+					return;
 				}
 				sim.enqueue(command);
 		}
@@ -308,11 +322,28 @@ export class Runner {
 		this.flush(sim);
 	}
 
-	/** A change made while replaying: drop the recorded future and carry on live from here. */
-	private branch(sim: Sim): void {
+	/**
+	 * A change made while replaying: apply it, and only if the sim accepts it, drop the recorded
+	 * future and carry on live from here. A refused change leaves the recording as it was.
+	 */
+	private branchWith(sim: Sim, command: SimCommand): void {
+		// The runner is at a boundary whose recorded commands are applied, so this applies only the change.
+		sim.enqueue(command);
+		try {
+			sim.flush();
+		} catch (error) {
+			this.error(`command refused: ${message(error)}`);
+			return;
+		}
+		this.branch(sim, sim.state.commands.length - 1);
+		this.flush(sim);
+	}
+
+	/** Drops the recorded future after the first `kept` commands and goes live. */
+	private branch(sim: Sim, kept: number): void {
 		const { tick, tickMs } = sim.state.clock;
 		sim.endReplay();
-		this.recorder.truncate(tick, sim.state.commands.length);
+		this.recorder.truncate(tick, kept);
 		// The run no longer follows the recording: there is nothing left to verify.
 		this.verify = null;
 		this.notice(`Branched at ${formatClock(tick, tickMs)}: the recorded run after this point was discarded.`);
@@ -323,6 +354,8 @@ export class Runner {
 	private seek(sim: Sim, tick: number): void {
 		const target = Math.min(Math.max(0, tick), this.recorder.head);
 		const id = ++this.seeks;
+		// Commands queued for this boundary (a pause just sent, say) apply first, or the restore would lose them.
+		if (!this.seeking) this.flush(sim);
 		// Leaving the head: keep its hash, so a replay exported from anywhere is checked to its end.
 		if (!this.behind(sim)) this.recorder.checkpoint(sim.state.clock.tick, sim.hash());
 		// Play state carries over: the transport takes over from wherever it was.
@@ -439,7 +472,7 @@ export class Runner {
 				world: staticWorld(sim.state)
 			};
 		} catch (error) {
-			this.error(`can't load the ${replay ? 'replay' : 'scenario'}: ${message(error)}`);
+			this.refuseLoad(run, `can't load the ${replay ? 'replay' : 'scenario'}: ${message(error)}`);
 			return;
 		}
 		this.sim = sim;
@@ -609,11 +642,7 @@ export class Runner {
 		const full = this.fullDiff;
 		this.fullDiff = false;
 		// A full diff (after a seek) carries the newest orders and every fault, replacing the page's.
-		const orderIds = full
-			? rows(sim.state.world.order)
-					.slice(-FULL_DIFF_ORDERS)
-					.map((o) => o.id)
-			: touchedOrders(events);
+		const orderIds = full ? fullDiffOrders(sim.state, FULL_DIFF_ORDERS) : touchedOrders(events);
 		const orders = orderIds.flatMap((id) => {
 			const order = get(sim.state.world.order, id);
 			return order ? [orderView(order)] : [];
@@ -635,7 +664,9 @@ export class Runner {
 		const samples = series.slice(first);
 		if (full) this.sentMinute = samples.at(-1)?.minute ?? 0;
 		else if (samples.length > 0) this.sentMinute = (samples.at(-1) as { minute: number }).minute;
-		tallyOrders(this.counts, sim.events.since(this.countedEvents));
+		// After a seek, count from the state it landed on: the re-run's events may not all be held any more.
+		if (full) this.counts = orderCounts(sim.state);
+		else tallyOrders(this.counts, sim.events.since(this.countedEvents));
 		this.countedEvents = sim.events.length;
 		this.host.post({
 			type: 'diff',

@@ -124,7 +124,8 @@ export class EventLog {
 		const opts = typeof options === 'function' ? { onListenerError: options } : options;
 		this.onListenerError = opts.onListenerError;
 		const retain = opts.retain ?? Number.POSITIVE_INFINITY;
-		if (!(retain >= 1)) throw new RangeError(`retain must be at least 1, got ${retain}`);
+		if (!(retain === Number.POSITIVE_INFINITY || (Number.isSafeInteger(retain) && retain >= 1)))
+			throw new RangeError(`retain must be a whole number of events, at least 1, got ${retain}`);
 		this.retain = retain;
 		this.base = opts.startSeq ?? 0;
 	}
@@ -220,9 +221,11 @@ export class EventLog {
 	/** A log holding `events`, which must be contiguous; they may start at any seq. */
 	static fromJSON(events: readonly SimEvent[], options?: EventLogOptions | ListenerErrorHandler): EventLog {
 		const log = new EventLog(options);
-		log.base = events[0]?.seq ?? log.base;
+		// The first seq, fixed before loading: retention moves `base` on as older events are forgotten.
+		const start = events[0]?.seq ?? log.base;
+		log.base = start;
 		events.forEach((event, i) => {
-			if (event.seq !== log.base + i) throw new Error(`event ${i} has seq ${event.seq}; the log must be contiguous from ${log.base}`);
+			if (event.seq !== start + i) throw new Error(`event ${i} has seq ${event.seq}; the log must be contiguous from ${start}`);
 			log.append(deepFreeze(cloneJson(event)));
 		});
 		return log;

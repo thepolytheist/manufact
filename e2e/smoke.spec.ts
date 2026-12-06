@@ -133,14 +133,15 @@ test('the replay scrubber goes back in the run, and Live returns to the head', a
 	page.on('pageerror', (e) => errors.push(e.message));
 	await page.goto('/?e2e=1&speed=50');
 	const clock = page.getByTestId('clock');
-	// At 50× the run passes two sim-minutes in about 2.5 s.
-	await expect(clock).toHaveText(/00:0[2-9]:\d\d$/, { timeout: 15_000 });
+	// At 50× the run passes three sim-minutes in about 3.6 s. Past two minutes, so a seek to two
+	// minutes lands behind the head, however the pause falls.
+	await expect(clock).toHaveText(/00:0[3-9]:\d\d$/, { timeout: 15_000 });
 	await page.getByRole('button', { name: 'Pause' }).click();
 	// Read the head once the pause has landed, or it is still moving.
 	await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
 	const scrubber = page.getByTestId('scrubber');
 	const head = Number(await scrubber.getAttribute('max'));
-	expect(head).toBeGreaterThanOrEqual(1200);
+	expect(head).toBeGreaterThan(1200);
 	// Home goes to the start, then the arrow key a sim-minute on.
 	await scrubber.focus();
 	await page.keyboard.press('Home');
@@ -156,7 +157,12 @@ test('the replay scrubber goes back in the run, and Live returns to the head', a
 	// The recording keeps its length while replaying.
 	expect(Number(await scrubber.getAttribute('max'))).toBe(head);
 	await page.getByRole('button', { name: 'Live ⏭' }).click();
+	// The banner hides while seeking too: wait for the seek to land, then check the clock reached the head.
+	await expect(page.getByText(/^Seeking to /)).toBeHidden();
 	await expect(page.getByText('Replay · a change here branches the run')).toBeHidden();
+	const seconds = Math.floor(head / 10);
+	const hms = [seconds / 3600, (seconds / 60) % 60, seconds % 60].map((n) => String(Math.floor(n)).padStart(2, '0')).join(':');
+	await expect(clock).toHaveText(new RegExp(`${hms}$`));
 	expect(Number(await scrubber.inputValue())).toBe(head);
 	expect(errors).toEqual([]);
 });

@@ -1,6 +1,6 @@
 import { presetScenario } from '@manufact/protocol';
 import { describe, expect, it } from 'vitest';
-import { parseArgs, parseCommandLog, readScenario, run, scenarioFromFlags } from './cli';
+import { inputPath, parseArgs, parseCommandLog, readScenario, run, scenarioFromFlags } from './cli';
 
 describe('parseArgs', () => {
 	it('has defaults', () => {
@@ -170,5 +170,13 @@ describe('scenario files', () => {
 			/bad\.json is not a valid scenario:\n {2}seed: must be a whole number\n/
 		);
 		expect(() => readScenario('nope')).toThrow(/not JSON/);
+	});
+});
+
+describe('inputPath', () => {
+	it('takes a relative path from where pnpm was started, not from tools/headless', () => {
+		expect(inputPath('my-replay.json', '/repo', '/repo/tools/headless')).toBe('/repo/my-replay.json');
+		expect(inputPath('my-replay.json', undefined, '/work')).toBe('/work/my-replay.json');
+		expect(inputPath('/abs/r.json', '/repo', '/repo/tools/headless')).toBe('/abs/r.json');
 	});
 });

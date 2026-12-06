@@ -31,6 +31,8 @@ pnpm verify           # everything CI runs: typecheck, lint, test, build, ELI5 c
 pnpm e2e              # build, then the Playwright smoke test in Chromium (CI runs it as its own job)
 ```
 
+Relative paths given to `pnpm headless` are taken from the directory you ran pnpm in.
+
 Run a single package's tests with `pnpm vitest run packages/sim-core`.
 
 The headless runner prints a one-line JSON summary ending in `stateHash`. Two runs with the same

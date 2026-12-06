@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { LAYOUT_PRESETS, type LayoutPreset } from '@manufact/layouts';
 import { type Checkpoint, parseReplay, parseScenario, presetScenario, type Replay, type Scenario, simOptions } from '@manufact/protocol';
 import {
@@ -257,6 +258,14 @@ export function run(
 }
 
 /** What `main` needs from the outside world, so tests can stand in for the file system and console. */
+/**
+ * Where an input file named on the command line is: a relative path is taken from the directory the
+ * command was started in (`startedIn`, pnpm's INIT_CWD), else from the working directory.
+ */
+export function inputPath(path: string, startedIn: string | undefined, cwd: string): string {
+	return resolve(startedIn || cwd, path);
+}
+
 export interface Io {
 	readFile(path: string): string;
 	out(line: string): void;

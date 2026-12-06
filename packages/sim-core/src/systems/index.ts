@@ -2,6 +2,7 @@
  * The systems, in the order they run each tick. Each turns the state at tick `now` into the
  * state at `now + 1`; later systems see what earlier ones did.
  */
+import type { SimEvent } from '../events';
 import { faults } from '../faults';
 import { recordMetrics } from '../metrics';
 import { progress } from '../tasks/progress';
@@ -20,7 +21,21 @@ import { wms } from './wms';
 export type { SystemContext } from './context';
 
 export function runSystems(ctx: SystemContext): void {
-	const from = ctx.events.length;
+	// Collect the tick's events as they happen: the log may forget some before the tick ends (with
+	// `retainEvents`), and the metrics, which are hashed, must not depend on how many it keeps.
+	const tickEvents: SimEvent[] = [];
+	const unsubscribe = ctx.events.subscribe((event) => {
+		tickEvents.push(event);
+	});
+	try {
+		runAll(ctx);
+	} finally {
+		unsubscribe();
+	}
+	recordMetrics(ctx, tickEvents);
+}
+
+function runAll(ctx: SystemContext): void {
 	generateOrders(ctx);
 	faults(ctx);
 	wms(ctx);
@@ -34,5 +49,4 @@ export function runSystems(ctx: SystemContext): void {
 	chargeEnergy(ctx);
 	packAndShip(ctx);
 	restock(ctx);
-	recordMetrics(ctx, ctx.events.since(from));
 }

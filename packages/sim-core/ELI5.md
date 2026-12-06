@@ -64,8 +64,8 @@ on from a saved state. Then the only ways in are commands (`enqueue`) and time (
   ticks. It only reads the state.
 - `commands.ts` and `intake.ts`: what a command can be, how one is checked, and how it is
   applied and recorded.
-- `events.ts`: the append-only event log, with per-entity timelines and subscribers. With
-  `retainEvents` it keeps only the newest; sequence numbers stay absolute.
+- `events.ts`: the append-only event log, with timelines and subscribers. With `retainEvents`
+  it keeps only the newest (seqs stay absolute); metrics still see every event, so no hash moves.
 - `hash.ts`: a hash of the state that ignores key order. `json.ts`: copy and deep-freeze
   helpers, so stored commands and events belong to the sim.
 

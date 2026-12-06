@@ -99,7 +99,7 @@ export function parseReplay(input: unknown, engine: string = ENGINE_VERSION): Re
 	return { ok: false, problems: result.error.issues.map((i) => formatIssue({ path: i.path, message: i.message })) };
 }
 
-/** True if `value` is a valid replay for this engine. */
+/** True if `value` is a valid replay object for this engine. JSON text isn't one: parse it with `parseReplay`. */
 export function isReplay(value: unknown): value is Replay {
-	return parseReplay(value).ok;
+	return typeof value === 'object' && value !== null && parseReplay(value).ok;
 }

@@ -21,6 +21,13 @@ export function Timeline() {
 	useEffect(() => {
 		if (sent !== null && clock.seekTarget === sent) setSent(null);
 	}, [sent, clock.seekTarget]);
+	// A new run (a load, or a replay imported) drops any seek still pending in the old one: the
+	// worker has dropped it too, so it would never be reported and the thumb would stay there.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: runs when `ready` changes, by design.
+	useEffect(() => {
+		setDrag(null);
+		setSent(null);
+	}, [ready]);
 	if (!ready || stopped) return null;
 	const { tickMs } = ready;
 	const minute = Math.max(1, Math.round(60_000 / tickMs));

@@ -82,3 +82,43 @@ describe('restoreSim', () => {
 		]);
 	});
 });
+
+describe('event retention', () => {
+	it("doesn't change the metrics or the hash", { timeout: 60_000 }, () => {
+		const run = (retainEvents?: number) => {
+			const sim = createSim({ seed: 42, layout, settings, ...(retainEvents === undefined ? {} : { retainEvents }) });
+			sim.step(30 * MINUTE);
+			return sim;
+		};
+		const kept = run();
+		const trimmed = run(1);
+		expect(trimmed.events.firstSeq).toBeGreaterThan(0);
+		expect(trimmed.state.metrics).toEqual(kept.state.metrics);
+		expect(trimmed.hash()).toBe(kept.hash());
+	});
+});
+
+describe('endReplay', () => {
+	it('is refused from an event subscriber, leaving the replay alone', () => {
+		const sim = createSim({
+			seed: 1,
+			replay: [
+				{ tick: 0, seq: 0, command: { type: 'setSpeed', speed: 2 } },
+				{ tick: 5, seq: 1, command: { type: 'pause' } }
+			]
+		});
+		const errors: unknown[] = [];
+		sim.events.subscribe((e) => {
+			if (e.type !== 'CommandApplied') return;
+			try {
+				sim.endReplay();
+			} catch (error) {
+				errors.push(error);
+			}
+		});
+		sim.flush();
+		expect(errors).toHaveLength(1);
+		expect(String(errors[0])).toMatch(/event subscriber/);
+		expect(sim.replayRemaining).toBe(1);
+	});
+});

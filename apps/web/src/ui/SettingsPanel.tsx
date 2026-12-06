@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS, type Picker } from '@manufact/sim-core';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { bridge } from '../state/bridge';
 import { dispatch, useApp } from '../state/store';
-import { downloadText, readReplayFile, readScenarioFile, scenarioFile } from './files';
+import { downloadText, readFileText, readReplayFile, readScenarioFile, scenarioFile } from './files';
 import {
 	changes,
 	FIELDS,
@@ -243,7 +243,12 @@ function ScenarioFiles({ current }: { current: Scenario }) {
 		downloadText(filename, text, 'application/json');
 	};
 	const importFile = async (file: File) => {
-		const read = readScenarioFile(await file.text(), file.name);
+		const text = await readFileText(file);
+		if (!text.ok) {
+			dispatch({ type: 'error', message: text.message });
+			return;
+		}
+		const read = readScenarioFile(text.text, file.name);
 		if (!read.ok) {
 			dispatch({ type: 'error', message: read.message });
 			return;
@@ -282,7 +287,12 @@ function ScenarioFiles({ current }: { current: Scenario }) {
 function ReplayFiles() {
 	const input = useRef<HTMLInputElement>(null);
 	const importFile = async (file: File) => {
-		const read = readReplayFile(await file.text(), file.name);
+		const text = await readFileText(file);
+		if (!text.ok) {
+			dispatch({ type: 'error', message: text.message });
+			return;
+		}
+		const read = readReplayFile(text.text, file.name);
 		if (!read.ok) {
 			dispatch({ type: 'error', message: read.message });
 			return;

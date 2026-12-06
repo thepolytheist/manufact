@@ -115,6 +115,22 @@ describe('EventLog', () => {
 		expect(log.timeline({ kind: 'order', id: 3 }, 2).map((e) => e.seq)).toEqual([983, 993]);
 		expect(() => new EventLog({ retain: 0 })).toThrow(RangeError);
 	});
+
+	it('takes only a whole number of events to keep', () => {
+		expect(() => new EventLog({ retain: 1.5 })).toThrow(RangeError);
+		expect(() => new EventLog({ retain: Number.NaN })).toThrow(RangeError);
+		expect(new EventLog({ retain: 1 }).length).toBe(0);
+		expect(new EventLog({ retain: Number.POSITIVE_INFINITY }).length).toBe(0);
+	});
+
+	it('loads a contiguous history longer than it keeps', () => {
+		const source = new EventLog();
+		for (let i = 0; i < 127; i++) source.emit(i, 'OrderCreated', [{ kind: 'order', id: i }], { lines: 1, priority: 0 });
+		const log = EventLog.fromJSON(source.toJSON(), { retain: 100 });
+		expect(log.length).toBe(127);
+		expect(log.since(0).at(-1)?.seq).toBe(126);
+		expect(log.length - log.firstSeq).toBeLessThanOrEqual(125);
+	});
 });
 
 describe('sim events', () => {

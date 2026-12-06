@@ -175,6 +175,19 @@ export function orderCounts(state: SimState | null): Record<OrderStatus, number>
 }
 
 /**
+ * The orders a full diff carries, oldest first: every order not yet shipped, then the newest shipped
+ * ones, up to `max` in all when the open ones leave room. The same rule as the page's `capOrders`,
+ * so a seek never hides an open order.
+ */
+export function fullDiffOrders(state: SimState, max: number): number[] {
+	const orders = rows(state.world.order);
+	const shipped = orders.filter((o) => o.status === 'shipped');
+	const room = Math.max(0, max - (orders.length - shipped.length));
+	const keep = new Set(shipped.slice(shipped.length - Math.min(room, shipped.length)).map((o) => o.id));
+	return orders.flatMap((o) => (o.status !== 'shipped' || keep.has(o.id) ? [o.id] : []));
+}
+
+/**
  * Brings counts per status up to date with new events, in place: every order is created
  * `pending` (`OrderCreated`) and every later move emits `OrderStatusChanged`, so this matches
  * `orderCounts` without a pass over the whole order history.
