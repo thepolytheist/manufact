@@ -3,7 +3,9 @@ import { readRobot, robotCount } from '@manufact/protocol';
 import { createSim, rows, type Sim, type Tote } from '@manufact/sim-core';
 import { describe, expect, it } from 'vitest';
 import {
+	droppedPods,
 	entityView,
+	faultFields,
 	orderView,
 	pathSegments,
 	recentTimeline,
@@ -221,5 +223,43 @@ describe('overlays', () => {
 		const later = reservationHeat(sim.state, 300);
 		expect(later[cellIndex(LAYOUT, { x: 0, z: 0 })]).toBe(0);
 		expect(later[cellIndex(LAYOUT, { x: 3, z: 0 })]).toBe(1);
+	});
+});
+
+describe('faults', () => {
+	it("lists an entity's open faults and what can be injected, with reasons", () => {
+		const sim = createSim({ seed: 1, layout: presetLayout('small'), settings: { robots: 3, ordersPerHour: 0 } });
+		sim.enqueue({ type: 'injectFault', fault: 'commsLoss', target: { kind: 'robot', id: 1 } });
+		sim.step();
+		const robot = faultFields(sim.state, { kind: 'robot', id: 1 });
+		expect(robot.faults.map((f) => f.type)).toEqual(['commsLoss']);
+		expect(robot.inject.map((o) => o.fault)).toEqual(['robotStall', 'localizationLoss', 'slowRobot', 'batteryFault', 'commsLoss']);
+		expect(robot.inject.every((o) => o.problem !== null)).toBe(true);
+		const pod = faultFields(sim.state, { kind: 'pod', id: 1 });
+		expect(pod.inject.find((o) => o.fault === 'droppedPod')?.problem).toMatch(/not on a robot/);
+		expect(pod.inject.find((o) => o.fault === 'inventoryDiscrepancy')?.problem).toBeNull();
+		const view = entityView(sim.state, { kind: 'robot', id: 1 });
+		expect(view?.entity === 'robot' && view.faults).toHaveLength(1);
+	});
+
+	it('views a fault, and a station that is down', () => {
+		const sim = createSim({ seed: 1, layout: presetLayout('small'), settings: { robots: 3, ordersPerHour: 0 } });
+		sim.enqueue({ type: 'injectFault', fault: 'stationDown', target: { kind: 'station', id: 1 } });
+		sim.step();
+		const fault = entityView(sim.state, { kind: 'fault', id: 1 });
+		expect(fault).toMatchObject({ entity: 'fault', fault: { type: 'stationDown', phase: 'detected', target: { kind: 'station', id: 1 } } });
+		expect(entityView(sim.state, { kind: 'station', id: 1 })).toMatchObject({ entity: 'station', down: true });
+		expect(entityView(sim.state, { kind: 'station', id: 2 })).toMatchObject({ entity: 'station', down: false });
+		expect(entityView(sim.state, { kind: 'fault', id: 9 })).toBeNull();
+	});
+
+	it('lists dropped pods where they lie', () => {
+		const sim = busy();
+		const carrier = rows(sim.state.world.robot).find((r) => r.podId !== null && r.plan !== null && r.plan.end > sim.state.clock.tick + 5);
+		if (!carrier) throw new Error('nobody is carrying a pod');
+		sim.enqueue({ type: 'injectFault', fault: 'droppedPod', target: { kind: 'pod', id: carrier.podId as number } });
+		sim.step();
+		const [lying] = droppedPods(sim.state);
+		expect(lying?.cell).toEqual(carrier.cell);
 	});
 });

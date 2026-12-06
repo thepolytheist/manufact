@@ -13,7 +13,9 @@ import { presetLayout } from '@manufact/layouts';
 import { type Command, isCommand, type Scenario, type WorkerMessage } from '@manufact/protocol';
 import { createSim, ENGINE_VERSION, type EntityRef, get, metricsSummary, type Sim } from '@manufact/sim-core';
 import {
+	droppedPods,
 	entityView,
+	faultView,
 	orderView,
 	pathSegments,
 	recentTimeline,
@@ -21,6 +23,8 @@ import {
 	robotFrames,
 	staticWorld,
 	stationViews,
+	technicianViews,
+	touched,
 	touchedOrders
 } from './views';
 
@@ -218,12 +222,19 @@ export class Runner {
 			const order = get(sim.state.world.order, id);
 			return order ? [orderView(order)] : [];
 		});
+		const faults = touched(events, 'fault').flatMap((id) => {
+			const fault = get(sim.state.world.fault, id);
+			return fault ? [faultView(fault)] : [];
+		});
 		this.host.post({
 			type: 'diff',
 			tick: sim.state.clock.tick,
 			orders,
 			stations: stationViews(sim.state),
-			metrics: metricsSummary(sim.state)
+			metrics: metricsSummary(sim.state),
+			faults,
+			technicians: technicianViews(sim.state),
+			droppedPods: droppedPods(sim.state)
 		});
 	}
 

@@ -55,7 +55,7 @@ export function Highlights({ world, bridge }: { world: StaticWorld; bridge: Brid
 				const i = findRobot(curr.robots, t.id);
 				if (i >= 0) cell = robotAt(i);
 			} else if (t.kind === 'pod') {
-				cell = homes.get(t.id);
+				cell = useApp.getState().droppedPods.find((p) => p.id === t.id)?.cell ?? homes.get(t.id);
 				if (curr) {
 					for (let i = 0; i * ROBOT_STRIDE < curr.robots.length; i++) {
 						if (curr.robots[i * ROBOT_STRIDE + F.pod] === t.id) cell = robotAt(i);

@@ -16,7 +16,16 @@ const order = (id: number, status: OrderView['status']): OrderView => ({
 	stationId: null
 });
 
-const diff = (...orders: OrderView[]) => ({ type: 'diff' as const, tick: 1, orders, stations: [], metrics: {} as never });
+const diff = (...orders: OrderView[]) => ({
+	type: 'diff' as const,
+	tick: 1,
+	orders,
+	stations: [],
+	metrics: {} as never,
+	faults: [],
+	technicians: [],
+	droppedPods: []
+});
 
 function apply(state: AppState, ...messages: Parameters<typeof reduce>[1][]): AppState {
 	let s = state;

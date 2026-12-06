@@ -12,7 +12,7 @@ declare global {
 	}
 }
 
-test('the app loads, the sim runs, and clicking a robot opens its inspector', async ({ page }) => {
+test('the app loads, the sim runs, clicking a robot opens its inspector, and a fault can be injected', async ({ page }) => {
 	const errors: string[] = [];
 	page.on('pageerror', (e) => errors.push(e.message));
 	page.on('console', (m) => {
@@ -49,6 +49,14 @@ test('the app loads, the sim runs, and clicking a robot opens its inspector', as
 	expect(opened, 'no robot could be clicked').not.toBeNull();
 	const inspector = page.getByTestId('inspector');
 	await expect(inspector.locator('h2')).toHaveText(new RegExp(`robot ${opened}`, 'i'));
-	await expect(inspector.getByText('Battery')).toBeVisible();
+	await expect(inspector.getByText('Battery', { exact: true })).toBeVisible();
+
+	// Inject a motor stall from the inspector's menu; it shows in the faults panel once the sim runs on.
+	await inspector.getByLabel('Fault to inject').selectOption('robotStall');
+	await inspector.getByRole('button', { name: 'Inject' }).click();
+	await page.getByRole('button', { name: 'Play' }).click();
+	const panel = page.getByTestId('faults-panel');
+	await expect(panel.getByRole('button', { name: new RegExp(`Motor stall.*robot ${opened}`, 'i') })).toBeVisible({ timeout: 15_000 });
+	await expect(inspector.getByRole('button', { name: 'Resolve now' })).toBeVisible();
 	expect(errors).toEqual([]);
 });

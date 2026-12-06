@@ -1,5 +1,5 @@
 import type { Layout } from '@manufact/layouts';
-import { F, ROBOT_STRIDE } from '@manufact/protocol';
+import { type Command, F, ROBOT_STRIDE } from '@manufact/protocol';
 import { useThree } from '@react-three/fiber';
 import { useEffect } from 'react';
 import { Vector3 } from 'three';
@@ -12,6 +12,8 @@ export interface E2EApi {
 	screenPosOf(id: number): { x: number; y: number } | null;
 	/** Robot ids in the last frame. */
 	robotIds(): number[];
+	/** Sends a command to the sim worker, as a control would (inject a fault without clicking through, say). */
+	send(command: Command): void;
 }
 
 declare global {
@@ -48,6 +50,9 @@ export function E2EHook({ layout, bridge }: { layout: Layout; bridge: Bridge }) 
 				const ids: number[] = [];
 				for (let o = 0; o < robots.length; o += ROBOT_STRIDE) ids.push(robots[o + F.id] as number);
 				return ids;
+			},
+			send(command) {
+				bridge.send(command);
 			}
 		};
 		return () => {

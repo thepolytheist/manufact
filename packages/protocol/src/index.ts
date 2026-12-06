@@ -12,6 +12,9 @@ import {
 	ENTITY_KINDS,
 	type EntityKind,
 	type EntityRef,
+	type FaultPhase,
+	type FaultSource,
+	type FaultType,
 	isSimCommand,
 	isValidSpeed,
 	type MetricsSummary,
@@ -241,9 +244,52 @@ export interface LineView {
 	allocs: { inventoryId: number; podId: number; qty: number; scheduled: boolean }[];
 }
 
+/** A fault, for the faults panel and the inspector. Ticks are null until it reaches that step. */
+export interface FaultView {
+	id: number;
+	type: FaultType;
+	source: FaultSource;
+	phase: FaultPhase;
+	target: EntityRef;
+	startTick: number;
+	detectedTick: number | null;
+	recoveringTick: number | null;
+	resolvedTick: number | null;
+	/** Resolved before it was ever noticed (resolved by hand while scheduled, or its target went). */
+	cancelled: boolean;
+	technicianId: number | null;
+	/** The order an item fault spoiled. */
+	orderId: number | null;
+	/** Where it happened, when that matters (a robot's stop, a dropped pod). */
+	cell: Cell | null;
+}
+
+/** A technician walking from `from` to `to`; at `to` from `arriveTick` on. */
+export interface TechnicianView {
+	id: number;
+	from: Cell;
+	to: Cell;
+	departTick: number;
+	arriveTick: number;
+	faultId: number | null;
+}
+
+/** A fault type the inspector offers for an entity, and why it can't be injected now (null if it can). */
+export interface InjectOption {
+	fault: FaultType;
+	problem: string | null;
+}
+
+/** Faults on an entity, and what can be injected into it: part of a robot's, pod's or station's view. */
+export interface FaultFields {
+	/** Its faults not yet resolved, oldest first (item faults queue on a station). */
+	faults: FaultView[];
+	inject: InjectOption[];
+}
+
 /** The inspector's view of one entity. `entity` says which kind; the rest depends on it. */
 export type EntityView =
-	| {
+	| ({
 			entity: 'robot';
 			id: number;
 			state: RobotState;
@@ -258,9 +304,9 @@ export type EntityView =
 			arrivesTick: number | null;
 			/** Cells still ahead on its plan. */
 			pathCells: number;
-	  }
-	| { entity: 'pod'; id: number; home: Cell; cell: Cell; carriedBy: number | null; taskId: number | null; bins: BinView[] }
-	| {
+	  } & FaultFields)
+	| ({ entity: 'pod'; id: number; home: Cell; cell: Cell; carriedBy: number | null; taskId: number | null; bins: BinView[] } & FaultFields)
+	| ({
 			entity: 'station';
 			id: number;
 			kind: StationKind;
@@ -271,7 +317,9 @@ export type EntityView =
 			orders: number[];
 			/** The robot presenting a pod, then those queued, nearest first. */
 			robots: number[];
-	  }
+			/** Out of service: down, or an arm awaiting recalibration. */
+			down: boolean;
+	  } & FaultFields)
 	| {
 			entity: 'order';
 			id: number;
@@ -282,7 +330,8 @@ export type EntityView =
 			robots: number[];
 			pods: number[];
 	  }
-	| { entity: 'charger'; id: number; cell: Cell; robotId: number | null };
+	| { entity: 'charger'; id: number; cell: Cell; robotId: number | null }
+	| { entity: 'fault'; id: number; fault: FaultView };
 
 // ---------------------------------------------------------------------------------------------
 // Worker → UI messages
@@ -313,6 +362,12 @@ export interface DiffMessage {
 	orders: OrderView[];
 	stations: StationView[];
 	metrics: MetricsSummary;
+	/** Faults created or changed since the last diff. */
+	faults: FaultView[];
+	/** Every technician (there are few). */
+	technicians: TechnicianView[];
+	/** Pods lying on the floor, and where. */
+	droppedPods: { id: number; cell: Cell }[];
 }
 
 export interface InspectMessage {
@@ -362,7 +417,14 @@ export function isWorkerMessage(value: unknown): value is WorkerMessage {
 				Number.isFinite(v.actualSpeed)
 			);
 		case 'diff':
-			return Array.isArray(v.orders) && Array.isArray(v.stations) && isObject(v.metrics);
+			return (
+				Array.isArray(v.orders) &&
+				Array.isArray(v.stations) &&
+				isObject(v.metrics) &&
+				Array.isArray(v.faults) &&
+				Array.isArray(v.technicians) &&
+				Array.isArray(v.droppedPods)
+			);
 		case 'inspect':
 			return isEntityRef(v.ref) && Array.isArray(v.timeline);
 		case 'overlay':
@@ -373,7 +435,7 @@ export function isWorkerMessage(value: unknown): value is WorkerMessage {
 }
 
 /** Entity kinds the inspector can show. */
-export const INSPECTABLE: readonly EntityKind[] = ['robot', 'pod', 'station', 'order', 'charger'];
+export const INSPECTABLE: readonly EntityKind[] = ['robot', 'pod', 'station', 'order', 'charger', 'fault'];
 
 function isObject(value: unknown): value is object {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);

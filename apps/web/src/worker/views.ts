@@ -7,16 +7,22 @@ import {
 	type BinView,
 	type EntityView,
 	encodeRobots,
+	type FaultFields,
+	type FaultView,
 	type LineView,
 	type OrderView,
 	type RobotFrame,
 	type StaticWorld,
 	type StationView,
-	type TaskView
+	type TaskView,
+	type TechnicianView
 } from '@manufact/protocol';
 import {
 	type EntityRef,
 	type EventLog,
+	type Fault,
+	faultProblem,
+	faultsFor,
 	get,
 	type Order,
 	occupancy,
@@ -25,6 +31,7 @@ import {
 	rows,
 	type SimEvent,
 	type SimState,
+	stationDown,
 	type Task
 } from '@manufact/sim-core';
 
@@ -77,11 +84,62 @@ export function orderView(order: Order): OrderView {
 	};
 }
 
-/** Orders named by events: the ones a diff must resend. */
-export function touchedOrders(events: readonly SimEvent[]): number[] {
+/** Entities of `kind` named by events: the ones a diff must resend. */
+export function touched(events: readonly SimEvent[], kind: EntityRef['kind']): number[] {
 	const ids = new Set<number>();
-	for (const e of events) for (const ref of e.refs) if (ref.kind === 'order') ids.add(ref.id);
+	for (const e of events) for (const ref of e.refs) if (ref.kind === kind) ids.add(ref.id);
 	return [...ids].sort((a, b) => a - b);
+}
+
+/** Orders named by events: the ones a diff must resend. */
+export const touchedOrders = (events: readonly SimEvent[]): number[] => touched(events, 'order');
+
+export function faultView(f: Fault): FaultView {
+	return {
+		id: f.id,
+		type: f.type,
+		source: f.source,
+		phase: f.phase,
+		target: { ...f.target },
+		startTick: f.startTick,
+		detectedTick: f.detectedTick,
+		recoveringTick: f.recoveringTick,
+		resolvedTick: f.resolvedTick,
+		cancelled: f.cancelled,
+		technicianId: f.technicianId,
+		orderId: f.orderId,
+		cell: f.cell
+	};
+}
+
+export function technicianViews(state: SimState): TechnicianView[] {
+	return rows(state.world.technician).map((t) => ({
+		id: t.id,
+		from: t.from,
+		to: t.to,
+		departTick: t.departTick,
+		arriveTick: t.arriveTick,
+		faultId: t.faultId
+	}));
+}
+
+/** Pods lying on the floor after a drop, and where. */
+export function droppedPods(state: SimState): { id: number; cell: { x: number; z: number } }[] {
+	const { world } = state;
+	return rows(world.pod).flatMap((pod) => {
+		const f = pod.faultId === null ? undefined : get(world.fault, pod.faultId);
+		const down = f?.type === 'droppedPod' && f.phase !== 'scheduled' && f.phase !== 'resolved';
+		return down ? [{ id: pod.id, cell: { ...pod.cell } }] : [];
+	});
+}
+
+/** An entity's unresolved faults, and every fault type it can take with the reason it can't take one now. */
+export function faultFields(state: SimState, ref: EntityRef): FaultFields {
+	const faults = rows(state.world.fault)
+		.filter((f) => f.phase !== 'resolved' && f.target.kind === ref.kind && f.target.id === ref.id)
+		.map(faultView);
+	const inject = faultsFor(ref.kind).map((fault) => ({ fault, problem: faultProblem(state, fault, ref) }));
+	return { faults, inject };
 }
 
 const sameCell = (a: { x: number; z: number }, b: { x: number; z: number }) => a.x === b.x && a.z === b.z;
@@ -165,7 +223,8 @@ export function entityView(state: SimState, ref: EntityRef): EntityView | null {
 				task: task ? taskView(task) : null,
 				goal: r.plan?.goal ?? null,
 				arrivesTick: r.plan?.end ?? null,
-				pathCells
+				pathCells,
+				...faultFields(state, ref)
 			};
 		}
 		case 'pod': {
@@ -188,7 +247,16 @@ export function entityView(state: SimState, ref: EntityRef): EntityView | null {
 				})
 			);
 			const task = rows(world.task).find((t) => t.kind === 'fetchPod' && t.podId === pod.id);
-			return { entity: 'pod', id: pod.id, home: pod.home, cell: pod.cell, carriedBy: pod.carriedBy, taskId: task?.id ?? null, bins };
+			return {
+				entity: 'pod',
+				id: pod.id,
+				home: pod.home,
+				cell: pod.cell,
+				carriedBy: pod.carriedBy,
+				taskId: task?.id ?? null,
+				bins,
+				...faultFields(state, ref)
+			};
 		}
 		case 'station': {
 			const s = get(world.station, ref.id);
@@ -213,7 +281,9 @@ export function entityView(state: SimState, ref: EntityRef): EntityView | null {
 				cell: s.cell,
 				view,
 				orders,
-				robots: stationRobots(state, s.id)
+				robots: stationRobots(state, s.id),
+				down: stationDown(world, s),
+				...faultFields(state, ref)
 			};
 		}
 		case 'order': {
@@ -252,6 +322,10 @@ export function entityView(state: SimState, ref: EntityRef): EntityView | null {
 		case 'charger': {
 			const c = get(world.charger, ref.id);
 			return c ? { entity: 'charger', id: c.id, cell: c.cell, robotId: c.robotId } : null;
+		}
+		case 'fault': {
+			const f = get(world.fault, ref.id);
+			return f ? { entity: 'fault', id: f.id, fault: faultView(f) } : null;
 		}
 		default:
 			return null;

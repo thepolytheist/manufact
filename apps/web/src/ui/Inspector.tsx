@@ -1,9 +1,11 @@
-import type { EntityView, TaskView } from '@manufact/protocol';
-import type { Cell, EntityRef } from '@manufact/sim-core';
+import type { EntityView, FaultView, TaskView } from '@manufact/protocol';
+import { type Cell, type EntityRef, FAULT_CATALOG } from '@manufact/sim-core';
 import type { ReactNode } from 'react';
 import { bridge } from '../state/bridge';
 import { useApp } from '../state/store';
-import { formatDuration } from './format';
+import { FaultControls, ResolveButton } from './FaultControls';
+import { phaseText } from './faults';
+import { formatClock, formatDuration } from './format';
 import { timelineRows } from './timeline';
 
 /** A button that selects another entity. */
@@ -64,27 +66,30 @@ function Fields({ view, tick, tickMs, order }: { view: EntityView; tick: number;
 	switch (view.entity) {
 		case 'robot':
 			return (
-				<dl>
-					<Field label="State">{view.state}</Field>
-					<Field label="Battery">
-						<meter min={0} max={1} low={0.3} high={0.6} optimum={1} value={view.battery} /> {pct(view.battery)}
-					</Field>
-					<Field label="Cell">
-						{at(view.cell)} facing {HEADINGS[view.heading]}
-					</Field>
-					{view.podId !== null && (
-						<Field label="Carrying">
-							<EntityLink entity={{ kind: 'pod', id: view.podId }} />
+				<>
+					<dl>
+						<Field label="State">{view.state}</Field>
+						<Field label="Battery">
+							<meter min={0} max={1} low={0.3} high={0.6} optimum={1} value={view.battery} /> {pct(view.battery)}
 						</Field>
-					)}
-					{view.task ? <TaskFields task={view.task} /> : <Field label="Task">none</Field>}
-					{view.goal && (
-						<Field label="Heading to">
-							{at(view.goal)} · {view.pathCells} cells, {formatDuration((view.arrivesTick ?? tick) - tick, tickMs)}
+						<Field label="Cell">
+							{at(view.cell)} facing {HEADINGS[view.heading]}
 						</Field>
-					)}
-					<Field label="Driven">{Math.round(view.odometer)} m</Field>
-				</dl>
+						{view.podId !== null && (
+							<Field label="Carrying">
+								<EntityLink entity={{ kind: 'pod', id: view.podId }} />
+							</Field>
+						)}
+						{view.task ? <TaskFields task={view.task} /> : <Field label="Task">none</Field>}
+						{view.goal && (
+							<Field label="Heading to">
+								{at(view.goal)} · {view.pathCells} cells, {formatDuration((view.arrivesTick ?? tick) - tick, tickMs)}
+							</Field>
+						)}
+						<Field label="Driven">{Math.round(view.odometer)} m</Field>
+					</dl>
+					<FaultControls target={{ kind: 'robot', id: view.id }} fields={view} />
+				</>
 			);
 		case 'pod': {
 			const stocked = view.bins.filter((b) => b.skuId !== null);
@@ -94,7 +99,7 @@ function Fields({ view, tick, tickMs, order }: { view: EntityView; tick: number;
 						<Field label="Home">{at(view.home)}</Field>
 						<Field label="Where">
 							{view.carriedBy === null ? (
-								at(view.cell)
+								`${at(view.cell)}${view.faults.some((f) => f.type === 'droppedPod') ? ' · on the floor' : ''}`
 							) : (
 								<EntityLink entity={{ kind: 'robot', id: view.carriedBy }}>on robot {view.carriedBy}</EntityLink>
 							)}
@@ -128,38 +133,43 @@ function Fields({ view, tick, tickMs, order }: { view: EntityView; tick: number;
 							))}
 						</tbody>
 					</table>
+					<FaultControls target={{ kind: 'pod', id: view.id }} fields={view} />
 				</>
 			);
 		}
 		case 'station':
 			return (
-				<dl>
-					<Field label="Kind">
-						{view.kind}
-						{view.picker ? ` · ${view.picker} picker` : ''}
-					</Field>
-					<Field label="Cell">{at(view.cell)}</Field>
-					<Field label={view.kind === 'pick' ? 'Open orders' : 'Totes'}>{view.view.openOrders}</Field>
-					{view.view.podId !== null && (
-						<Field label="Working on">
-							<EntityLink entity={{ kind: 'pod', id: view.view.podId }} />
+				<>
+					<dl>
+						<Field label="Kind">
+							{view.kind === 'exception' ? 'problem-solve desk' : view.kind}
+							{view.picker ? ` · ${view.picker} picker` : ''}
 						</Field>
-					)}
-					{view.robots.length > 0 && (
-						<Field label="Robots">
-							{view.robots.map((id) => (
-								<EntityLink key={id} entity={{ kind: 'robot', id }} />
-							))}
-						</Field>
-					)}
-					{view.orders.length > 0 && (
-						<Field label="Orders">
-							{view.orders.map((id) => (
-								<EntityLink key={id} entity={{ kind: 'order', id }} />
-							))}
-						</Field>
-					)}
-				</dl>
+						{view.down && <Field label="Status">out of service</Field>}
+						<Field label="Cell">{at(view.cell)}</Field>
+						<Field label={view.kind === 'pick' ? 'Open orders' : 'Totes'}>{view.view.openOrders}</Field>
+						{view.view.podId !== null && (
+							<Field label="Working on">
+								<EntityLink entity={{ kind: 'pod', id: view.view.podId }} />
+							</Field>
+						)}
+						{view.robots.length > 0 && (
+							<Field label="Robots">
+								{view.robots.map((id) => (
+									<EntityLink key={id} entity={{ kind: 'robot', id }} />
+								))}
+							</Field>
+						)}
+						{view.orders.length > 0 && (
+							<Field label="Orders">
+								{view.orders.map((id) => (
+									<EntityLink key={id} entity={{ kind: 'order', id }} />
+								))}
+							</Field>
+						)}
+					</dl>
+					{view.kind === 'pick' && <FaultControls target={{ kind: 'station', id: view.id }} fields={view} />}
+				</>
 			);
 		case 'charger':
 			return (
@@ -170,7 +180,39 @@ function Fields({ view, tick, tickMs, order }: { view: EntityView; tick: number;
 			);
 		case 'order':
 			return <>{order}</>;
+		case 'fault':
+			return <FaultFieldsView fault={view.fault} tickMs={tickMs} />;
 	}
+}
+
+function FaultFieldsView({ fault, tickMs }: { fault: FaultView; tickMs: number }) {
+	const spec = FAULT_CATALOG[fault.type];
+	const when = (t: number | null) => (t === null ? '—' : formatClock(t, tickMs).replace('Day 1 · ', ''));
+	return (
+		<>
+			<p>{spec.description}</p>
+			<dl>
+				<Field label="Fault">{spec.label}</Field>
+				<Field label="On">
+					<EntityLink entity={fault.target} />
+				</Field>
+				<Field label="Now">{phaseText(fault)}</Field>
+				<Field label="Started by">{fault.source === 'system' ? 'the sim' : fault.source}</Field>
+				<Field label="In effect">{when(fault.startTick)}</Field>
+				<Field label="Noticed">{when(fault.detectedTick)}</Field>
+				<Field label="Repair began">{when(fault.recoveringTick)}</Field>
+				<Field label="Resolved">{when(fault.resolvedTick)}</Field>
+				{fault.technicianId !== null && <Field label="Technician">{fault.technicianId}</Field>}
+				{fault.orderId !== null && (
+					<Field label="Order">
+						<EntityLink entity={{ kind: 'order', id: fault.orderId }} />
+					</Field>
+				)}
+				{fault.cell && <Field label="Where">{at(fault.cell)}</Field>}
+			</dl>
+			<ResolveButton fault={fault} />
+		</>
+	);
 }
 
 /**

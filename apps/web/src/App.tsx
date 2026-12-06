@@ -6,6 +6,7 @@ import { Scene } from './scene/Scene';
 import { type Bridge, startBridge } from './state/bridge';
 import { useApp } from './state/store';
 import { ControlBar, urlFor } from './ui/ControlBar';
+import { FaultsPanel } from './ui/FaultsPanel';
 import { Inspector } from './ui/Inspector';
 import { Messages } from './ui/Messages';
 import { OrderDetail } from './ui/OrderDetail';
@@ -38,6 +39,7 @@ export function App() {
 				</Canvas>
 				<Messages />
 				<OrdersPanel />
+				<FaultsPanel />
 				<Inspector order={(view) => <OrderDetail view={view} tickMs={ready?.tickMs ?? 100} />} />
 			</div>
 		</div>

@@ -169,6 +169,22 @@ describe('Runner', () => {
 		expect(last?.stations.length).toBeGreaterThan(0);
 	});
 
+	it('sends faults as they change, with the technicians and dropped pods', () => {
+		const { loaded, run, of, runner } = setup();
+		loaded({ ...SCENARIO, speed: 20 });
+		run(200);
+		runner.handle({ type: 'injectFault', fault: 'robotStall', target: { kind: 'robot', id: 1 } });
+		run(30_000, 50);
+		const diffs = of('diff');
+		const phases = diffs.flatMap((d) => d.faults.filter((f) => f.id === 1).map((f) => f.phase));
+		expect(phases[0]).toBe('active');
+		expect(phases.at(-1)).toBe('resolved');
+		// A fault goes out only when an event names it, not in every diff.
+		expect(phases.length).toBeLessThan(diffs.length);
+		expect(diffs.at(-1)?.technicians).toHaveLength(2);
+		expect(diffs.at(-1)?.droppedPods).toEqual([]);
+	});
+
 	it('computes overlays only while one is on', () => {
 		const { loaded, run, of, runner } = setup();
 		loaded();

@@ -24,6 +24,7 @@ export * from './commands';
 export * from './events';
 export { faultProblem, TECH_SPEED, techCell } from './faults';
 export * from './faults/catalog';
+export { stationDown } from './faults/physical';
 export * from './hash';
 export * from './metrics';
 export * from './model';

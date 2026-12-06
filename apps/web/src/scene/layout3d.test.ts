@@ -13,6 +13,7 @@ import {
 	podY,
 	robotColor,
 	STATE_COLORS,
+	technicianAt,
 	topDownHeight,
 	worldX,
 	worldZ,
@@ -166,5 +167,17 @@ describe('overlays', () => {
 		expect(out[1]).toBe(Math.fround(0.05));
 		expect(out[11]).toBeCloseTo(worldZ(grid, 2));
 		expect(writePathVertices(grid, paths, new Float32Array(6), 0.05)).toBe(1);
+	});
+});
+
+describe('technicianAt', () => {
+	const walk = { from: { x: 0, z: 0 }, to: { x: 10, z: 4 }, departTick: 100, arriveTick: 200 };
+	it('walks from start to end between leaving and arriving', () => {
+		expect(technicianAt(walk, 50)).toEqual({ x: 0, z: 0 });
+		expect(technicianAt(walk, 150)).toEqual({ x: 5, z: 2 });
+		expect(technicianAt(walk, 400)).toEqual({ x: 10, z: 4 });
+	});
+	it('stands at the end of a walk of no length', () => {
+		expect(technicianAt({ ...walk, arriveTick: 100 }, 100)).toEqual({ x: 10, z: 4 });
 	});
 });
