@@ -58,6 +58,8 @@ export function seedWorld(world: World, layout: Layout, settings: SimSettings, r
 		insert(world.station, { kind: 'pack', picker: null, cell: areaCell(i), queue: [], exit: [], faultId: null });
 	}
 	insert(world.station, { kind: 'ship', picker: null, cell: packArea.at(-1) ?? fallback, queue: [], exit: [], faultId: null });
+	// The problem-solve desk, where totes that fail their pack scan are sorted out.
+	insert(world.station, { kind: 'exception', picker: null, cell: areaCell(settings.packers), queue: [], exit: [], faultId: null });
 	// Technicians wait in the pack/ship area between jobs.
 	const techHome = packArea[0] ?? fallback;
 	for (let i = 0; i < settings.technicians; i++) {

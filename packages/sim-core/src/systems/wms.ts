@@ -71,7 +71,7 @@ function release(ctx: SystemContext): void {
 	const { world, settings } = ctx.state;
 	const pending = rows(world.order).filter((o) => o.status === 'pending');
 	if (pending.length === 0) return;
-	const stations = rows(world.station).filter((s) => s.kind === 'pick' && !stationDown(s));
+	const stations = rows(world.station).filter((s) => s.kind === 'pick' && !stationDown(world, s));
 	const open = new Map(stations.map((s) => [s.id, 0]));
 	for (const o of rows(world.order)) {
 		if ((o.status === 'allocated' || o.status === 'picking') && o.stationId !== null)
@@ -93,7 +93,9 @@ function release(ctx: SystemContext): void {
 		const free = stations.filter((s) => (open.get(s.id) as number) < settings.slotsPerStation);
 		if (free.length === 0) return;
 		const lineStock = order.lines.map((l) => stock(l.skuId));
-		if (order.lines.some((l, i) => (lineStock[i] as InventoryRecord[]).reduce((n, r) => n + available(r), 0) < l.qty)) continue;
+		// A re-picked order books only what its held tote is missing.
+		const need = (l: Order['lines'][number]) => l.qty - l.picked;
+		if (order.lines.some((l, i) => (lineStock[i] as InventoryRecord[]).reduce((n, r) => n + available(r), 0) < need(l))) continue;
 
 		const bound = (r: InventoryRecord, s: Station) => {
 			const trip = trips.get(r.podId);
@@ -117,14 +119,14 @@ function release(ctx: SystemContext): void {
 					available(b) - available(a) ||
 					a.id - b.id
 			);
-			let need = line.qty;
+			let left = need(line);
 			for (const r of recs) {
-				if (need <= 0) break;
-				const qty = Math.min(need, available(r));
+				if (left <= 0) break;
+				const qty = Math.min(left, available(r));
 				r.reserved += qty;
 				if (!trips.has(r.podId) && !planned.has(r.podId)) planned.set(r.podId, station.id);
 				line.allocs.push({ inventoryId: r.id, qty, scheduled: false });
-				need -= qty;
+				left -= qty;
 			}
 		});
 

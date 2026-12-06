@@ -60,6 +60,12 @@ export interface EventPayloads {
 	/** Placeholder inbound: an empty bin was refilled. */
 	/** `qty` units went into the bin; `recounted` if the record was also set to the bin's count. */
 	BinRestocked: { inventoryId: number; qty: number; recounted: boolean };
+	/** A cycle count set a bin's record to what the bin really holds. */
+	BinCounted: { inventoryId: number; before: number; after: number };
+	/** The problem-solve desk sorted out a tote that failed its pack scan: units written off, and units still missing (re-picked). */
+	ToteSolved: { writtenOff: number; missing: number };
+	/** The desk put a re-pick's units into the order's held tote, which goes back to packing. */
+	ToteMerged: { units: number };
 }
 
 export type EventType = keyof EventPayloads;

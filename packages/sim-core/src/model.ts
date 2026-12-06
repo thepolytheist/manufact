@@ -134,6 +134,8 @@ export interface Order {
 	toteId: number | null;
 	releasedTick: number | null;
 	shippedTick: number | null;
+	/** Times it went back for a re-pick after failing its pack scan. */
+	repicks: number;
 }
 
 export interface ToteItem {
@@ -145,9 +147,11 @@ export interface ToteItem {
 
 /**
  * Where a tote is: at its pick station being filled, riding the conveyor to packing, waiting
- * there, being packed, or verified and waiting for the carrier.
+ * there, being packed, or verified and waiting for the carrier. A tote that failed its pack scan,
+ * or a re-pick for one, rides to the problem-solve desk (`toDesk`), waits there (`atDesk`), is
+ * worked on (`solving`), and, if units are missing, is `held` there until the re-pick arrives.
  */
-export type ToteStatus = 'open' | 'conveyor' | 'queued' | 'packing' | 'packed';
+export type ToteStatus = 'open' | 'conveyor' | 'queued' | 'packing' | 'packed' | 'toDesk' | 'atDesk' | 'solving' | 'held';
 
 export interface Tote {
 	id: number;

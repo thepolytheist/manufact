@@ -86,6 +86,12 @@ export interface RuntimeSettings {
 	podDropsPerHour: number;
 	/** Random pick-station breakdowns per hour. */
 	stationFaultsPerHour: number;
+	/** Chance that a pick puts a mislabeled item in the tote, per pick. */
+	mislabelRate: number;
+	/** How long a cycle count of a pod takes once a short bin is found, ms. */
+	cycleCountMs: number;
+	/** How long the problem-solve desk takes per tote (sorting out a failed one, or merging a re-pick), ms. */
+	problemSolveMs: number;
 }
 
 export interface SimSettings extends RuntimeSettings {
@@ -146,7 +152,10 @@ export const DEFAULT_SETTINGS: SimSettings = {
 	faultDetectMs: 5000,
 	robotFaultsPerHour: 0,
 	podDropsPerHour: 0,
-	stationFaultsPerHour: 0
+	stationFaultsPerHour: 0,
+	mislabelRate: 0,
+	cycleCountMs: 60_000,
+	problemSolveMs: 90_000
 };
 
 /** Numeric settings checked by their own rule rather than a range. */
@@ -191,7 +200,10 @@ export const RUNTIME_RANGES: Record<NumericRuntime, { min: number; max: number; 
 	faultDetectMs: { min: 0, max: 600_000, minInclusive: true },
 	robotFaultsPerHour: { min: 0, max: 1000, minInclusive: true },
 	podDropsPerHour: { min: 0, max: 1000, minInclusive: true },
-	stationFaultsPerHour: { min: 0, max: 1000, minInclusive: true }
+	stationFaultsPerHour: { min: 0, max: 1000, minInclusive: true },
+	mislabelRate: { min: 0, max: 1, minInclusive: true },
+	cycleCountMs: { min: 0, max: 3_600_000, minInclusive: true },
+	problemSolveMs: { min: 0, max: 3_600_000, minInclusive: true }
 };
 
 /** Numeric runtime settings that must be whole numbers. */

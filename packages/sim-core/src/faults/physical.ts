@@ -39,8 +39,15 @@ export function blockedCells(state: SimState): Cell[] {
 		.map((p) => p.cell);
 }
 
-/** True if `station` is out of service. */
-export const stationDown = (station: Station): boolean => station.faultId !== null;
+/**
+ * True if `station` is out of service: it is down, or its arm failed to grasp and awaits
+ * recalibration. An arm whose grasp fault hasn't shown yet still works, so the fault can show.
+ */
+export function stationDown(world: World, station: Station): boolean {
+	const f = station.faultId === null ? undefined : get(world.fault, station.faultId);
+	if (!f || f.phase === 'scheduled' || f.phase === 'resolved') return false;
+	return f.type === 'stationDown' || f.phase !== 'active';
+}
 
 const droppedPod: FaultHandler = {
 	problem(state, target) {
@@ -72,9 +79,9 @@ const droppedPod: FaultHandler = {
 };
 
 /** Moves `station`'s orders and pod trips to the working pick station with the fewest open orders. */
-function reroute(ctx: SystemContext, station: Station): void {
+export function reroute(ctx: SystemContext, station: Station): void {
 	const { world } = ctx.state;
-	const others = rows(world.station).filter((s) => s.kind === 'pick' && s.id !== station.id && !stationDown(s));
+	const others = rows(world.station).filter((s) => s.kind === 'pick' && s.id !== station.id && !stationDown(world, s));
 	if (others.length === 0) return;
 	const isOpen = (status: string) => status === 'allocated' || status === 'picking';
 	const load = (s: Station) => rows(world.order).filter((o) => o.stationId === s.id && isOpen(o.status)).length;

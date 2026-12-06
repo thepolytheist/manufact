@@ -14,7 +14,8 @@ function addOrder(sim: Sim, lines: { skuId: number; qty: number }[]): Order {
 		stationId: null,
 		toteId: null,
 		releasedTick: null,
-		shippedTick: null
+		shippedTick: null,
+		repicks: 0
 	});
 }
 

@@ -168,7 +168,7 @@ describe('command intake', () => {
 		const sim = createSim({ layout });
 		sim.enqueue({ type: 'updateSettings', settings: { pickers: ['human', 'arm'] } });
 		sim.step();
-		expect(rows(sim.state.world.station).map((s) => s.picker)).toEqual(['human', 'arm', null, null, null]);
+		expect(rows(sim.state.world.station).map((s) => s.picker)).toEqual(['human', 'arm', null, null, null, null]);
 		expect(sim.state.settings.pickers).toEqual(['human', 'arm']);
 	});
 

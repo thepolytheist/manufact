@@ -19,6 +19,11 @@ export interface FaultHandler {
 	detect?(ctx: SystemContext, fault: Fault): boolean;
 	/** The system has noticed. */
 	onDetected?(ctx: SystemContext, fault: Fault): void;
+	/**
+	 * For a fault fixed without a technician: how long its recovery takes once noticed, ms, or null
+	 * if a process (the problem-solve desk) starts it. Default: the catalog's `repairMs`.
+	 */
+	recoveryMs?(state: SimState, fault: Fault): number | null;
 	/** The repair is done (or it was resolved by hand): undo the effect. */
 	recover?(ctx: SystemContext, fault: Fault): void;
 	/** Where a technician goes; default the target's own cell. */

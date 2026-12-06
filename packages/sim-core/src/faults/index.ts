@@ -16,13 +16,14 @@
 import type { Cell } from '@manufact/layouts';
 import type { SimState } from '../index';
 import { stream } from '../index';
-import type { EntityRef, Fault, FaultType, Technician } from '../model';
+import type { EntityRef, Fault, FaultType, Station, Technician } from '../model';
 import { ticksFor } from '../robots/kinematics';
 import type { RuntimeSettings } from '../settings';
 import { get, insert, rows, type Table } from '../store';
 import { emit, type SystemContext } from '../systems/context';
 import { FAULT_CATALOG, ITEM_FAULTS } from './catalog';
 import type { FaultHandler, FaultTarget } from './handlers';
+import { cycleCount, ITEM_HANDLERS } from './items';
 import { PHYSICAL_HANDLERS } from './physical';
 import { ROBOT_HANDLERS } from './robot';
 
@@ -30,7 +31,7 @@ import { ROBOT_HANDLERS } from './robot';
 export const TECH_SPEED = 1.2;
 
 /** Hooks per fault type; types not listed use the defaults. */
-export const HANDLERS: Partial<Record<FaultType, FaultHandler>> = { ...ROBOT_HANDLERS, ...PHYSICAL_HANDLERS };
+export const HANDLERS: Partial<Record<FaultType, FaultHandler>> = { ...ROBOT_HANDLERS, ...PHYSICAL_HANDLERS, ...ITEM_HANDLERS };
 
 const handler = (type: FaultType): FaultHandler => HANDLERS[type] ?? {};
 
@@ -85,15 +86,65 @@ export function addFault(state: SimState, type: FaultType, target: EntityRef, st
 
 const refs = (f: Fault, ...more: EntityRef[]): EntityRef[] => [faultRef(f), f.target, ...more];
 
-/** The system has noticed `fault`. One that recovers by itself starts its recovery now. */
+/**
+ * The system has noticed `fault`. One fixed without a technician starts its recovery now, unless
+ * a process (the problem-solve desk) starts it later.
+ */
 export function detectFault(ctx: SystemContext, fault: Fault): void {
 	if (fault.phase !== 'active') return;
 	fault.phase = 'detected';
 	fault.detectedTick = ctx.now;
 	emit(ctx, 'FaultDetected', refs(fault), { fault: fault.type });
-	handler(fault.type).onDetected?.(ctx, fault);
+	const h = handler(fault.type);
+	h.onDetected?.(ctx, fault);
 	const spec = FAULT_CATALOG[fault.type];
-	if (!spec.technician && spec.repairMs > 0) startRecovery(ctx, fault, spec.repairMs);
+	if (spec.technician) return;
+	const ms = h.recoveryMs ? h.recoveryMs(ctx.state, fault) : spec.repairMs;
+	if (ms !== null) startRecovery(ctx, fault, ms);
+}
+
+/** Starts a fault on `target` now, from outside the faults system; undefined if it can't hit it. */
+export function raiseFault(ctx: SystemContext, type: FaultType, target: EntityRef, source: Fault['source']): Fault | undefined {
+	if (faultProblem(ctx.state, type, target) !== null) return undefined;
+	const fault = addFault(ctx.state, type, target, ctx.now, source);
+	activate(ctx, fault);
+	return fault;
+}
+
+/** The oldest item fault waiting to spoil the next pick at `stationId`, if any. */
+export function takeItemFault(state: SimState, stationId: number): Fault | undefined {
+	return rows(state.world.fault).find(
+		(f) => ITEM_FAULTS.has(f.type) && f.phase === 'active' && f.orderId === null && f.target.kind === 'station' && f.target.id === stationId
+	);
+}
+
+/** The grasp fault waiting on `station`'s arm, if it hasn't shown yet. */
+export function pendingGraspFault(state: SimState, station: Station): Fault | undefined {
+	const f = station.faultId === null ? undefined : get(state.world.fault, station.faultId);
+	return f?.type === 'graspFailure' && f.phase === 'active' ? f : undefined;
+}
+
+/** The faults that spoiled `orderId`'s picks and are not resolved yet. */
+export function orderFaults(state: SimState, orderId: number): Fault[] {
+	return rows(state.world.fault).filter((f) => f.orderId === orderId && f.phase !== 'resolved');
+}
+
+/**
+ * A pick found a bin on `podId` holding fewer units than it booked: notice the pod's inventory
+ * discrepancy, or raise one for drift with no known cause, so a cycle count corrects the records.
+ */
+export function noticeShortBin(ctx: SystemContext, podId: number): void {
+	const pod = get(ctx.state.world.pod, podId);
+	if (!pod) return;
+	if (pod.faultId !== null) {
+		const f = get(ctx.state.world.fault, pod.faultId);
+		if (f?.type === 'inventoryDiscrepancy') detectFault(ctx, f);
+		return;
+	}
+	const f = raiseFault(ctx, 'inventoryDiscrepancy', { kind: 'pod', id: podId }, 'system');
+	// A pod with nothing left on it can't hold a fault; count it on the spot.
+	if (f) detectFault(ctx, f);
+	else cycleCount(ctx, podId);
 }
 
 /** Repair of `fault` starts: it is resolved after `repairMs`, or by the process handling it if `repairMs` is null. */

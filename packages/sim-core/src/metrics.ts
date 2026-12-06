@@ -5,6 +5,7 @@
  * people read: throughput, cycle time, utilization, idle time, pod reuse and fault repair time.
  */
 import type { SimEvent } from './events';
+import { stationDown } from './faults/physical';
 import type { SimState } from './index';
 import { rows } from './store';
 import type { SystemContext } from './systems/context';
@@ -23,6 +24,10 @@ export interface Metrics {
 	/** Picks made (each an order line's units from one bin) and the units in them. */
 	picks: number;
 	unitsPicked: number;
+	/** Units that left on a carrier; units written off at the problem-solve desk; units that vanished from bins. */
+	unitsShipped: number;
+	unitsWrittenOff: number;
+	unitsLost: number;
 	/** Pod trips completed (lifted, presented, put back), and the picks those trips made. */
 	podVisits: number;
 	visitPicks: number;
@@ -49,6 +54,9 @@ export function createMetrics(pickStationIds: readonly number[]): Metrics {
 		ordersException: 0,
 		picks: 0,
 		unitsPicked: 0,
+		unitsShipped: 0,
+		unitsWrittenOff: 0,
+		unitsLost: 0,
 		podVisits: 0,
 		visitPicks: 0,
 		cycleSum: 0,
@@ -132,7 +140,8 @@ export function recordMetrics(ctx: SystemContext, events: readonly SimEvent[]): 
 	}
 	for (const id of Object.keys(m.stationIdleTicks)) {
 		// A station that is down isn't idle: it can't work. It still counts in the total.
-		const down = (world.station.rows[Number(id)]?.faultId ?? null) !== null;
+		const station = world.station.rows[Number(id)];
+		const down = station !== undefined && stationDown(world, station);
 		if (!busyStations.has(Number(id)) && !down) m.stationIdleTicks[Number(id)] = (m.stationIdleTicks[Number(id)] as number) + 1;
 	}
 }
@@ -152,6 +161,8 @@ export interface MetricsSummary {
 	ordersPerHour: number;
 	linesPerHour: number;
 	unitsPicked: number;
+	/** Units written off at the problem-solve desk (wrong item, wrong label or surplus). */
+	unitsWrittenOff: number;
 	/** Creation to shipping, in minutes; null until an order has shipped. p50 and p95 are to the minute. */
 	cycleMinutes: { mean: number; p50: number; p95: number; max: number } | null;
 	/** Share of robot time spent on pod trips, and charging. */
@@ -213,6 +224,7 @@ export function metricsSummary(state: SimState): MetricsSummary {
 		ordersPerHour: round(orders / windowHours, 1),
 		linesPerHour: round(picks / windowHours, 1),
 		unitsPicked: m.unitsPicked,
+		unitsWrittenOff: m.unitsWrittenOff,
 		cycleMinutes:
 			m.ordersShipped === 0
 				? null

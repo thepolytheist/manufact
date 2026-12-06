@@ -80,6 +80,14 @@ export function describeEvent(event: SimEvent, subject: EntityRef | null = null)
 			return `Made way for robot ${event.forRobot}`;
 		case 'GraspFailed':
 			return with_(`Grasp failed, attempt ${event.attempt}`);
+		case 'BinCounted':
+			return with_(`Cycle count: bin record ${event.before} → ${event.after}`);
+		case 'ToteSolved':
+			return with_(
+				`Problem-solve desk: ${event.writtenOff} written off${event.missing > 0 ? `, ${event.missing} to re-pick` : ', back to packing'}`
+			);
+		case 'ToteMerged':
+			return with_(`Re-pick of ${event.units} merged, back to packing`);
 		case 'BinRestocked':
 			return `Bin restocked with ${event.qty}${event.recounted ? ', recounted' : ''}`;
 	}
