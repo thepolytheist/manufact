@@ -162,3 +162,32 @@ export function topDownHeight(grid: FloorGrid, aspect: number, fov: number): num
 	const width = grid.width * grid.cellSize;
 	return (Math.max(depth, width / Math.max(aspect, 1e-6)) / (2 * halfTan)) * 1.08;
 }
+
+/** Holds on a cell at which the heat overlay is fully hot. */
+export const HEAT_FULL = 4;
+const HOT: [number, number, number] = [1, 0.32, 0.12];
+
+/**
+ * Tints a tile for the heat overlay: its zone colour (`base`, RGB 0..1) blended towards hot orange
+ * by `holds / HEAT_FULL`. Zero holds leaves the zone colour.
+ */
+export function heatColor(base: ArrayLike<number>, holds: number, out: { [i: number]: number }, at = 0): void {
+	const f = Math.min(1, holds / HEAT_FULL);
+	for (let k = 0; k < 3; k++) out[at + k] = (base[k] as number) + ((HOT[k] as number) - (base[k] as number)) * f;
+}
+
+/** Turns overlay path segments (x1, z1, x2, z2 in cells) into line vertices in world space, at height `y`. Returns segments written. */
+export function writePathVertices(grid: FloorGrid, paths: Float32Array, out: Float32Array, y: number): number {
+	const segments = Math.min(Math.floor(paths.length / 4), Math.floor(out.length / 6));
+	for (let s = 0; s < segments; s++) {
+		const i = s * 4;
+		const o = s * 6;
+		out[o] = worldX(grid, paths[i] as number);
+		out[o + 1] = y;
+		out[o + 2] = worldZ(grid, paths[i + 1] as number);
+		out[o + 3] = worldX(grid, paths[i + 2] as number);
+		out[o + 4] = y;
+		out[o + 5] = worldZ(grid, paths[i + 3] as number);
+	}
+	return segments;
+}

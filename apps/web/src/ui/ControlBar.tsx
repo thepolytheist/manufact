@@ -39,6 +39,7 @@ export function ControlBar() {
 	const open = useApp((s) => s.counts.pending + s.counts.allocated + s.counts.picking + s.counts.packing);
 	const camera = useApp((s) => s.camera);
 	const selection = useApp((s) => s.selection);
+	const overlays = useApp((s) => s.overlays);
 	if (!ready) return <div className="topbar">Loading…</div>;
 	const tickMs = ready.tickMs;
 	const send = (command: Parameters<ReturnType<typeof bridge>['send']>[0]) => bridge().send(command);
@@ -102,6 +103,27 @@ export function ControlBar() {
 						{label}
 					</button>
 				))}
+			</fieldset>
+			<fieldset className="group">
+				<legend className="sr-only">Overlays</legend>
+				<button
+					type="button"
+					aria-pressed={overlays.paths}
+					className={overlays.paths ? 'on' : ''}
+					title="Each robot's planned path"
+					onClick={() => bridge().setOverlays({ ...overlays, paths: !overlays.paths })}
+				>
+					Paths
+				</button>
+				<button
+					type="button"
+					aria-pressed={overlays.heat}
+					className={overlays.heat ? 'on' : ''}
+					title="Reservation holds per cell over the next 30 sim-seconds"
+					onClick={() => bridge().setOverlays({ ...overlays, heat: !overlays.heat })}
+				>
+					Heat
+				</button>
 			</fieldset>
 			<label>
 				Floor{' '}

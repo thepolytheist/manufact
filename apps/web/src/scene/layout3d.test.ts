@@ -8,12 +8,15 @@ import {
 	blendRobot,
 	cellAt,
 	findRobot,
+	HEAT_FULL,
+	heatColor,
 	podY,
 	robotColor,
 	STATE_COLORS,
 	topDownHeight,
 	worldX,
 	worldZ,
+	writePathVertices,
 	writeTransform,
 	yawOf,
 	ZONE_COLORS
@@ -138,5 +141,29 @@ describe('cameras', () => {
 		expect(h * halfTan * 2).toBeGreaterThanOrEqual(grid.depth * grid.cellSize);
 		expect(h * halfTan * 2 * (16 / 9)).toBeGreaterThanOrEqual(grid.width * grid.cellSize);
 		expect(topDownHeight(grid, 0.5, 50)).toBeGreaterThan(h);
+	});
+});
+
+describe('overlays', () => {
+	it('leaves a cold tile its zone colour and turns a busy one hot', () => {
+		const base = [0.2, 0.3, 0.4];
+		const out = new Float32Array(6);
+		heatColor(base, 0, out, 0);
+		heatColor(base, HEAT_FULL * 3, out, 3);
+		expect([...out.slice(0, 3)].map((v) => Number(v.toFixed(3)))).toEqual(base);
+		expect(out[3]).toBeCloseTo(1);
+		const half = new Float32Array(3);
+		heatColor(base, HEAT_FULL / 2, half);
+		expect(half[0]).toBeCloseTo(0.6);
+	});
+
+	it('writes path segments as world-space line vertices, up to capacity', () => {
+		const paths = new Float32Array([0, 0, 1, 0, 1, 0, 1, 2]);
+		const out = new Float32Array(12);
+		expect(writePathVertices(grid, paths, out, 0.05)).toBe(2);
+		expect(out[0]).toBeCloseTo(worldX(grid, 0));
+		expect(out[1]).toBe(Math.fround(0.05));
+		expect(out[11]).toBeCloseTo(worldZ(grid, 2));
+		expect(writePathVertices(grid, paths, new Float32Array(6), 0.05)).toBe(1);
 	});
 });
