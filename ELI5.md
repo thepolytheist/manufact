@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=b104908 -->
+<!-- eli5:generated commit=31ae663 -->
 # Manufact
 
 Manufact is a 3D emulator of an automated warehouse: robots carry shelf pods to pick stations
@@ -36,7 +36,11 @@ input) change it tick by tick, and events report what happened.
 - `biome/`: a custom lint plugin (written in GritQL, Biome's pattern language) that bans
   `Math.random` in sim-core.
 - `docs/`: the architecture and the milestone plan.
-- `scripts/`: the one-off script that created the GitHub backlog.
+- `scripts/`: the one-off script that created the GitHub backlog, the ELI5 checker (copied
+  from the eli5 project) and `selfcheck.sh`, which grades the repo with agent-ready after
+  checking the download's SHA-256.
+- `.github/workflows/ci.yml`: every check `pnpm verify` runs, plus a workflow audit. On `main`,
+  once they all pass, it builds the web app and deploys it to GitHub Pages.
 
 ## Bridges
 
