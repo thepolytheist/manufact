@@ -174,6 +174,8 @@ export function reduce(state: AppState, message: WorkerMessage): Partial<AppStat
 		case 'export':
 			// The bridge saves the file; nothing to keep.
 			return {};
+		case 'notice':
+			return { notice: message.message };
 		case 'overlay':
 			return { overlay: message.paths === null && message.heat === null ? null : message };
 		case 'error':

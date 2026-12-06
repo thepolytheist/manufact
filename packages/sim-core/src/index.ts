@@ -5,7 +5,7 @@
 import type { Layout } from '@manufact/layouts';
 import { assertTicks, type ClockState, createClock, DEFAULT_TICK_MS, MAX_TICKS_PER_ADVANCE, TickPacer } from './clock';
 import type { CommandRecord, SimCommand } from './commands';
-import { EventLog } from './events';
+import { EventLog, type SimEvent } from './events';
 import { hashValue } from './hash';
 import { applyCommand, assertCommand } from './intake';
 import { cloneJson } from './json';
@@ -44,7 +44,7 @@ export * from './tasks/allocator';
 export * from './tasks/spots';
 
 /** Version of the simulation engine, recorded in scenarios and replays. */
-export const ENGINE_VERSION = '0.5.0';
+export const ENGINE_VERSION = '0.6.0';
 
 /** Everything that defines a run at a given tick. Plain JSON: clone it, post it, save it. */
 export interface SimState {
@@ -71,6 +71,8 @@ export interface SimOptions {
 	settings?: Partial<SimSettings>;
 	/** A command log to replay: each command is applied at its recorded tick. */
 	replay?: readonly CommandRecord[];
+	/** Keep only about this many of the newest events (see `EventLogOptions.retain`). Unlimited by default. */
+	retainEvents?: number;
 	/**
 	 * Use this task allocator instead of the one the `allocator` setting names. Its proposals are
 	 * checked before they are applied.
@@ -88,12 +90,32 @@ export interface SimOptions {
 	planner?: PathPlanner;
 }
 
+/** How to bring a saved state back to life: see `restoreSim`. */
+export interface RestoreOptions {
+	/** The floor, when the snapshot was saved without it (it never changes during a run). */
+	layout?: Layout;
+	/** The rest of the command log to replay: seq carries on from the snapshot's `commands.length`. */
+	replay?: readonly CommandRecord[];
+	/** Events from before the snapshot, for timelines; contiguous, ending just before `nextEventSeq`. */
+	events?: readonly SimEvent[];
+	/** The seq the restored sim's next event gets: the event log's length when the snapshot was taken. */
+	nextEventSeq?: number;
+	retainEvents?: number;
+	allocator?: TaskAllocator;
+	planner?: PathPlanner;
+}
+
 export interface Sim {
 	readonly state: SimState;
 	/** What happened so far. Not part of the state hash. */
 	readonly events: EventLog;
 	/** Replayed commands not applied yet. 0 once a replay is complete. */
 	readonly replayRemaining: number;
+	/**
+	 * Stop replaying: drops the replay records not applied yet and returns them. Live commands
+	 * then decide what happens next; this is how a replayed run branches.
+	 */
+	endReplay(): CommandRecord[];
 	/** Queue a copy of a command for the next tick boundary. Throws if it is malformed. */
 	enqueue(command: SimCommand): void;
 	/** Advance by exactly `ticks` fixed steps (default 1), even while paused. */
@@ -148,16 +170,21 @@ export function stream(state: SimState, name: string): Rng {
 	return new Rng(state.rng[name] as RngState);
 }
 
-/** Checks a replay log as a whole: seq runs 0, 1, 2, … and ticks never go backwards. */
-function checkReplay(records: readonly CommandRecord[]): CommandRecord[] {
+/**
+ * Checks a replay log as a whole: seq runs on from `firstSeq` (0, 1, 2, … for a new run), and ticks
+ * never go backwards or start before `fromTick`.
+ */
+function checkReplay(records: readonly CommandRecord[], firstSeq = 0, fromTick = 0): CommandRecord[] {
 	const sorted = cloneJson([...records]).sort((a, b) => a.seq - b.seq);
 	sorted.forEach((r, i) => {
 		assertCommand(r.command);
 		assertTicks(r.tick);
-		if (r.seq !== i) throw new RangeError(`replay log seq must run 0, 1, 2, …; found ${r.seq} at position ${i}`);
+		if (r.seq !== firstSeq + i)
+			throw new RangeError(`replay log seq must run ${firstSeq}, ${firstSeq + 1}, …; found ${r.seq} at position ${i}`);
 		const prev = sorted[i - 1];
 		if (prev && r.tick < prev.tick)
 			throw new RangeError(`replay log goes back in time: seq ${r.seq} is at tick ${r.tick}, after tick ${prev.tick}`);
+		if (r.tick < fromTick) throw new RangeError(`replay record seq ${r.seq} is at tick ${r.tick}, before the snapshot's tick ${fromTick}`);
 	});
 	return sorted;
 }
@@ -181,14 +208,50 @@ export function createSim(options: SimOptions = {}): Sim {
 	if (state.layout) seedWorld(state.world, state.layout, state.settings, stream(state, 'inventory'), stream(state, 'robots'));
 	state.metrics = createMetrics(rows(state.world.station).flatMap((s) => (s.kind === 'pick' ? [s.id] : [])));
 
+	const sim = build(state, checkReplay(options.replay ?? []), options, (onListenerError) =>
+		EventLog.fromJSON([], { onListenerError, retain: options.retainEvents })
+	);
+	sim.events.emit(0, 'SimStarted', [], { seed, engineVersion: ENGINE_VERSION });
+	return sim;
+}
+
+/**
+ * A sim that carries on from a saved state (a snapshot), as if it had never stopped: stepping it
+ * gives the same states and events as the run it was saved from, given the same rest of the
+ * command log in `replay`. The snapshot is copied, not adopted. Refuses a state saved by another
+ * engine version, which wouldn't carry on the same way.
+ */
+export function restoreSim(snapshot: SimState, options: RestoreOptions = {}): Sim {
+	if (snapshot.engineVersion !== ENGINE_VERSION)
+		throw new RangeError(`the snapshot was saved by engine ${snapshot.engineVersion}; this is ${ENGINE_VERSION}`);
+	const state = cloneJson(snapshot);
+	if (options.layout) state.layout = cloneJson(options.layout);
+	const scheduled = checkReplay(options.replay ?? [], state.commands.length, state.clock.tick);
+	return build(state, scheduled, options, (onListenerError) => {
+		const log = EventLog.fromJSON(options.events ?? [], {
+			onListenerError,
+			retain: options.retainEvents,
+			startSeq: options.nextEventSeq
+		});
+		if (options.nextEventSeq !== undefined && log.length !== options.nextEventSeq)
+			throw new RangeError(`the events given end at seq ${log.length - 1}, not just before ${options.nextEventSeq}`);
+		return log;
+	});
+}
+
+/** The machinery shared by a new sim and a restored one: command intake, ticks and the boundary guards. */
+function build(
+	state: SimState,
+	scheduled: CommandRecord[],
+	options: { allocator?: TaskAllocator; planner?: PathPlanner },
+	makeLog: (onListenerError: (error: unknown) => void) => EventLog
+): Sim {
 	// Subscriber errors are held until the current call has finished updating the state, then thrown.
 	const listenerErrors: unknown[] = [];
-	const events = new EventLog((error) => listenerErrors.push(error));
-	events.emit(0, 'SimStarted', [], { seed, engineVersion: ENGINE_VERSION });
+	const events = makeLog((error) => listenerErrors.push(error));
 
 	// Live commands wait here until the next tick boundary; replayed ones are applied at their recorded tick.
 	const pending: SimCommand[] = [];
-	const scheduled = checkReplay(options.replay ?? []);
 	let nextScheduled = 0;
 
 	/** CommandIntake: runs at every tick boundary, before the tick's systems. */
@@ -239,6 +302,9 @@ export function createSim(options: SimOptions = {}): Sim {
 		events,
 		get replayRemaining() {
 			return scheduled.length - nextScheduled;
+		},
+		endReplay() {
+			return scheduled.splice(nextScheduled);
 		},
 		enqueue(command) {
 			// Check the copy that will be queued, not the caller's object, so what passed is what runs.

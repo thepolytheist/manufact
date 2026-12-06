@@ -162,11 +162,15 @@ function stationRobots(state: SimState, stationId: number): number[] {
 /** Tote states in which a tote sits at a pack station or at the problem-solve desk, named by its `stationId`. */
 const AT_STATION: ReadonlySet<string> = new Set(['packing', 'packed', 'atDesk', 'solving', 'held']);
 
-/** Every order in the run, by status. */
-/** Orders per status, counted over every order; all zero without a state. */
+/**
+ * Orders per status over the whole run; all zero without a state. Shipped comes from the running
+ * total, so orders the sim has forgotten (`keepShippedOrders`) still count.
+ */
 export function orderCounts(state: SimState | null): Record<OrderStatus, number> {
 	const counts = Object.fromEntries(ORDER_STATUSES.map((s) => [s, 0])) as Record<OrderStatus, number>;
-	if (state) for (const order of rows(state.world.order)) counts[order.status]++;
+	if (!state) return counts;
+	for (const order of rows(state.world.order)) counts[order.status]++;
+	counts.shipped = state.metrics.ordersShipped;
 	return counts;
 }
 

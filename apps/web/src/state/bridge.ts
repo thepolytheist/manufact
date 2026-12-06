@@ -3,7 +3,7 @@
  * store, and keeps the last two pose frames for the 3D view to interpolate between. Frames stay
  * out of React: the scene reads `frames` every animation frame.
  */
-import { type Command, type ExportKind, isWorkerMessage, type WorkerMessage } from '@manufact/protocol';
+import { type Command, type Envelope, type ExportKind, isWorkerMessage, type WorkerMessage } from '@manufact/protocol';
 import type { EntityRef } from '@manufact/sim-core';
 import { csvFileName, downloadText } from '../ui/files';
 import { dispatch, useApp } from './store';
@@ -32,6 +32,8 @@ export class Bridge {
 	/** The two newest frames; the scene draws between them. */
 	readonly frames: { prev: FrameSlot | null; curr: FrameSlot | null } = { prev: null, curr: null };
 	private lastClock = Number.NEGATIVE_INFINITY;
+	/** The run commands are meant for: each load starts the next one. */
+	private run = 0;
 
 	constructor(
 		private readonly worker: WorkerLike,
@@ -51,8 +53,14 @@ export class Bridge {
 		worker.onmessageerror = () => dispatch({ type: 'error', message: 'a message from the simulation worker could not be read' });
 	}
 
+	/**
+	 * Sends a command stamped with the run it is meant for. A load starts a new run, so anything sent
+	 * for the old one and still in flight is dropped by the worker instead of landing in the new run.
+	 */
 	send(command: Command): void {
-		this.worker.postMessage(command);
+		if (command.type === 'load') this.run++;
+		const envelope: Envelope = { run: this.run, command };
+		this.worker.postMessage(envelope);
 	}
 
 	select(ref: EntityRef | null): void {

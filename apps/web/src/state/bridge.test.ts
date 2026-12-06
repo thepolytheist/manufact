@@ -62,10 +62,25 @@ describe('Bridge', () => {
 		bridge.select({ kind: 'pod', id: 3 });
 		bridge.setOverlays({ paths: true, heat: false });
 		expect(sent).toEqual([
-			{ type: 'select', ref: { kind: 'pod', id: 3 } },
-			{ type: 'overlays', paths: true, heat: false }
+			{ run: 0, command: { type: 'select', ref: { kind: 'pod', id: 3 } } },
+			{ run: 0, command: { type: 'overlays', paths: true, heat: false } }
 		]);
 		expect(useApp.getState()).toMatchObject({ selection: { kind: 'pod', id: 3 }, overlays: { paths: true, heat: false } });
+	});
+
+	it('stamps every command with its run, and each load starts the next run', () => {
+		const { worker, sent } = fakeWorker();
+		const bridge = new Bridge(worker);
+		bridge.send({ type: 'load', scenario: presetScenario('small') });
+		bridge.send({ type: 'pause' });
+		bridge.send({ type: 'load', scenario: presetScenario('medium') });
+		bridge.send({ type: 'resume' });
+		expect((sent as { run: number; command: { type: string } }[]).map((e) => [e.run, e.command.type])).toEqual([
+			[1, 'load'],
+			[1, 'pause'],
+			[2, 'load'],
+			[2, 'resume']
+		]);
 	});
 
 	it('reports a malformed message instead of applying it', () => {
@@ -97,7 +112,7 @@ describe('Bridge', () => {
 			world: { layout: { width: 1, depth: 1, cellSize: 1, cells: [], ways: [] }, stations: [], chargers: [], pods: [] }
 		});
 		expect(useApp.getState().selection).toBeNull();
-		expect(sent).toEqual([{ type: 'select', ref: null }]);
+		expect(sent).toEqual([{ run: 0, command: { type: 'select', ref: null } }]);
 	});
 
 	it('saves an exported CSV under a name from the running scenario', () => {

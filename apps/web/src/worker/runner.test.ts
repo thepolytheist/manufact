@@ -1,7 +1,7 @@
 import { gridSize } from '@manufact/layouts';
 import { presetScenario, readRobot, robotCount, type Scenario, type WorkerMessage } from '@manufact/protocol';
 import { describe, expect, it, vi } from 'vitest';
-import { CADENCE, MAX_GAP_MS, Runner, STEP_BUDGET_MS } from './runner';
+import { CADENCE, MAX_GAP_MS, Runner, type RunnerOptions, STEP_BUDGET_MS } from './runner';
 import { orderCounts } from './views';
 
 /** Set to make the next `staticWorld` call throw, as a broken floor would. */
@@ -17,19 +17,30 @@ vi.mock('./views', async (importOriginal) => {
 	};
 });
 
+/** Sends `command` as the page would: stamped with the runner's current run, a load starting the next. */
+const runs = new WeakMap<Runner, number>();
+function send(runner: Runner, command: unknown): void {
+	let run = runs.get(runner) ?? 0;
+	if (typeof command === 'object' && command !== null && (command as { type?: unknown }).type === 'load') runs.set(runner, ++run);
+	runner.handle({ run, command });
+}
+
 const SCENARIO: Scenario = { ...presetScenario('small'), seed: 7, settings: { robots: 6, ordersPerHour: 600 } };
 
 /** A runner on a fake clock. `tickClock` makes every clock read advance time, to exhaust the step budget. */
-function setup(opts: { tickClock?: number } = {}) {
+function setup(opts: { tickClock?: number; runner?: RunnerOptions } = {}) {
 	let wall = 1000;
 	const posts: WorkerMessage[] = [];
-	const runner = new Runner({
-		post: (m) => posts.push(m),
-		now: () => {
-			wall += opts.tickClock ?? 0;
-			return wall;
-		}
-	});
+	const runner = new Runner(
+		{
+			post: (m) => posts.push(m),
+			now: () => {
+				wall += opts.tickClock ?? 0;
+				return wall;
+			}
+		},
+		opts.runner
+	);
 	const of = <T extends WorkerMessage['type']>(type: T) => posts.filter((m): m is Extract<WorkerMessage, { type: T }> => m.type === type);
 	/** Runs loops every `stepMs` of wall time for `ms`. */
 	const run = (ms: number, stepMs = 20) => {
@@ -39,7 +50,7 @@ function setup(opts: { tickClock?: number } = {}) {
 		}
 	};
 	const loaded = (scenario = SCENARIO) => {
-		runner.handle({ type: 'load', scenario });
+		send(runner, { type: 'load', scenario });
 		runner.loop();
 		return runner;
 	};
@@ -62,9 +73,9 @@ describe('Runner', () => {
 
 	it('refuses commands before a load, and malformed ones', () => {
 		const { runner, of } = setup();
-		runner.handle({ type: 'pause' });
-		runner.handle({ type: 'explode' });
-		runner.handle({ type: 'load', scenario: { ...SCENARIO, settings: { robots: -1 } } });
+		send(runner, { type: 'pause' });
+		send(runner, { type: 'explode' });
+		send(runner, { type: 'load', scenario: { ...SCENARIO, settings: { robots: -1 } } });
 		expect(of('error').map((e) => e.message)).toEqual([
 			expect.stringContaining('no scenario loaded'),
 			expect.stringContaining('malformed'),
@@ -78,7 +89,7 @@ describe('Runner', () => {
 		loaded();
 		run(1000);
 		expect(tick()).toBe(10);
-		runner.handle({ type: 'setSpeed', speed: 10 });
+		send(runner, { type: 'setSpeed', speed: 10 });
 		run(1000);
 		expect(tick()).toBe(110);
 	});
@@ -95,16 +106,16 @@ describe('Runner', () => {
 		const { loaded, run, tick, runner, of } = setup();
 		loaded();
 		run(500);
-		runner.handle({ type: 'pause' });
+		send(runner, { type: 'pause' });
 		run(1000);
 		const paused = tick();
 		expect(paused).toBe(5);
 		const frames = of('frame').length;
-		runner.handle({ type: 'step', ticks: 3 });
+		send(runner, { type: 'step', ticks: 3 });
 		expect(tick()).toBe(paused + 3);
 		expect(of('frame').length).toBe(frames + 1);
 		expect(of('frame').at(-1)?.paused).toBe(true);
-		runner.handle({ type: 'resume' });
+		send(runner, { type: 'resume' });
 		run(500);
 		expect(tick()).toBe(paused + 8);
 	});
@@ -134,14 +145,14 @@ describe('Runner', () => {
 	it('posts frames, diffs and inspections on their cadences', () => {
 		const { loaded, run, of, runner } = setup();
 		loaded();
-		runner.handle({ type: 'select', ref: { kind: 'robot', id: 1 } });
+		send(runner, { type: 'select', ref: { kind: 'robot', id: 1 } });
 		const start = { frame: of('frame').length, diff: of('diff').length, inspect: of('inspect').length };
 		run(1000, 10);
 		expect(of('frame').length - start.frame).toBeCloseTo(1000 / CADENCE.frame, -1);
 		expect(of('diff').length - start.diff).toBe(4);
 		expect(of('inspect').length - start.inspect).toBe(4);
 		expect(of('inspect').at(-1)?.view?.entity).toBe('robot');
-		runner.handle({ type: 'select', ref: null });
+		send(runner, { type: 'select', ref: null });
 		const after = of('inspect').length;
 		run(1000, 10);
 		expect(of('inspect').length).toBe(after);
@@ -174,7 +185,7 @@ describe('Runner', () => {
 		const { loaded, run, of, runner } = setup();
 		loaded({ ...SCENARIO, speed: 20 });
 		run(200);
-		runner.handle({ type: 'injectFault', fault: 'robotStall', target: { kind: 'robot', id: 1 } });
+		send(runner, { type: 'injectFault', fault: 'robotStall', target: { kind: 'robot', id: 1 } });
 		run(30_000, 50);
 		const diffs = of('diff');
 		const phases = diffs.flatMap((d) => d.faults.filter((f) => f.id === 1).map((f) => f.phase));
@@ -191,7 +202,7 @@ describe('Runner', () => {
 		const { loaded, run, of, runner } = setup();
 		loaded({ ...SCENARIO, speed: 20 });
 		run(200);
-		runner.handle({ type: 'injectFault', fault: 'mislabeledItem', target: { kind: 'station', id: 1 } });
+		send(runner, { type: 'injectFault', fault: 'mislabeledItem', target: { kind: 'station', id: 1 } });
 		run(60_000, 50);
 		const sent = of('diff').flatMap((d) => d.faults.filter((f) => f.id === 1));
 		// Its order and start are set by the pick, which names no fault; the page still hears of them.
@@ -203,14 +214,14 @@ describe('Runner', () => {
 		loaded();
 		run(2000);
 		expect(of('overlay')).toHaveLength(0);
-		runner.handle({ type: 'overlays', paths: true, heat: true });
+		send(runner, { type: 'overlays', paths: true, heat: true });
 		const overlay = of('overlay').at(-1);
 		const { width, depth } = gridSize('small');
 		expect(overlay?.heat?.length).toBe(width * depth);
 		expect(overlay?.paths).toBeInstanceOf(Float32Array);
 		run(1000, 10);
 		expect(of('overlay').length).toBe(1 + 1000 / CADENCE.overlay);
-		runner.handle({ type: 'overlays', paths: false, heat: false });
+		send(runner, { type: 'overlays', paths: false, heat: false });
 		const off = of('overlay').at(-1);
 		expect(off?.paths).toBeNull();
 		expect(off?.heat).toBeNull();
@@ -223,7 +234,7 @@ describe('Runner', () => {
 		const { loaded, run, tick, runner, of } = setup();
 		loaded();
 		// Valid in shape, refused by the sim: the charge target must stay above the threshold.
-		runner.handle({ type: 'updateSettings', settings: { chargeTarget: 0.1 } });
+		send(runner, { type: 'updateSettings', settings: { chargeTarget: 0.1 } });
 		run(1000);
 		expect(of('error').map((e) => e.message)).toEqual([expect.stringContaining('command refused')]);
 		expect(of('error')[0]?.fatal).toBeUndefined();
@@ -242,7 +253,7 @@ describe('Runner', () => {
 		const counts = of('diff').at(-1)?.orderCounts;
 		expect(counts && Object.values(counts).reduce((a, b) => a + b, 0)).toBe(runner.current?.state.metrics.ordersCreated);
 		const before = of('diff').length;
-		runner.handle({ type: 'load', scenario: SCENARIO });
+		send(runner, { type: 'load', scenario: SCENARIO });
 		run(500);
 		expect(
 			of('diff')
@@ -256,7 +267,7 @@ describe('Runner', () => {
 		const diffs: Extract<WorkerMessage, { type: 'diff' }>[] = [];
 		const runner = new Runner({ post: (m) => m.type === 'diff' && diffs.push(m), now: () => wall });
 		const settings = { ...SCENARIO.settings, mislabelRate: 0.05, robotFaultsPerHour: 6, stationFaultsPerHour: 2, humanErrorRate: 0.02 };
-		runner.handle({ type: 'load', scenario: { ...SCENARIO, speed: 1000, settings } });
+		send(runner, { type: 'load', scenario: { ...SCENARIO, speed: 1000, settings } });
 		let checked = 0;
 		let exceptions = 0;
 		// Two sim-hours (a diff each 250 ms of wall time, about 28), comparing each diff with a full count of the state it was made from.
@@ -279,8 +290,8 @@ describe('Runner', () => {
 		const { loaded, run, runner, of } = setup();
 		loaded({ ...SCENARIO, speed: 100 });
 		run(1000);
-		runner.handle({ type: 'export', what: 'metrics' });
-		runner.handle({ type: 'export', what: 'orders' });
+		send(runner, { type: 'export', what: 'metrics' });
+		send(runner, { type: 'export', what: 'orders' });
 		const [metrics, orders] = of('export');
 		expect(metrics?.what).toBe('metrics');
 		expect(metrics?.csv.split('\r\n')[0]?.startsWith('﻿minute,day,sim_time,')).toBe(true);
@@ -292,16 +303,16 @@ describe('Runner', () => {
 		const { loaded, run, runner, of } = setup();
 		loaded();
 		expect(of('scenario')).toHaveLength(0);
-		runner.handle({ type: 'updateSettings', settings: { ordersPerHour: 90 } });
-		runner.handle({ type: 'setSpeed', speed: 2 });
+		send(runner, { type: 'updateSettings', settings: { ordersPerHour: 90 } });
+		send(runner, { type: 'setSpeed', speed: 2 });
 		run(100);
 		const after = { ...SCENARIO, speed: 2, settings: { ...SCENARIO.settings, ordersPerHour: 90 } };
 		expect(of('scenario').at(-1)?.scenario).toEqual(after);
 		expect(runner.loaded).toEqual(after);
 		const sent = of('scenario').length;
 		// Refused by the sim, so the scenario doesn't change and nothing is sent.
-		runner.handle({ type: 'updateSettings', settings: { chargeTarget: 0.1 } });
-		runner.handle({ type: 'pause' });
+		send(runner, { type: 'updateSettings', settings: { chargeTarget: 0.1 } });
+		send(runner, { type: 'pause' });
 		run(100);
 		expect(of('scenario')).toHaveLength(sent);
 		expect(runner.loaded).toEqual(after);
@@ -318,7 +329,7 @@ describe('Runner', () => {
 			},
 			now: () => wall
 		});
-		runner.handle({ type: 'load', scenario: SCENARIO });
+		send(runner, { type: 'load', scenario: SCENARIO });
 		runner.loop();
 		breakFrames = true;
 		wall += 100;
@@ -328,7 +339,7 @@ describe('Runner', () => {
 		]);
 		expect(runner.running).toBe(false);
 		breakFrames = false;
-		runner.handle({ type: 'load', scenario: SCENARIO });
+		send(runner, { type: 'load', scenario: SCENARIO });
 		wall += 100;
 		runner.loop();
 		expect(runner.running).toBe(true);
@@ -344,9 +355,9 @@ describe('Runner', () => {
 			},
 			now: () => wall
 		});
-		runner.handle({ type: 'load', scenario: SCENARIO });
+		send(runner, { type: 'load', scenario: SCENARIO });
 		runner.loop();
-		runner.handle({ type: 'updateSettings', settings: { ordersPerHour: 90 } });
+		send(runner, { type: 'updateSettings', settings: { ordersPerHour: 90 } });
 		wall += 100;
 		expect(() => runner.loop()).not.toThrow();
 		const errors = posts.filter((m): m is Extract<WorkerMessage, { type: 'error' }> => m.type === 'error');
@@ -363,7 +374,7 @@ describe('Runner', () => {
 		const readies = of('ready').length;
 		broken.world = true;
 		try {
-			runner.handle({ type: 'load', scenario: presetScenario('medium') });
+			send(runner, { type: 'load', scenario: presetScenario('medium') });
 		} finally {
 			broken.world = false;
 		}
@@ -387,7 +398,7 @@ describe('Runner', () => {
 			},
 			now: () => wall
 		});
-		expect(() => runner.handle({ type: 'load', scenario: SCENARIO })).not.toThrow();
+		expect(() => send(runner, { type: 'load', scenario: SCENARIO })).not.toThrow();
 		expect(posts.filter((m) => m.type === 'error')).toEqual([
 			expect.objectContaining({ message: expect.stringContaining('postMessage failed'), fatal: true })
 		]);
@@ -415,5 +426,52 @@ describe('Runner', () => {
 		run(1000);
 		expect(runner.running).toBe(true);
 		expect(tick()).toBe(10);
+	});
+});
+
+describe('Runner recording', () => {
+	it('drops a command stamped with an older run', () => {
+		const { runner, loaded, run, tick } = setup();
+		loaded();
+		run(100);
+		// The page sent this for the first run, and it arrives after the second load.
+		send(runner, { type: 'load', scenario: SCENARIO });
+		runner.handle({ run: 1, command: { type: 'pause' } });
+		runner.loop();
+		expect(runner.current?.state.clock.paused).toBe(false);
+		expect(runner.current?.state.commands).toEqual([]);
+		runner.handle({ run: 2, command: { type: 'pause' } });
+		runner.loop();
+		expect(runner.current?.state.clock.paused).toBe(true);
+		expect(tick()).toBeGreaterThanOrEqual(0);
+	});
+
+	it('keeps memory bounded over a long run: snapshots, events and orders stay under their caps', { timeout: 120_000 }, async () => {
+		const budgetBytes = 2_000_000;
+		const { runner, loaded, run } = setup({
+			runner: { retainEvents: 5000, recorder: { budgetBytes, keepNewest: 2 } }
+		});
+		loaded({ ...SCENARIO, speed: 1000, settings: { ...SCENARIO.settings, keepShippedOrders: 200 } });
+		const sim = () => runner.current as NonNullable<typeof runner.current>;
+		let most = { bytes: 0, events: 0, shipped: 0 };
+		while (sim().state.clock.tick < 3 * 36_000) {
+			run(250, 250);
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			const { state, events } = sim();
+			const shipped = Object.values(state.world.order.rows).filter((o) => o.status === 'shipped').length;
+			most = {
+				bytes: Math.max(most.bytes, runner.recorder.bytes),
+				events: Math.max(most.events, events.length - events.firstSeq),
+				shipped: Math.max(most.shipped, shipped)
+			};
+		}
+		expect(most.bytes).toBeLessThanOrEqual(budgetBytes);
+		expect(most.events).toBeLessThanOrEqual(5000 * 1.25);
+		// Forgotten at each sim-minute; between, one carrier departure (up to about 120 orders here) can sit over the cap.
+		expect(most.shipped).toBeLessThanOrEqual(200 + 150);
+		expect(sim().events.length).toBeGreaterThan(5000 * 1.25);
+		expect(sim().state.metrics.ordersShipped).toBeGreaterThan(400);
+		expect(runner.recorder.checkpoints.length).toBeGreaterThan(runner.recorder.kept.length);
+		expect(runner.recorder.head).toBe(sim().state.clock.tick);
 	});
 });

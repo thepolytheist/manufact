@@ -8,7 +8,7 @@
 import type { SimEvent } from './events';
 import { stationDown } from './faults/physical';
 import type { SimState } from './index';
-import { rows } from './store';
+import { remove, rows } from './store';
 import type { SystemContext } from './systems/context';
 
 /** Cycle times are counted in one-minute buckets up to this many minutes; longer ones share the last. */
@@ -185,9 +185,26 @@ export function recordMetrics(ctx: SystemContext, events: readonly SimEvent[]): 
 		const down = station !== undefined && stationDown(world, station);
 		if (!busyStations.has(Number(id)) && !down) m.stationIdleTicks[Number(id)] = (m.stationIdleTicks[Number(id)] as number) + 1;
 	}
-	// The tick ended on or past a minute boundary: sample the totals.
+	// The tick ended on or past a minute boundary: sample the totals, then forget old shipped orders.
 	const minute = minuteOf(end, clock.tickMs);
-	if (minute > minuteOf(ctx.now, clock.tickMs)) sample(state, minute);
+	if (minute > minuteOf(ctx.now, clock.tickMs)) {
+		sample(state, minute);
+		forgetShipped(state);
+	}
+}
+
+/**
+ * Deletes the oldest shipped orders (by ship tick, then id) past `keepShippedOrders`, so a long run's
+ * order table stays bounded. Open and exception orders are never forgotten; the running totals
+ * already counted the forgotten ones.
+ */
+export function forgetShipped(state: SimState): number {
+	const shipped = rows(state.world.order).filter((o) => o.status === 'shipped');
+	const excess = shipped.length - state.settings.keepShippedOrders;
+	if (excess <= 0) return 0;
+	shipped.sort((a, b) => (a.shippedTick ?? 0) - (b.shippedTick ?? 0) || a.id - b.id);
+	for (const order of shipped.slice(0, excess)) remove(state.world.order, order.id);
+	return excess;
 }
 
 /** Appends the totals as they stand to `series`, dropping the oldest sample past `MAX_SERIES`. */

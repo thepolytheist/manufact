@@ -3,6 +3,7 @@ import {
 	encodeRobots,
 	isCommand,
 	isEntityRef,
+	isEnvelope,
 	isScenario,
 	isWorkerMessage,
 	presetScenario,
@@ -16,6 +17,19 @@ import {
 } from './index';
 
 const SCENARIO: Scenario = { ...presetScenario('small'), settings: { robots: 12 } };
+
+describe('isEnvelope', () => {
+	it('takes a well-formed command stamped with a run number, and nothing else', () => {
+		expect(isEnvelope({ run: 0, command: { type: 'pause' } })).toBe(true);
+		expect(isEnvelope({ run: 3, command: { type: 'load', scenario: SCENARIO } })).toBe(true);
+		expect(isEnvelope({ type: 'pause' })).toBe(false);
+		expect(isEnvelope({ run: -1, command: { type: 'pause' } })).toBe(false);
+		expect(isEnvelope({ run: 1.5, command: { type: 'pause' } })).toBe(false);
+		expect(isEnvelope({ run: '1', command: { type: 'pause' } })).toBe(false);
+		expect(isEnvelope({ run: 1, command: { type: 'explode' } })).toBe(false);
+		expect(isEnvelope(null)).toBe(false);
+	});
+});
 
 describe('isCommand', () => {
 	it('accepts well-formed commands', () => {
@@ -123,6 +137,8 @@ describe('isWorkerMessage', () => {
 		expect(isWorkerMessage({ type: 'error' })).toBe(false);
 		expect(isWorkerMessage({ type: 'error', message: 'x', fatal: 'yes' })).toBe(false);
 		expect(isWorkerMessage({ type: 'error', message: 'x', fatal: true })).toBe(true);
+		expect(isWorkerMessage({ type: 'notice', message: 'branched' })).toBe(true);
+		expect(isWorkerMessage({ type: 'notice' })).toBe(false);
 		expect(isWorkerMessage({ type: 'inspect', ref: null, timeline: [] })).toBe(false);
 		// A diff from before faults existed is missing its fault lists.
 		expect(isWorkerMessage({ type: 'diff', tick: 1, orders: [], stations: [], metrics: {} })).toBe(false);

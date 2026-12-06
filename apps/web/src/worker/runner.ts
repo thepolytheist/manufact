@@ -12,10 +12,15 @@
  * The runner keeps the scenario as it now stands: the one loaded, plus each `updateSettings` and
  * `setSpeed` the sim applied (read from its command log, so a refused change never shows). It
  * posts a `scenario` message whenever that changes.
+ *
+ * Every command arrives stamped with the run it was meant for (`Envelope`); one for an older run is
+ * dropped. A `Recorder` follows the run: its command log, its head, and snapshots to go back to.
+ * The event log keeps the newest `RETAIN_EVENTS` events, so memory stays bounded on long runs.
  */
-import { type Command, isCommand, parseScenario, type Scenario, simOptions, type WorkerMessage } from '@manufact/protocol';
-import { createSim, ENGINE_VERSION, type EntityRef, get, metricsSummary, rows, type Sim } from '@manufact/sim-core';
+import { type Command, isEnvelope, parseScenario, type Scenario, simOptions, type WorkerMessage } from '@manufact/protocol';
+import { createSim, ENGINE_VERSION, type EntityRef, get, metricsSummary, rows, type Sim, type SimState } from '@manufact/sim-core';
 import { metricsCsv, ordersCsv } from './csv';
+import { type Codec, Recorder, type RecorderOptions } from './recorder';
 import {
 	droppedPods,
 	entityView,
@@ -38,6 +43,15 @@ export interface RunnerHost {
 	post(message: WorkerMessage, transfer?: Transferable[]): void;
 	/** Wall clock in ms (performance.now in the worker). */
 	now(): number;
+	/** Compresses snapshots (gzip in the worker). Plain UTF-8 when left out. */
+	codec?: Codec;
+}
+
+export interface RunnerOptions {
+	/** Snapshot schedule and memory budget; see `Recorder`. */
+	recorder?: Omit<RecorderOptions, 'codec'>;
+	/** Newest events kept in the sim's event log. */
+	retainEvents?: number;
 }
 
 /** How often each kind of message goes out, in wall ms. */
@@ -50,6 +64,8 @@ export const MAX_GAP_MS = 250;
 export const HEAT_HORIZON_TICKS = 300;
 /** Refused commands reported in one flush before the runner gives up on it. */
 const MAX_REFUSALS = 1000;
+/** Events the worker keeps (for timelines): about 10 hours of the small floor. Older ones are forgotten. */
+export const RETAIN_EVENTS = 50_000;
 
 export class Runner {
 	private sim: Sim | null = null;
@@ -73,8 +89,18 @@ export class Runner {
 	private failed = false;
 	/** (wall, tick) samples over the last second, for the speed reached. */
 	private samples: { wall: number; tick: number }[] = [];
+	/** The run commands must be stamped with: the last load's. */
+	private run = -1;
+	readonly recorder: Recorder;
+	private readonly retainEvents: number;
 
-	constructor(private readonly host: RunnerHost) {}
+	constructor(
+		private readonly host: RunnerHost,
+		options: RunnerOptions = {}
+	) {
+		this.recorder = new Recorder({ ...options.recorder, ...(host.codec ? { codec: host.codec } : {}) });
+		this.retainEvents = options.retainEvents ?? RETAIN_EVENTS;
+	}
 
 	get running(): boolean {
 		return this.sim !== null && !this.failed;
@@ -85,21 +111,23 @@ export class Runner {
 		return this.sim;
 	}
 
-	handle(message: unknown): void {
+	handle(data: unknown): void {
 		// A load whose scenario fails the schema says which fields are wrong, not just "malformed".
-		if (typeof message === 'object' && message !== null && (message as { type?: unknown }).type === 'load') {
-			const parsed = parseScenario((message as { scenario?: unknown }).scenario);
+		const inner = typeof data === 'object' && data !== null ? (data as { command?: unknown }).command : undefined;
+		if (typeof inner === 'object' && inner !== null && (inner as { type?: unknown }).type === 'load') {
+			const parsed = parseScenario((inner as { scenario?: unknown }).scenario);
 			if (!parsed.ok) {
 				this.error(`can't load the scenario: ${parsed.problems.join('; ')}`);
 				return;
 			}
 		}
-		if (!isCommand(message)) {
-			this.error(`malformed command: ${JSON.stringify(message)}`);
+		if (!isEnvelope(data)) {
+			this.error(`malformed command: ${JSON.stringify(data)}`);
 			return;
 		}
+		const message = data.command;
 		if (message.type === 'load') {
-			this.load(message.scenario);
+			this.load(message.scenario, data.run);
 			return;
 		}
 		const sim = this.sim;
@@ -107,6 +135,8 @@ export class Runner {
 			this.error(`no scenario loaded; can't apply ${message.type}`);
 			return;
 		}
+		// Meant for a run that has since been replaced: drop it.
+		if (data.run !== this.run) return;
 		this.attempt(() => this.apply(sim, message));
 	}
 
@@ -133,6 +163,11 @@ export class Runner {
 				const { state } = sim;
 				const csv = command.what === 'metrics' ? metricsCsv(state.metrics.series, state.clock.tickMs) : ordersCsv(state);
 				this.host.post({ type: 'export', what: command.what, csv });
+				const forgotten = command.what === 'orders' ? forgottenOrders(state) : 0;
+				if (forgotten > 0)
+					this.notice(
+						`The orders file covers the newest ${state.settings.keepShippedOrders.toLocaleString('en')} shipped orders; ${forgotten.toLocaleString('en')} earlier ones aren't kept.`
+					);
 				return;
 			}
 			default:
@@ -140,13 +175,13 @@ export class Runner {
 		}
 	}
 
-	private load(scenario: Scenario): void {
+	private load(scenario: Scenario, run: number): void {
 		// Build the new run and its ready message before touching the current one: if either fails,
 		// the old run (and the page showing it) carries on, and the page is told the load failed.
 		let sim: Sim;
 		let ready: WorkerMessage;
 		try {
-			sim = createSim(simOptions(scenario));
+			sim = createSim({ ...simOptions(scenario), retainEvents: this.retainEvents });
 			if (scenario.speed !== 1) sim.setSpeed(scenario.speed);
 			sim.flush();
 			ready = {
@@ -161,7 +196,10 @@ export class Runner {
 			return;
 		}
 		this.sim = sim;
+		this.run = run;
 		this.scenario = scenario;
+		this.recorder.reset();
+		this.recorder.observe(sim);
 		this.seenCommands = sim.state.commands.length;
 		this.owed = 0;
 		this.lastWall = null;
@@ -198,7 +236,9 @@ export class Runner {
 			this.owed += (gap * clock.speed) / clock.tickMs;
 			const stop = wall + STEP_BUDGET_MS;
 			while (this.owed >= 1) {
+				const before = this.host.now();
 				sim.step(1);
+				this.recorder.addWork(this.host.now() - before);
 				this.owed -= 1;
 				this.flush(sim);
 				if (sim.state.clock.paused) {
@@ -317,6 +357,7 @@ export class Runner {
 				this.error(`command refused: ${message(error)}`);
 			}
 		}
+		this.recorder.observe(sim);
 		// Outside the refusal handling: failing to tell the page is a real failure, not a refused command.
 		this.followCommands(sim);
 	}
@@ -346,6 +387,10 @@ export class Runner {
 		}
 	}
 
+	private notice(text: string): void {
+		this.host.post({ type: 'notice', message: text });
+	}
+
 	private error(text: string, fatal = false): void {
 		this.host.post(fatal ? { type: 'error', message: text, fatal } : { type: 'error', message: text });
 	}
@@ -360,6 +405,13 @@ export class Runner {
 function next(due: number, period: number, now: number): number {
 	const after = due + period;
 	return after > now ? after : now + period;
+}
+
+/** Shipped orders the sim no longer holds (see `keepShippedOrders`). */
+function forgottenOrders(state: SimState): number {
+	let held = 0;
+	for (const order of rows(state.world.order)) if (order.status === 'shipped') held++;
+	return state.metrics.ordersShipped - held;
 }
 
 function message(error: unknown): string {

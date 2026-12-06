@@ -61,6 +61,23 @@ export type Command = SimCommand | RunnerCommand;
 
 export type CommandType = Command['type'];
 
+/**
+ * How the page sends every command: stamped with the run it was meant for. Each `load` starts a new
+ * run number; the worker drops a command stamped with any other run, since that run is gone (a click
+ * made just before a floor change, say). The stamp stays outside the command, so it never reaches the
+ * sim's command log.
+ */
+export interface Envelope {
+	run: number;
+	command: Command;
+}
+
+export function isEnvelope(value: unknown): value is Envelope {
+	if (!isObject(value)) return false;
+	const v = value as Record<string, unknown>;
+	return Number.isSafeInteger(v.run) && (v.run as number) >= 0 && isCommand(v.command);
+}
+
 export function isEntityRef(value: unknown): value is EntityRef {
 	if (!isObject(value)) return false;
 	const { kind, id } = value as Record<string, unknown>;
@@ -397,6 +414,12 @@ export interface ExportMessage {
 	csv: string;
 }
 
+/** Something the page should tell the user that isn't an error (a branch, an export's limits). */
+export interface NoticeMessage {
+	type: 'notice';
+	message: string;
+}
+
 export interface ErrorMessage {
 	type: 'error';
 	message: string;
@@ -412,9 +435,20 @@ export type WorkerMessage =
 	| InspectMessage
 	| OverlayMessage
 	| ExportMessage
+	| NoticeMessage
 	| ErrorMessage;
 
-const WORKER_TYPES = new Set<WorkerMessage['type']>(['ready', 'scenario', 'frame', 'diff', 'inspect', 'overlay', 'export', 'error']);
+const WORKER_TYPES = new Set<WorkerMessage['type']>([
+	'ready',
+	'scenario',
+	'frame',
+	'diff',
+	'inspect',
+	'overlay',
+	'export',
+	'notice',
+	'error'
+]);
 
 /** Narrow a message from the worker. Checks the envelope and the fields the UI indexes into. */
 export function isWorkerMessage(value: unknown): value is WorkerMessage {
@@ -452,6 +486,8 @@ export function isWorkerMessage(value: unknown): value is WorkerMessage {
 			return (v.paths === null || v.paths instanceof Float32Array) && (v.heat === null || v.heat instanceof Uint16Array);
 		case 'export':
 			return (EXPORT_KINDS as readonly unknown[]).includes(v.what) && typeof v.csv === 'string';
+		case 'notice':
+			return typeof v.message === 'string';
 		case 'error':
 			return typeof v.message === 'string' && (v.fatal === undefined || typeof v.fatal === 'boolean');
 	}

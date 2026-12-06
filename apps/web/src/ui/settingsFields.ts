@@ -107,6 +107,10 @@ export const FIELDS: readonly Field[] = [
 	set('cutoffMs', 'Orders', 'Cutoff', { ...MS_H, step: 0.5, help: 'Time from arrival to the shipping cutoff.' }),
 	set('expressCutoffMs', 'Orders', 'Express cutoff', { ...MS_H, step: 0.5 }),
 	set('skuSkew', 'Orders', 'SKU popularity skew', { step: 0.5, help: 'Zipf exponent: 0 is uniform. A multiple of 0.5 up to 3.' }),
+	set('keepShippedOrders', 'Orders', 'Shipped orders kept', {
+		step: 1000,
+		help: 'Past this, the oldest shipped orders are forgotten, so long runs stay bounded. Metrics still count them.'
+	}),
 	set('skus', 'Inventory', 'SKUs', { step: 1 }),
 	set('binsPerFace', 'Inventory', 'Bins per pod face', { step: 1 }),
 	set('binFill', 'Inventory', 'Bins stocked', { ...PCT, step: 5 }),
