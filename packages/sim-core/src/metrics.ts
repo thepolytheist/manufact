@@ -131,7 +131,9 @@ export function recordMetrics(ctx: SystemContext, events: readonly SimEvent[]): 
 		else m.robotTicks.other++;
 	}
 	for (const id of Object.keys(m.stationIdleTicks)) {
-		if (!busyStations.has(Number(id))) m.stationIdleTicks[Number(id)] = (m.stationIdleTicks[Number(id)] as number) + 1;
+		// A station that is down isn't idle: it can't work. It still counts in the total.
+		const down = (world.station.rows[Number(id)]?.faultId ?? null) !== null;
+		if (!busyStations.has(Number(id)) && !down) m.stationIdleTicks[Number(id)] = (m.stationIdleTicks[Number(id)] as number) + 1;
 	}
 }
 

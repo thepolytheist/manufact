@@ -28,6 +28,10 @@ export function describeEvent(event: SimEvent, subject: EntityRef | null = null)
 			return `Order created: ${event.lines} line${event.lines === 1 ? '' : 's'}${event.priority > 0 ? ', express' : ''}`;
 		case 'OrderStatusChanged':
 			return with_(`Order ${event.from} → ${event.to}`);
+		case 'OrderRerouted':
+			return with_(`Moved from station ${event.from} to station ${event.to}`);
+		case 'TaskRerouted':
+			return with_(`Trip sent on to station ${event.to} (station ${event.from} down)`);
 		case 'PodAssigned':
 			return with_(`Pod sent to station ${event.stationId}`);
 		case 'RobotArrived':

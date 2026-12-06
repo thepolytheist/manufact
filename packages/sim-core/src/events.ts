@@ -15,6 +15,10 @@ export interface EventPayloads {
 	CommandApplied: { command: SimCommand };
 	OrderCreated: { lines: number; priority: number };
 	OrderStatusChanged: { from: OrderStatus; to: OrderStatus };
+	/** An order moved to another pick station because its own went down. */
+	OrderRerouted: { from: number; to: number };
+	/** A pod trip was sent to another pick station because its own went down. */
+	TaskRerouted: { from: number; to: number };
 	PodAssigned: { stationId: number };
 	RobotArrived: { x: number; z: number };
 	ItemPicked: { skuId: number; qty: number };

@@ -25,7 +25,10 @@ export function pickAtStations(ctx: SystemContext): void {
 		if (robot.state === 'faulted') continue;
 		const task = taskOf(ctx, robot);
 		if (task?.kind !== 'fetchPod' || task.phase !== 'atStation') continue;
-		work(ctx, robot, task, must(ctx.state.world.station, task.stationId as number));
+		const station = must(ctx.state.world.station, task.stationId as number);
+		// A station that is down picks nothing; the pod waits for the repair.
+		if (station.faultId !== null) continue;
+		work(ctx, robot, task, station);
 	}
 }
 

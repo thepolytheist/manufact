@@ -83,7 +83,7 @@ describe('fault lifecycle', () => {
 		expect(fault).toMatchObject({ phase: 'scheduled', source: 'scheduled', startTick: 40 });
 		expect(get(s.state.world.station, 1)?.faultId).toBeNull();
 		s.step();
-		expect(fault?.phase).toBe('active');
+		expect(fault?.phase).toBe('detected'); // A down station is noticed at once.
 		expect(get(s.state.world.station, 1)?.faultId).toBe(1);
 		expect(s.events.ofType('FaultInjected')[0]?.tick).toBe(41);
 	});

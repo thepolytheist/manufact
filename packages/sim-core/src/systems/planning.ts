@@ -4,6 +4,7 @@
  * before the next robot plans. A robot that can't find a path waits and tries again.
  */
 import { zoneAt } from '@manufact/layouts';
+import { blockedCells } from '../faults/physical';
 import { effectiveKin } from '../faults/robot';
 import { Reservations } from '../nav/reservations';
 import { goalsFor } from '../tasks/progress';
@@ -12,6 +13,8 @@ import { type SystemContext, taskOf } from './context';
 /** Ticks to wait after a failed plan before trying again; the wait grows the longer a robot is stuck, up to MAX_RETRY_TICKS. */
 export const RETRY_TICKS = 10;
 export const MAX_RETRY_TICKS = 50;
+/** The holder recorded for a dropped pod's cell in the reservation table: no robot has this id. */
+export const DROPPED_POD = -1;
 
 export function planPaths(ctx: SystemContext): void {
 	const { world, clock } = ctx.state;
@@ -25,6 +28,13 @@ export function planPaths(ctx: SystemContext): void {
 	if (needs.length === 0) return;
 
 	const reservations = Reservations.fromRobots(ctx.layout, robots, (r) => r.plan, ctx.now);
+	// A dropped pod walls its cell off once every plan already crossing it has passed.
+	for (const cell of blockedCells(ctx.state)) {
+		const holds = reservations.at(cell);
+		if (holds.some((h) => h.to === null)) continue;
+		const from = holds.reduce((t, h) => Math.max(t, (h.to as number) + 1), ctx.now);
+		reservations.add(cell, { from, to: null, robotId: DROPPED_POD });
+	}
 	for (const { robot, goals, mode } of needs) {
 		reservations.removeRobot(robot.id);
 		const plan = ctx.planner.plan(
