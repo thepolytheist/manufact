@@ -224,9 +224,9 @@ describe('runtime settings', () => {
 	});
 
 	it('refuses an order rate above one order per tick, at creation and at runtime', () => {
-		expect(() => createSim({ tickMs: 100, settings: { ordersPerHour: 40_000 } })).toThrow(/at most 36000/);
-		expect(() => createSim({ tickMs: 50, settings: { ordersPerHour: 40_000 } })).not.toThrow();
-		const sim = createSim({ tickMs: 100 });
+		expect(() => createSim({ layout, tickMs: 100, settings: { ordersPerHour: 40_000 } })).toThrow(/at most 36000/);
+		expect(() => createSim({ layout, tickMs: 50, settings: { ordersPerHour: 40_000 } })).not.toThrow();
+		const sim = createSim({ layout, tickMs: 100 });
 		sim.enqueue({ type: 'updateSettings', settings: { ordersPerHour: 40_000 } });
 		expect(() => sim.step()).toThrow(/ordersPerHour/);
 		expect(sim.state.commands).toEqual([]);
@@ -235,12 +235,36 @@ describe('runtime settings', () => {
 		expect(sim.state.settings.ordersPerHour).toBe(36_000);
 	});
 
+	it('skips the order-rate check without a floor, where no orders are made', () => {
+		expect(() => createSim({ tickMs: 60_000 })).not.toThrow();
+		expect(() => createSim({ layout, tickMs: 60_000 })).toThrow(/ordersPerHour/);
+		const sim = createSim({ tickMs: 60_000 });
+		sim.enqueue({ type: 'updateSettings', settings: { ordersPerHour: 1000 } });
+		sim.step();
+		expect(sim.state.settings.ordersPerHour).toBe(1000);
+	});
+
 	it('checks settings when the sim is created', () => {
 		expect(() => createSim({ settings: { accel: -1 } })).toThrow(RangeError);
 	});
 });
 
 describe('replay', () => {
+	it('does not count a refused record as replayed', () => {
+		const replay: CommandRecord[] = [
+			{ tick: 0, seq: 0, command: { type: 'updateSettings', settings: { chargeTarget: 0.2 } } },
+			{ tick: 5, seq: 1, command: { type: 'pause' } }
+		];
+		const sim = createSim({ replay });
+		expect(() => sim.step()).toThrow(RangeError);
+		expect(sim.replayRemaining).toBe(2);
+		// The replay can't move past it: stepping on refuses it again instead of skipping it.
+		expect(() => sim.step(10)).toThrow(RangeError);
+		expect(sim.replayRemaining).toBe(2);
+		expect(sim.state.clock.tick).toBe(0);
+		expect(sim.state.commands).toEqual([]);
+	});
+
 	const script = (sim: ReturnType<typeof createSim>) => {
 		sim.step(10);
 		sim.setSpeed(8);
