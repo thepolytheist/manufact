@@ -188,8 +188,10 @@ export function createSim(options: SimOptions = {}): Sim {
 			return scheduled.length - nextScheduled;
 		},
 		enqueue(command) {
-			assertCommand(command);
-			pending.push(cloneJson(command));
+			// Check the copy that will be queued, not the caller's object, so what passed is what runs.
+			const copy = cloneJson(command);
+			assertCommand(copy);
+			pending.push(copy);
 		},
 		step(ticks = 1) {
 			assertTicks(ticks);

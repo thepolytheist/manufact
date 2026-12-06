@@ -147,6 +147,14 @@ describe('command intake', () => {
 		expect(sim.state.clock.tick).toBe(2);
 	});
 
+	it('validates the copy it queues, not just the caller object', () => {
+		const sim = createSim();
+		const sneaky = { type: 'setSpeed', speed: 2, toJSON: () => ({ type: 'setSpeed', speed: 0 }) };
+		expect(() => sim.enqueue(sneaky as SimCommand)).toThrow(RangeError);
+		sim.step();
+		expect(sim.state.commands).toEqual([]);
+	});
+
 	it('rejects malformed commands when queued', () => {
 		const sim = createSim();
 		expect(() => sim.enqueue({ type: 'setSpeed', speed: -1 })).toThrow(RangeError);

@@ -22,12 +22,24 @@ export function createClock(tickMs: number = DEFAULT_TICK_MS): ClockState {
 	return { tick: 0, tickMs, paused: false, speed: 1 };
 }
 
+/**
+ * Fastest allowed speed (sim ms per wall ms). One wall second at this speed is 10,000 ticks at the
+ * default tick length, which bounds the work one `advance` call can do; far beyond it, the time
+ * budget would overflow and the frame would never end.
+ */
+export const MAX_SPEED = 1000;
+
+export function isValidSpeed(speed: unknown): speed is number {
+	return typeof speed === 'number' && Number.isFinite(speed) && speed > 0 && speed <= MAX_SPEED;
+}
+
 export function assertSpeed(speed: number): void {
-	if (!Number.isFinite(speed) || speed <= 0) throw new RangeError(`speed must be a finite positive number, got ${speed}`);
+	if (!isValidSpeed(speed)) throw new RangeError(`speed must be a positive number up to ${MAX_SPEED}, got ${speed}`);
 }
 
 export function assertTicks(ticks: number): void {
-	if (!Number.isInteger(ticks) || ticks < 0) throw new RangeError(`ticks must be a non-negative integer, got ${ticks}`);
+	// Safe integers only: past 2^53, adding 1 can leave the number unchanged, so a loop to it never ends.
+	if (!Number.isSafeInteger(ticks) || ticks < 0) throw new RangeError(`ticks must be a non-negative safe integer, got ${ticks}`);
 }
 
 /** Relative slack when deciding whether banked time covers a tick, so 0.3 ms at 0.1 ms/tick is 3 ticks, not 2. */

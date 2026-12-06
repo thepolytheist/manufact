@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createSim, DEFAULT_TICK_MS, Rng, stream } from './index';
+import { createSim, DEFAULT_TICK_MS, MAX_SPEED, Rng, stream } from './index';
 
 describe('createSim', () => {
 	it('starts at tick 0', () => {
@@ -75,6 +75,31 @@ describe('pacing edge cases', () => {
 		for (let i = 0; i < 3600; i++) ticks += split.advance(1000);
 		expect(ticks).toBe(108_000);
 		expect(once.advance(3_600_000)).toBe(108_000);
+	});
+
+	it('caps speed, so a frame always ends', () => {
+		const sim = createSim();
+		expect(() => sim.setSpeed(1e308)).toThrow(RangeError);
+		expect(() => sim.setSpeed(MAX_SPEED + 1)).toThrow(RangeError);
+		expect(() => createSim({ replay: [{ tick: 0, seq: 0, command: { type: 'setSpeed', speed: 1e308 } }] })).toThrow(RangeError);
+		sim.setSpeed(MAX_SPEED);
+		sim.flush();
+		expect(sim.advance(100)).toBe(1000);
+	});
+
+	it('finishes a frame that changes speed partway through', () => {
+		const sim = createSim({
+			replay: [
+				{ tick: 0, seq: 0, command: { type: 'setSpeed', speed: 2 } },
+				{ tick: 2, seq: 1, command: { type: 'setSpeed', speed: 1 } }
+			]
+		});
+		// 100 ms at speed 2 buys ticks 0 and 1; the remaining 200 ms at speed 1 buys 2 more.
+		expect(sim.advance(300)).toBe(4);
+	});
+
+	it('refuses tick counts too large to count exactly', () => {
+		expect(() => createSim().step(2 ** 53)).toThrow(RangeError);
 	});
 
 	it('stops a frame when a replayed pause takes effect partway through', () => {

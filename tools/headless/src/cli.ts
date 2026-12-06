@@ -63,8 +63,9 @@ export function parseArgs(argv: readonly string[]): Options {
 			duration = flag;
 			opts.ticks =
 				flag === '--ticks'
-					? number(flag, value, (n) => Number.isInteger(n) && n >= 0, 'a non-negative integer')
+					? number(flag, value, (n) => Number.isSafeInteger(n) && n >= 0, 'a non-negative integer up to 2^53 - 1')
 					: Math.round(TICKS_PER_HOUR * number(flag, value, (n) => Number.isFinite(n) && n >= 0, 'a non-negative number'));
+			if (!Number.isSafeInteger(opts.ticks)) throw new Error(`${flag} ${value} is too long a run.\n${USAGE}`);
 		}
 	}
 	return opts;
