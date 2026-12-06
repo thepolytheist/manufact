@@ -61,6 +61,33 @@ jobs:
       - name: Grade this repo (must be A or better)
         run: pnpm selfcheck
 
+  # Loads the built app in Chromium: the sim runs, and clicking a robot opens its inspector.
+  e2e:
+    name: Browser smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read # check out the code
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Smoke test
+        run: pnpm e2e
+
   workflows:
     name: Audit workflows
     runs-on: ubuntu-latest
@@ -81,7 +108,7 @@ jobs:
   # The site deploys only from main, and only once every check above has passed.
   pages-build:
     name: Build site
-    needs: [verify, workflows]
+    needs: [verify, e2e, workflows]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10

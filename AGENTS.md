@@ -26,6 +26,7 @@ pnpm build            # production build of apps/web
 pnpm headless --preset small --hours 1 --seed 42   # run the sim without a browser
 pnpm headless --preset large --robots 200 --orders-per-hour 1000 --hours 0.5   # the large-floor benchmark
 pnpm verify           # everything CI runs: typecheck, lint, test, build, ELI5 check, agent-ready grade
+pnpm e2e              # build, then the Playwright smoke test in Chromium (CI runs it as its own job)
 ```
 
 Run a single package's tests with `pnpm vitest run packages/sim-core`.
@@ -33,7 +34,9 @@ Run a single package's tests with `pnpm vitest run packages/sim-core`.
 The headless runner prints a one-line JSON summary ending in `stateHash`. Two runs with the same
 `--seed` (and the same `--commands` log, one `{tick, seq, command}` record per line) must print the
 same hash; `test/determinism.test.ts` checks this over a simulated hour.
-Run `pnpm verify` before you call a change done.
+Run `pnpm verify` before you call a change done. `pnpm verify` needs no browser; `pnpm e2e` needs Chromium
+(`pnpm exec playwright install chromium` once, or set `PLAYWRIGHT_BROWSERS_PATH` to an existing install).
+The app exposes `window.__manufact` test hooks only when the URL has `e2e=1`.
 
 ## Repo map
 

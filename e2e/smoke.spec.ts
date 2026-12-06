@@ -1,0 +1,54 @@
+import { expect, test } from '@playwright/test';
+
+/** The page's test hook (apps/web/src/scene/E2EHook.tsx), on with `?e2e=1`. */
+interface E2EApi {
+	screenPosOf(id: number): { x: number; y: number } | null;
+	robotIds(): number[];
+}
+
+declare global {
+	interface Window {
+		__manufact?: E2EApi | undefined;
+	}
+}
+
+test('the app loads, the sim runs, and clicking a robot opens its inspector', async ({ page }) => {
+	const errors: string[] = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	page.on('console', (m) => {
+		if (m.type() === 'error') errors.push(m.text());
+	});
+
+	await page.goto('/?e2e=1&speed=4');
+	const clock = page.getByTestId('clock');
+	await expect(clock).toBeVisible();
+	const before = (await clock.textContent()) ?? '';
+	await expect(clock).not.toHaveText(before, { timeout: 15_000 });
+
+	await page.waitForFunction(() => (window.__manufact?.robotIds().length ?? 0) > 0);
+	// Hold robots still so a projected position is still right when the click lands.
+	await page.getByRole('button', { name: 'Pause' }).click();
+	await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+
+	const ids = await page.evaluate(() => window.__manufact?.robotIds() ?? []);
+	let opened: number | null = null;
+	// A robot parked under a pod is hidden by it, so the click selects the pod: try the next robot.
+	for (const id of ids) {
+		const pos = await page.evaluate((robot) => window.__manufact?.screenPosOf(robot) ?? null, id);
+		if (!pos) continue;
+		await page.mouse.click(pos.x, pos.y);
+		const heading = page.getByTestId('inspector').locator('h2');
+		if (await heading.isVisible()) {
+			const text = ((await heading.textContent()) ?? '').toLowerCase();
+			if (text === `robot ${id}`) {
+				opened = id;
+				break;
+			}
+		}
+	}
+	expect(opened, 'no robot could be clicked').not.toBeNull();
+	const inspector = page.getByTestId('inspector');
+	await expect(inspector.locator('h2')).toHaveText(new RegExp(`robot ${opened}`, 'i'));
+	await expect(inspector.getByText('Battery')).toBeVisible();
+	expect(errors).toEqual([]);
+});
