@@ -2,7 +2,7 @@
  * Plain-language lines for the inspector's timeline. `describeEvent` covers every event type (the
  * switch is exhaustive, so a new type fails the type check until it is described here).
  */
-import type { EntityRef, SimEvent } from '@manufact/sim-core';
+import { type EntityRef, FAULT_CATALOG, type SimEvent } from '@manufact/sim-core';
 import { formatClock } from './format';
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -28,6 +28,10 @@ export function describeEvent(event: SimEvent, subject: EntityRef | null = null)
 			return `Order created: ${event.lines} line${event.lines === 1 ? '' : 's'}${event.priority > 0 ? ', express' : ''}`;
 		case 'OrderStatusChanged':
 			return with_(`Order ${event.from} → ${event.to}`);
+		case 'OrderRerouted':
+			return with_(`Moved from station ${event.from} to station ${event.to}`);
+		case 'TaskRerouted':
+			return with_(`Trip sent on to station ${event.to} (station ${event.from} down)`);
 		case 'PodAssigned':
 			return with_(`Pod sent to station ${event.stationId}`);
 		case 'RobotArrived':
@@ -35,9 +39,15 @@ export function describeEvent(event: SimEvent, subject: EntityRef | null = null)
 		case 'ItemPicked':
 			return with_(`Picked ${event.qty} × SKU ${event.skuId}`);
 		case 'FaultInjected':
-			return with_(`Fault injected: ${event.fault}`);
-		case 'FaultCleared':
-			return with_(`Fault cleared: ${event.fault}`);
+			return with_(`${FAULT_CATALOG[event.fault].label}${event.source === 'random' ? ' (random)' : ''}`);
+		case 'FaultDetected':
+			return with_(`${FAULT_CATALOG[event.fault].label} detected`);
+		case 'FaultRecovering':
+			return with_(`${FAULT_CATALOG[event.fault].label}: repair started`);
+		case 'FaultResolved':
+			return with_(`${FAULT_CATALOG[event.fault].label} ${event.cancelled ? 'cancelled' : 'resolved'}`);
+		case 'TechnicianDispatched':
+			return with_(`Technician sent for ${FAULT_CATALOG[event.fault].label.toLowerCase()}`);
 		case 'OrderShipped':
 			return event.late ? 'Shipped, late' : 'Shipped';
 		case 'PackVerified':
@@ -60,6 +70,8 @@ export function describeEvent(event: SimEvent, subject: EntityRef | null = null)
 			return with_(`Charged to ${pct(event.battery)}`);
 		case 'BatteryDepleted':
 			return 'Battery ran flat';
+		case 'RobotStopped':
+			return with_(`Stopped: ${FAULT_CATALOG[event.fault].label.toLowerCase()}`);
 		case 'RobotStuck':
 			return `Stuck since tick ${event.sinceTick}`;
 		case 'DeadlockDetected':
@@ -68,6 +80,14 @@ export function describeEvent(event: SimEvent, subject: EntityRef | null = null)
 			return `Made way for robot ${event.forRobot}`;
 		case 'GraspFailed':
 			return with_(`Grasp failed, attempt ${event.attempt}`);
+		case 'BinCounted':
+			return with_(`Cycle count: bin record ${event.before} → ${event.after}`);
+		case 'ToteSolved':
+			return with_(
+				`Problem-solve desk: ${event.writtenOff} written off${event.missing > 0 ? `, ${event.missing} to re-pick` : ', back to packing'}`
+			);
+		case 'ToteMerged':
+			return with_(`Re-pick of ${event.units} merged, back to packing`);
 		case 'BinRestocked':
 			return `Bin restocked with ${event.qty}${event.recounted ? ', recounted' : ''}`;
 	}

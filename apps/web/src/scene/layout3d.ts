@@ -194,3 +194,16 @@ export function writePathVertices(grid: FloorGrid, paths: Float32Array, out: Flo
 	}
 	return segments;
 }
+
+/**
+ * Where a technician is drawn at `tick`, in cells: on the way from `from` to `to`, at a steady
+ * pace between leaving and arriving (they walk an L, but a straight line reads fine from above).
+ */
+export function technicianAt(
+	t: { from: { x: number; z: number }; to: { x: number; z: number }; departTick: number; arriveTick: number },
+	tick: number
+): { x: number; z: number } {
+	const span = t.arriveTick - t.departTick;
+	const f = span <= 0 ? 1 : Math.min(1, Math.max(0, (tick - t.departTick) / span));
+	return { x: t.from.x + (t.to.x - t.from.x) * f, z: t.from.z + (t.to.z - t.from.z) * f };
+}

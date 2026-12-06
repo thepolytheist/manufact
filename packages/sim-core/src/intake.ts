@@ -4,11 +4,12 @@
 import { assertSpeed } from './clock';
 import { type CommandRecord, isSimCommand, type SimCommand } from './commands';
 import type { EventLog } from './events';
+import { addFault, faultProblem } from './faults';
 import type { SimState } from './index';
 import { cloneJson } from './json';
 import { kinematicsFrom } from './robots/kinematics';
 import { validateSettings } from './settings';
-import { insert, rows } from './store';
+import { get, rows } from './store';
 
 /** Throws a RangeError if `command` is malformed, so bad input never reaches the log. */
 export function assertCommand(command: unknown): asserts command is SimCommand {
@@ -50,9 +51,20 @@ export function applyCommand(state: SimState, events: EventLog, command: SimComm
 			break;
 		}
 		case 'injectFault': {
-			const fault = insert(world.fault, { type: command.fault, target: command.target, startTick: clock.tick, clearedTick: null });
-			const refs = [{ kind: 'fault' as const, id: fault.id }, ...(command.target ? [command.target] : [])];
-			effects.push(() => events.emit(clock.tick, 'FaultInjected', refs, { fault: command.fault }));
+			// Checked now, so a fault that can't happen is refused and never recorded. The faults
+			// system checks again when it takes effect, in case its target changed meanwhile.
+			const at = command.atTick ?? clock.tick;
+			if (at < clock.tick) throw new RangeError(`can't schedule a fault in the past: tick ${at} is before ${clock.tick}`);
+			const problem = faultProblem(state, command.fault, command.target);
+			if (problem) throw new RangeError(`can't inject ${command.fault}: ${problem}`);
+			addFault(state, command.fault, command.target, at, at > clock.tick ? 'scheduled' : 'manual');
+			break;
+		}
+		case 'resolveFault': {
+			const fault = get(world.fault, command.faultId);
+			if (!fault || fault.phase === 'resolved') throw new RangeError(`no fault ${command.faultId} to resolve`);
+			// The faults system resolves it this tick, as if its repair had just finished.
+			fault.repairDue = clock.tick;
 			break;
 		}
 	}

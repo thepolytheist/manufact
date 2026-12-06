@@ -14,7 +14,8 @@ function addOrder(sim: Sim, lines: { skuId: number; qty: number }[], cutoffTick:
 		stationId: null,
 		toteId: null,
 		releasedTick: null,
-		shippedTick: null
+		shippedTick: null,
+		repicks: 0
 	});
 }
 
@@ -75,7 +76,8 @@ describe('packing and shipping', () => {
 		const scan = sim.events.ofType('PackVerified')[0];
 		expect(scan?.ok).toBe(false);
 		expect(['short', 'over']).toContain(scan?.reason);
-		expect(order.toteId).toBeNull();
+		// The tote rides to the problem-solve desk.
+		expect(sim.state.world.tote.rows[order.toteId as number]?.status).toBe('toDesk');
 	});
 
 	it('catches a mislabeled item at the pack scan', () => {

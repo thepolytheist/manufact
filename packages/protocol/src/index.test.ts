@@ -87,7 +87,7 @@ describe('isWorkerMessage', () => {
 		const messages = [
 			{ type: 'ready', engineVersion: '0', scenario: SCENARIO, tickMs: 100, world: {} },
 			{ type: 'frame', tick: 1, paused: false, speed: 1, actualSpeed: 1, robots: new Float32Array(ROBOT_STRIDE) },
-			{ type: 'diff', tick: 1, orders: [], stations: [], metrics },
+			{ type: 'diff', tick: 1, orders: [], stations: [], metrics, faults: [], technicians: [], droppedPods: [] },
 			{ type: 'inspect', ref: { kind: 'robot', id: 1 }, view: null, timeline: [] },
 			{ type: 'overlay', paths: null, heat: new Uint16Array(4), horizonTicks: 300 },
 			{ type: 'error', message: 'boom' }
@@ -108,5 +108,10 @@ describe('isWorkerMessage', () => {
 		expect(isWorkerMessage({ type: 'error', message: 'x', fatal: 'yes' })).toBe(false);
 		expect(isWorkerMessage({ type: 'error', message: 'x', fatal: true })).toBe(true);
 		expect(isWorkerMessage({ type: 'inspect', ref: null, timeline: [] })).toBe(false);
+		// A diff from before faults existed is missing its fault lists.
+		expect(isWorkerMessage({ type: 'diff', tick: 1, orders: [], stations: [], metrics: {} })).toBe(false);
+		expect(
+			isWorkerMessage({ type: 'diff', tick: 1, orders: [], stations: [], metrics: {}, faults: [], technicians: {}, droppedPods: [] })
+		).toBe(false);
 	});
 });

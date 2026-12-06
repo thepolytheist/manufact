@@ -3,7 +3,9 @@ import { readRobot, robotCount } from '@manufact/protocol';
 import { createSim, rows, type Sim, type Tote } from '@manufact/sim-core';
 import { describe, expect, it } from 'vitest';
 import {
+	droppedPods,
 	entityView,
+	faultFields,
 	orderView,
 	pathSegments,
 	recentTimeline,
@@ -104,6 +106,34 @@ describe('pack stations', () => {
 		const view = entityView(sim.state, { kind: 'station', id: tote.stationId as number });
 		expect(view?.entity === 'station' && view.orders).toEqual(totes.map((t) => t.orderId).sort((a, b) => (a as number) - (b as number)));
 	});
+
+	it('count and link the totes at the problem-solve desk', () => {
+		const sim = createSim({ seed: 3, layout: presetLayout('small'), settings: { robots: 8, ordersPerHour: 1200, mislabelRate: 0.2 } });
+		const atDesk = () => rows(sim.state.world.tote).filter((t) => t.status === 'atDesk' || t.status === 'solving' || t.status === 'held');
+		for (let i = 0; i < 400 && atDesk().length === 0; i++) sim.step(100);
+		const totes = atDesk();
+		if (totes.length === 0) throw new Error('no tote reached the desk');
+		const desk = rows(sim.state.world.station).find((s) => s.kind === 'exception');
+		expect(totes.every((t) => t.stationId === desk?.id)).toBe(true);
+		expect(stationViews(sim.state).find((s) => s.id === desk?.id)?.openOrders).toBe(totes.length);
+		const view = entityView(sim.state, { kind: 'station', id: desk?.id as number });
+		expect(view?.entity === 'station' && view.orders).toEqual(
+			[...new Set(totes.map((t) => t.orderId))].sort((a, b) => (a as number) - (b as number))
+		);
+	});
+
+	it('count a re-pick tote at the desk, not at the pick station that filled it', () => {
+		const sim = createSim({ seed: 3, layout: presetLayout('small'), settings: { robots: 8, ordersPerHour: 1200, mislabelRate: 0.2 } });
+		const held = () => new Set(rows(sim.state.world.tote).flatMap((t) => (t.status === 'held' ? [t.orderId] : [])));
+		const repick = () => rows(sim.state.world.tote).find((t) => t.status === 'atDesk' && held().has(t.orderId));
+		for (let i = 0; i < 3000 && repick() === undefined; i++) sim.step(100);
+		const tote = repick();
+		if (tote === undefined) throw new Error('no re-pick tote reached the desk');
+		const desk = rows(sim.state.world.station).find((s) => s.kind === 'exception');
+		expect(tote.stationId).toBe(desk?.id);
+		const atDesk = rows(sim.state.world.tote).filter((t) => t.stationId === desk?.id && ['atDesk', 'solving', 'held'].includes(t.status));
+		expect(stationViews(sim.state).find((s) => s.id === desk?.id)?.openOrders).toBe(atDesk.length);
+	}, 60_000);
 
 	it('list their orders oldest first, whatever the tote order', () => {
 		const sim = createSim({ seed: 3, layout: presetLayout('small'), settings: { robots: 8, ordersPerHour: 1200 } });
@@ -221,5 +251,43 @@ describe('overlays', () => {
 		const later = reservationHeat(sim.state, 300);
 		expect(later[cellIndex(LAYOUT, { x: 0, z: 0 })]).toBe(0);
 		expect(later[cellIndex(LAYOUT, { x: 3, z: 0 })]).toBe(1);
+	});
+});
+
+describe('faults', () => {
+	it("lists an entity's open faults and what can be injected, with reasons", () => {
+		const sim = createSim({ seed: 1, layout: presetLayout('small'), settings: { robots: 3, ordersPerHour: 0 } });
+		sim.enqueue({ type: 'injectFault', fault: 'commsLoss', target: { kind: 'robot', id: 1 } });
+		sim.step();
+		const robot = faultFields(sim.state, { kind: 'robot', id: 1 });
+		expect(robot.faults.map((f) => f.type)).toEqual(['commsLoss']);
+		expect(robot.inject.map((o) => o.fault)).toEqual(['robotStall', 'localizationLoss', 'slowRobot', 'batteryFault', 'commsLoss']);
+		expect(robot.inject.every((o) => o.problem !== null)).toBe(true);
+		const pod = faultFields(sim.state, { kind: 'pod', id: 1 });
+		expect(pod.inject.find((o) => o.fault === 'droppedPod')?.problem).toMatch(/not on a robot/);
+		expect(pod.inject.find((o) => o.fault === 'inventoryDiscrepancy')?.problem).toBeNull();
+		const view = entityView(sim.state, { kind: 'robot', id: 1 });
+		expect(view?.entity === 'robot' && view.faults).toHaveLength(1);
+	});
+
+	it('views a fault, and a station that is down', () => {
+		const sim = createSim({ seed: 1, layout: presetLayout('small'), settings: { robots: 3, ordersPerHour: 0 } });
+		sim.enqueue({ type: 'injectFault', fault: 'stationDown', target: { kind: 'station', id: 1 } });
+		sim.step();
+		const fault = entityView(sim.state, { kind: 'fault', id: 1 });
+		expect(fault).toMatchObject({ entity: 'fault', fault: { type: 'stationDown', phase: 'detected', target: { kind: 'station', id: 1 } } });
+		expect(entityView(sim.state, { kind: 'station', id: 1 })).toMatchObject({ entity: 'station', down: true });
+		expect(entityView(sim.state, { kind: 'station', id: 2 })).toMatchObject({ entity: 'station', down: false });
+		expect(entityView(sim.state, { kind: 'fault', id: 9 })).toBeNull();
+	});
+
+	it('lists dropped pods where they lie', () => {
+		const sim = busy();
+		const carrier = rows(sim.state.world.robot).find((r) => r.podId !== null && r.plan !== null && r.plan.end > sim.state.clock.tick + 5);
+		if (!carrier) throw new Error('nobody is carrying a pod');
+		sim.enqueue({ type: 'injectFault', fault: 'droppedPod', target: { kind: 'pod', id: carrier.podId as number } });
+		sim.step();
+		const [lying] = droppedPods(sim.state);
+		expect(lying?.cell).toEqual(carrier.cell);
 	});
 });

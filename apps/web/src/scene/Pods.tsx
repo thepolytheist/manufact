@@ -3,12 +3,14 @@ import { useFrame } from '@react-three/fiber';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { BoxGeometry, type InstancedMesh } from 'three';
 import type { Bridge } from '../state/bridge';
+import { useApp } from '../state/store';
 import { blendFactor, blendRobot, DIMENSIONS, floorSphere, podY, worldX, worldZ, writeTransform, yawOf } from './layout3d';
 import { selectOnClick } from './pick';
 
 /**
  * Every pod as one instanced mesh. A pod stands on its home cell unless a robot carries it; then
- * it rides on that robot at its lift height. Only pods that start or stop riding are rewritten.
+ * it rides on that robot at its lift height. A dropped pod lies on the cell where it fell. Only
+ * pods that start or stop riding (or lying) are rewritten.
  */
 export function Pods({ world, bridge }: { world: StaticWorld; bridge: Bridge }) {
 	const ref = useRef<InstancedMesh>(null);
@@ -35,6 +37,13 @@ export function Pods({ world, bridge }: { world: StaticWorld; bridge: Bridge }) 
 		const f = prev ? blendFactor(prev.at, curr.at, performance.now()) : 1;
 		const now = new Set<number>();
 		const robots = curr.robots;
+		// Dropped pods lie flat where they fell, a little askew.
+		for (const pod of useApp.getState().droppedPods) {
+			const i = index.get(pod.id);
+			if (i === undefined) continue;
+			writeTransform(mesh.instanceMatrix.array, i, worldX(layout, pod.cell.x), DIMENSIONS.pod.height / 2, worldZ(layout, pod.cell.z), 0.4);
+			now.add(i);
+		}
 		for (let r = 0; r * ROBOT_STRIDE < robots.length; r++) {
 			const podId = robots[r * ROBOT_STRIDE + F.pod] as number;
 			const i = podId < 0 ? undefined : index.get(podId);

@@ -3,7 +3,17 @@
  * poses straight from the bridge's frame buffers instead, so moving robots never re-render React.
  * `reduce` is the pure part: what a message changes.
  */
-import type { InspectMessage, OrderView, OverlayMessage, ReadyMessage, StationView, WorkerMessage } from '@manufact/protocol';
+import type {
+	DiffMessage,
+	FaultView,
+	InspectMessage,
+	OrderView,
+	OverlayMessage,
+	ReadyMessage,
+	StationView,
+	TechnicianView,
+	WorkerMessage
+} from '@manufact/protocol';
 import type { EntityRef, MetricsSummary, OrderStatus } from '@manufact/sim-core';
 import { create } from 'zustand';
 
@@ -26,6 +36,10 @@ export interface AppState {
 	counts: Record<OrderStatus, number>;
 	stations: readonly StationView[];
 	metrics: MetricsSummary | null;
+	/** Every fault seen this run, by id. */
+	faults: ReadonlyMap<number, FaultView>;
+	technicians: readonly TechnicianView[];
+	droppedPods: DiffMessage['droppedPods'];
 	selection: EntityRef | null;
 	/** The latest view of the selection; null until it arrives. */
 	inspect: InspectMessage | null;
@@ -53,6 +67,9 @@ export function initialState(): AppState {
 		counts: zeroCounts(),
 		stations: [],
 		metrics: null,
+		faults: new Map(),
+		technicians: [],
+		droppedPods: [],
 		selection: null,
 		inspect: null,
 		overlays: { paths: false, heat: false },
@@ -77,6 +94,9 @@ export function reduce(state: AppState, message: WorkerMessage): Partial<AppStat
 				counts: zeroCounts(),
 				stations: [],
 				metrics: null,
+				faults: new Map(),
+				technicians: [],
+				droppedPods: [],
 				selection: null,
 				inspect: null,
 				overlay: null,
@@ -88,7 +108,17 @@ export function reduce(state: AppState, message: WorkerMessage): Partial<AppStat
 		case 'frame':
 			return { clock: { tick: message.tick, paused: message.paused, speed: message.speed, actualSpeed: message.actualSpeed } };
 		case 'diff': {
-			const update: Partial<AppState> = { stations: message.stations, metrics: message.metrics };
+			const update: Partial<AppState> = {
+				stations: message.stations,
+				metrics: message.metrics,
+				technicians: message.technicians,
+				droppedPods: message.droppedPods
+			};
+			if (message.faults.length > 0) {
+				const faults = new Map(state.faults);
+				for (const f of message.faults) faults.set(f.id, f);
+				update.faults = faults;
+			}
 			if (message.orders.length > 0) {
 				const orders = new Map(state.orders);
 				const counts = { ...state.counts };

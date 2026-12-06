@@ -8,6 +8,7 @@
  * and sets the record to match instead, and the event says it `recounted`; otherwise the bin
  * could never be booked again and would be "refilled" with nothing over and over.
  */
+import { podDown } from '../faults/physical';
 import { ticksFor } from '../robots/kinematics';
 import { FULL_BIN_QTY } from '../seed';
 import { must, rows } from '../store';
@@ -28,7 +29,8 @@ export function restock(ctx: SystemContext): void {
 		if (record.emptySince === null) record.emptySince = ctx.now;
 		if (ctx.now - record.emptySince < delay) continue;
 		const pod = must(world.pod, record.podId);
-		if (pod.carriedBy !== null) continue;
+		// Only a pod standing at home is restocked: not one on a robot, nor one dropped on the floor.
+		if (pod.carriedBy !== null || podDown(world, pod.id) || pod.cell.x !== pod.home.x || pod.cell.z !== pod.home.z) continue;
 		const bin = pod.faces[record.face]?.bins[record.bin];
 		if (!bin) continue;
 		const added = Math.max(0, FULL_BIN_QTY - bin.qty);

@@ -2,6 +2,7 @@
  * The systems, in the order they run each tick. Each turns the state at tick `now` into the
  * state at `now + 1`; later systems see what earlier ones did.
  */
+import { faults } from '../faults';
 import { recordMetrics } from '../metrics';
 import { progress } from '../tasks/progress';
 import { allocate } from './allocate';
@@ -21,6 +22,7 @@ export type { SystemContext } from './context';
 export function runSystems(ctx: SystemContext): void {
 	const from = ctx.events.length;
 	generateOrders(ctx);
+	faults(ctx);
 	wms(ctx);
 	chargingPolicy(ctx);
 	allocate(ctx);

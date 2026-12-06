@@ -14,6 +14,7 @@
  * most of its lines, and each line books stock first on pods already bound for that station,
  * then on pods that cover more of the order.
  */
+import { podDown, stationDown } from '../faults/physical';
 import type { InventoryRecord, Order, Station, Task, TaskPhase, World } from '../model';
 import { orderRef, setStatus, toteRef } from '../orders/lifecycle';
 import { insert, must, rows } from '../store';
@@ -22,10 +23,10 @@ import { emit, type SystemContext, taskRef } from './context';
 /** Phases in which a trip still takes on picks: until it leaves the station. */
 const TAKES_PICKS: ReadonlySet<TaskPhase> = new Set<TaskPhase>(['toPod', 'lift', 'toStation', 'atStation']);
 
-/** True if the trip's robot has faulted: the trip still owns its pod but won't move until rescued (M5). */
+/** True if the trip can't move: its robot has stopped, or its pod lies on the floor, until a technician comes. */
 function stalled(world: World, trip: Task): boolean {
 	const robot = trip.robotId === null ? undefined : world.robot.rows[trip.robotId];
-	return robot?.state === 'faulted';
+	return robot?.state === 'faulted' || (trip.podId !== null && podDown(world, trip.podId));
 }
 
 /** True if the trip can still take on picks: it hasn't left its station and its robot can carry on. */
@@ -70,7 +71,7 @@ function release(ctx: SystemContext): void {
 	const { world, settings } = ctx.state;
 	const pending = rows(world.order).filter((o) => o.status === 'pending');
 	if (pending.length === 0) return;
-	const stations = rows(world.station).filter((s) => s.kind === 'pick');
+	const stations = rows(world.station).filter((s) => s.kind === 'pick' && !stationDown(world, s));
 	const open = new Map(stations.map((s) => [s.id, 0]));
 	for (const o of rows(world.order)) {
 		if ((o.status === 'allocated' || o.status === 'picking') && o.stationId !== null)
@@ -92,7 +93,9 @@ function release(ctx: SystemContext): void {
 		const free = stations.filter((s) => (open.get(s.id) as number) < settings.slotsPerStation);
 		if (free.length === 0) return;
 		const lineStock = order.lines.map((l) => stock(l.skuId));
-		if (order.lines.some((l, i) => (lineStock[i] as InventoryRecord[]).reduce((n, r) => n + available(r), 0) < l.qty)) continue;
+		// A re-picked order books only what its held tote is missing.
+		const need = (l: Order['lines'][number]) => l.qty - l.picked;
+		if (order.lines.some((l, i) => (lineStock[i] as InventoryRecord[]).reduce((n, r) => n + available(r), 0) < need(l))) continue;
 
 		const bound = (r: InventoryRecord, s: Station) => {
 			const trip = trips.get(r.podId);
@@ -116,14 +119,14 @@ function release(ctx: SystemContext): void {
 					available(b) - available(a) ||
 					a.id - b.id
 			);
-			let need = line.qty;
+			let left = need(line);
 			for (const r of recs) {
-				if (need <= 0) break;
-				const qty = Math.min(need, available(r));
+				if (left <= 0) break;
+				const qty = Math.min(left, available(r));
 				r.reserved += qty;
 				if (!trips.has(r.podId) && !planned.has(r.podId)) planned.set(r.podId, station.id);
 				line.allocs.push({ inventoryId: r.id, qty, scheduled: false });
-				need -= qty;
+				left -= qty;
 			}
 		});
 
@@ -144,6 +147,8 @@ function schedule(ctx: SystemContext): void {
 		.filter((o) => o.status === 'allocated' || o.status === 'picking')
 		.sort(urgency);
 	for (const order of open) {
+		// An order waiting on a station that is down gets no new trip there until it is repaired.
+		if (order.stationId !== null && stationDown(world, must(world.station, order.stationId))) continue;
 		order.lines.forEach((line, li) => {
 			for (const alloc of line.allocs) {
 				if (alloc.scheduled) continue;

@@ -7,7 +7,7 @@
  */
 import type { SimCommand } from './commands';
 import { cloneJson, deepFreeze } from './json';
-import type { EntityKind, EntityRef, FaultType, OrderStatus, TaskKind } from './model';
+import type { EntityKind, EntityRef, FaultSource, FaultType, OrderStatus, TaskKind } from './model';
 
 /** Payload of each event type. Add a type here and `SimEvent` and `emit` pick it up. */
 export interface EventPayloads {
@@ -15,11 +15,23 @@ export interface EventPayloads {
 	CommandApplied: { command: SimCommand };
 	OrderCreated: { lines: number; priority: number };
 	OrderStatusChanged: { from: OrderStatus; to: OrderStatus };
+	/** An order moved to another pick station because its own went down. */
+	OrderRerouted: { from: number; to: number };
+	/** A pod trip was sent to another pick station because its own went down. */
+	TaskRerouted: { from: number; to: number };
 	PodAssigned: { stationId: number };
 	RobotArrived: { x: number; z: number };
 	ItemPicked: { skuId: number; qty: number };
-	FaultInjected: { fault: FaultType };
-	FaultCleared: { fault: FaultType };
+	/** A fault took effect. Refs: the fault, its target. */
+	FaultInjected: { fault: FaultType; source: FaultSource };
+	/** The system noticed it. */
+	FaultDetected: { fault: FaultType };
+	/** Repair started (a technician on site, a reboot, the exception desk). */
+	FaultRecovering: { fault: FaultType };
+	/** It is over; `cancelled` if it ended before anyone noticed (or never took effect). */
+	FaultResolved: { fault: FaultType; cancelled: boolean };
+	/** A technician set out for a fault; refs: the fault, the technician, the target. */
+	TechnicianDispatched: { fault: FaultType; arriveTick: number };
 	/** `late` if it shipped after its cutoff. */
 	OrderShipped: { late: boolean };
 	/** The pack scan compared a tote with its order: `ok`, or why not. */
@@ -35,6 +47,8 @@ export interface EventPayloads {
 	ChargingStarted: { battery: number };
 	ChargingFinished: { battery: number };
 	BatteryDepleted: Record<string, never>;
+	/** A robot fault took hold: the robot stopped where it came to rest. */
+	RobotStopped: { fault: FaultType };
 	/** A robot has failed to find a path for a while. */
 	RobotStuck: { sinceTick: number };
 	/** Robots waiting on each other in a cycle. */
@@ -46,6 +60,12 @@ export interface EventPayloads {
 	/** Placeholder inbound: an empty bin was refilled. */
 	/** `qty` units went into the bin; `recounted` if the record was also set to the bin's count. */
 	BinRestocked: { inventoryId: number; qty: number; recounted: boolean };
+	/** A cycle count set a bin's record to what the bin really holds. */
+	BinCounted: { inventoryId: number; before: number; after: number };
+	/** The problem-solve desk sorted out a tote that failed its pack scan: units written off, and units still missing (re-picked). */
+	ToteSolved: { writtenOff: number; missing: number };
+	/** The desk put a re-pick's units into the order's held tote, which goes back to packing. */
+	ToteMerged: { units: number };
 }
 
 export type EventType = keyof EventPayloads;

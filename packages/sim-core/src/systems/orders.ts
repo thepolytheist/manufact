@@ -32,7 +32,8 @@ export function generateOrders(ctx: SystemContext): void {
 		stationId: null,
 		toteId: null,
 		releasedTick: null,
-		shippedTick: null
+		shippedTick: null,
+		repicks: 0
 	});
 	emit(ctx, 'OrderCreated', [{ kind: 'order', id: created.id }], { lines: created.lines.length, priority: created.priority });
 }

@@ -5,6 +5,7 @@
  * people read: throughput, cycle time, utilization, idle time, pod reuse and fault repair time.
  */
 import type { SimEvent } from './events';
+import { stationDown } from './faults/physical';
 import type { SimState } from './index';
 import { rows } from './store';
 import type { SystemContext } from './systems/context';
@@ -23,6 +24,10 @@ export interface Metrics {
 	/** Picks made (each an order line's units from one bin) and the units in them. */
 	picks: number;
 	unitsPicked: number;
+	/** Units that left on a carrier; units written off at the problem-solve desk; units that vanished from bins. */
+	unitsShipped: number;
+	unitsWrittenOff: number;
+	unitsLost: number;
 	/** Pod trips completed (lifted, presented, put back), and the picks those trips made. */
 	podVisits: number;
 	visitPicks: number;
@@ -49,6 +54,9 @@ export function createMetrics(pickStationIds: readonly number[]): Metrics {
 		ordersException: 0,
 		picks: 0,
 		unitsPicked: 0,
+		unitsShipped: 0,
+		unitsWrittenOff: 0,
+		unitsLost: 0,
 		podVisits: 0,
 		visitPicks: 0,
 		cycleSum: 0,
@@ -131,7 +139,10 @@ export function recordMetrics(ctx: SystemContext, events: readonly SimEvent[]): 
 		else m.robotTicks.other++;
 	}
 	for (const id of Object.keys(m.stationIdleTicks)) {
-		if (!busyStations.has(Number(id))) m.stationIdleTicks[Number(id)] = (m.stationIdleTicks[Number(id)] as number) + 1;
+		// A station that is down isn't idle: it can't work. It still counts in the total.
+		const station = world.station.rows[Number(id)];
+		const down = station !== undefined && stationDown(world, station);
+		if (!busyStations.has(Number(id)) && !down) m.stationIdleTicks[Number(id)] = (m.stationIdleTicks[Number(id)] as number) + 1;
 	}
 }
 
@@ -150,6 +161,8 @@ export interface MetricsSummary {
 	ordersPerHour: number;
 	linesPerHour: number;
 	unitsPicked: number;
+	/** Units written off at the problem-solve desk (wrong item, wrong label or surplus). */
+	unitsWrittenOff: number;
 	/** Creation to shipping, in minutes; null until an order has shipped. p50 and p95 are to the minute. */
 	cycleMinutes: { mean: number; p50: number; p95: number; max: number } | null;
 	/** Share of robot time spent on pod trips, and charging. */
@@ -159,8 +172,10 @@ export interface MetricsSummary {
 	stationIdleShare: number;
 	/** Picks per completed pod visit, counting only trips that are done: above 1 means pods serve several lines or orders per trip. */
 	picksPerVisit: number;
-	/** Mean time from a fault to its clearing, in minutes; null until a fault has cleared. */
+	/** Mean time from a fault taking effect to its resolution, in minutes; null until one has resolved. Cancelled faults don't count. */
 	faultMttrMinutes: number | null;
+	/** Faults in effect now (taken effect, not resolved), and resolved so far (cancelled ones not counted). */
+	faults: { active: number; resolved: number };
 }
 
 const round = (x: number, places = 2) => Math.round(x * 10 ** places) / 10 ** places;
@@ -196,7 +211,9 @@ export function metricsSummary(state: SimState): MetricsSummary {
 	const robotTotal = m.robotTicks.working + m.robotTicks.charging + m.robotTicks.faulted + m.robotTicks.other;
 	const stations = Object.values(m.stationIdleTicks);
 	const stationTotal = stations.length * m.ticks;
-	const cleared = rows(state.world.fault).filter((f) => f.clearedTick !== null);
+	const allFaults = rows(state.world.fault);
+	const resolved = allFaults.filter((f) => f.phase === 'resolved' && !f.cancelled);
+	const active = allFaults.filter((f) => f.phase !== 'resolved' && f.phase !== 'scheduled').length;
 
 	return {
 		simHours: round(toMinutes(tick) / 60, 3),
@@ -207,6 +224,7 @@ export function metricsSummary(state: SimState): MetricsSummary {
 		ordersPerHour: round(orders / windowHours, 1),
 		linesPerHour: round(picks / windowHours, 1),
 		unitsPicked: m.unitsPicked,
+		unitsWrittenOff: m.unitsWrittenOff,
 		cycleMinutes:
 			m.ordersShipped === 0
 				? null
@@ -221,8 +239,9 @@ export function metricsSummary(state: SimState): MetricsSummary {
 		stationIdleShare: stationTotal === 0 ? 0 : round(stations.reduce((a, b) => a + b, 0) / stationTotal, 3),
 		picksPerVisit: m.podVisits === 0 ? 0 : round(m.visitPicks / m.podVisits),
 		faultMttrMinutes:
-			cleared.length === 0
+			resolved.length === 0
 				? null
-				: round(cleared.reduce((n, f) => n + toMinutes((f.clearedTick as number) - f.startTick), 0) / cleared.length, 1)
+				: round(resolved.reduce((n, f) => n + toMinutes((f.resolvedTick as number) - f.startTick), 0) / resolved.length, 1),
+		faults: { active, resolved: resolved.length }
 	};
 }

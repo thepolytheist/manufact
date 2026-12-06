@@ -43,7 +43,8 @@ export function seedWorld(world: World, layout: Layout, settings: SimSettings, r
 			picker: settings.pickers[i] ?? settings.picker,
 			cell: spot.cell,
 			queue: spot.queue,
-			exit: spot.exit
+			exit: spot.exit,
+			faultId: null
 		});
 	});
 	// Packing and the shipping dock sit in the pack/ship area. Robots never go there: totes reach
@@ -54,9 +55,16 @@ export function seedWorld(world: World, layout: Layout, settings: SimSettings, r
 	const fallback = (layout.stations.at(-1) as Layout['stations'][number]).cell;
 	const areaCell = (i: number) => packArea[i % Math.max(1, packArea.length)] ?? fallback;
 	for (let i = 0; i < settings.packers; i++) {
-		insert(world.station, { kind: 'pack', picker: null, cell: areaCell(i), queue: [], exit: [] });
+		insert(world.station, { kind: 'pack', picker: null, cell: areaCell(i), queue: [], exit: [], faultId: null });
 	}
-	insert(world.station, { kind: 'ship', picker: null, cell: packArea.at(-1) ?? fallback, queue: [], exit: [] });
+	insert(world.station, { kind: 'ship', picker: null, cell: packArea.at(-1) ?? fallback, queue: [], exit: [], faultId: null });
+	// The problem-solve desk, where totes that fail their pack scan are sorted out.
+	insert(world.station, { kind: 'exception', picker: null, cell: areaCell(settings.packers), queue: [], exit: [], faultId: null });
+	// Technicians wait in the pack/ship area between jobs.
+	const techHome = packArea[0] ?? fallback;
+	for (let i = 0; i < settings.technicians; i++) {
+		insert(world.technician, { home: techHome, faultId: null, from: techHome, to: techHome, departTick: 0, arriveTick: 0 });
+	}
 	for (const cell of layout.chargers) insert(world.charger, { cell, robotId: null });
 
 	for (let i = 1; i <= settings.skus; i++) {
@@ -84,7 +92,8 @@ export function seedWorld(world: World, layout: Layout, settings: SimSettings, r
 			plan: null,
 			busyUntil: null,
 			retryAt: 0,
-			stuckSince: null
+			stuckSince: null,
+			faultId: null
 		});
 		if (charger) charger.robotId = robot.id;
 	}
@@ -108,7 +117,7 @@ function slot(world: World, layout: Layout, settings: SimSettings, rng: Rng): vo
 		const faces: PodFace[] = Array.from({ length: POD_FACES }, () => ({
 			bins: Array.from({ length: settings.binsPerFace }, () => ({ skuId: null, qty: 0 }))
 		}));
-		return insert(world.pod, { home, cell: home, carriedBy: null, faces });
+		return insert(world.pod, { home, cell: home, carriedBy: null, faces, faultId: null });
 	});
 
 	const stocked = stockedBins(layout, settings);

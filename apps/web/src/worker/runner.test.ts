@@ -169,6 +169,34 @@ describe('Runner', () => {
 		expect(last?.stations.length).toBeGreaterThan(0);
 	});
 
+	it('sends faults as they change, with the technicians and dropped pods', () => {
+		const { loaded, run, of, runner } = setup();
+		loaded({ ...SCENARIO, speed: 20 });
+		run(200);
+		runner.handle({ type: 'injectFault', fault: 'robotStall', target: { kind: 'robot', id: 1 } });
+		run(30_000, 50);
+		const diffs = of('diff');
+		const phases = diffs.flatMap((d) => d.faults.filter((f) => f.id === 1).map((f) => f.phase));
+		expect(phases[0]).toBe('active');
+		expect(phases.at(-1)).toBe('resolved');
+		// An open fault goes out with every diff; once resolved, it goes out once more and then no longer.
+		expect(phases.filter((p) => p === 'resolved')).toHaveLength(1);
+		expect(phases.length).toBeLessThan(diffs.length);
+		expect(diffs.at(-1)?.technicians).toHaveLength(2);
+		expect(diffs.at(-1)?.droppedPods).toEqual([]);
+	});
+
+	it('sends an item fault as soon as a pick uses it up, before anyone notices it', () => {
+		const { loaded, run, of, runner } = setup();
+		loaded({ ...SCENARIO, speed: 20 });
+		run(200);
+		runner.handle({ type: 'injectFault', fault: 'mislabeledItem', target: { kind: 'station', id: 1 } });
+		run(60_000, 50);
+		const sent = of('diff').flatMap((d) => d.faults.filter((f) => f.id === 1));
+		// Its order and start are set by the pick, which names no fault; the page still hears of them.
+		expect(sent.some((f) => f.phase === 'active' && f.orderId !== null)).toBe(true);
+	});
+
 	it('computes overlays only while one is on', () => {
 		const { loaded, run, of, runner } = setup();
 		loaded();

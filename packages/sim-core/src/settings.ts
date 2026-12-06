@@ -76,6 +76,22 @@ export interface RuntimeSettings {
 	skuSkew: number;
 	/** Placeholder for inbound (M9): an empty bin on a pod at home is refilled after this long, ms. */
 	restockMs: number;
+
+	// Faults (see faults/catalog.ts). The background rates are 0 by default: faults come only from injection.
+	/** How long the system takes to notice a robot fault or slow running, ms. */
+	faultDetectMs: number;
+	/** Random robot faults per hour across the fleet: stall, localization, slow, battery or comms. */
+	robotFaultsPerHour: number;
+	/** Random dropped pods per hour, among pods being carried. */
+	podDropsPerHour: number;
+	/** Random pick-station breakdowns per hour. */
+	stationFaultsPerHour: number;
+	/** Chance that a pick puts a mislabeled item in the tote, per pick. */
+	mislabelRate: number;
+	/** How long a cycle count of a pod takes once a short bin is found, ms. */
+	cycleCountMs: number;
+	/** How long the problem-solve desk takes per tote (sorting out a failed one, or merging a re-pick), ms. */
+	problemSolveMs: number;
 }
 
 export interface SimSettings extends RuntimeSettings {
@@ -89,6 +105,8 @@ export interface SimSettings extends RuntimeSettings {
 	binFill: number;
 	/** Pack stations, each with one packer. */
 	packers: number;
+	/** Floor technicians who walk out to repair robots, pods and stations. */
+	technicians: number;
 }
 
 export const DEFAULT_SETTINGS: SimSettings = {
@@ -97,6 +115,7 @@ export const DEFAULT_SETTINGS: SimSettings = {
 	binsPerFace: 4,
 	binFill: 0.7,
 	packers: 2,
+	technicians: 2,
 	picker: 'human',
 	pickers: [],
 	maxSpeed: 1.5,
@@ -129,7 +148,14 @@ export const DEFAULT_SETTINGS: SimSettings = {
 	cutoffMs: 14_400_000,
 	expressCutoffMs: 3_600_000,
 	skuSkew: 1,
-	restockMs: 600_000
+	restockMs: 600_000,
+	faultDetectMs: 5000,
+	robotFaultsPerHour: 0,
+	podDropsPerHour: 0,
+	stationFaultsPerHour: 0,
+	mislabelRate: 0,
+	cycleCountMs: 60_000,
+	problemSolveMs: 90_000
 };
 
 /** Numeric settings checked by their own rule rather than a range. */
@@ -170,7 +196,14 @@ export const RUNTIME_RANGES: Record<NumericRuntime, { min: number; max: number; 
 	meanUnitsPerLine: { min: 1, max: 100, minInclusive: true },
 	expressShare: { min: 0, max: 1, minInclusive: true },
 	cutoffMs: { min: 0, max: 604_800_000, minInclusive: false },
-	expressCutoffMs: { min: 0, max: 604_800_000, minInclusive: false }
+	expressCutoffMs: { min: 0, max: 604_800_000, minInclusive: false },
+	faultDetectMs: { min: 0, max: 600_000, minInclusive: true },
+	robotFaultsPerHour: { min: 0, max: 1000, minInclusive: true },
+	podDropsPerHour: { min: 0, max: 1000, minInclusive: true },
+	stationFaultsPerHour: { min: 0, max: 1000, minInclusive: true },
+	mislabelRate: { min: 0, max: 1, minInclusive: true },
+	cycleCountMs: { min: 0, max: 3_600_000, minInclusive: true },
+	problemSolveMs: { min: 0, max: 3_600_000, minInclusive: true }
 };
 
 /** Numeric runtime settings that must be whole numbers. */
@@ -206,8 +239,8 @@ export function runtimeSettingProblem(key: string, value: unknown): string | nul
 
 /**
  * Throws a RangeError if a full settings object is invalid, including the start-only settings.
- * Given the sim's `tickMs`, it also checks the order rate is one the generator can produce: it
- * makes at most one order per tick, so a higher rate would be silently clipped. The sim passes
+ * Given the sim's `tickMs`, it also checks the order and background fault rates are ones the sim
+ * can produce: each makes at most one per tick, so a higher rate would be silently clipped. The sim passes
  * `tickMs` only when it has a floor; without one, no orders are generated.
  */
 export function validateSettings(s: SimSettings, tickMs?: number): void {
@@ -218,6 +251,7 @@ export function validateSettings(s: SimSettings, tickMs?: number): void {
 	positiveInt('skus', s.skus);
 	positiveInt('binsPerFace', s.binsPerFace);
 	positiveInt('packers', s.packers);
+	positiveInt('technicians', s.technicians);
 	if (!(s.binFill >= 0 && s.binFill <= 1)) throw new RangeError(`binFill must be in [0, 1], got ${s.binFill}`);
 	for (const key of [...Object.keys(RUNTIME_RANGES), 'picker', 'pickers', 'allocator', 'skuSkew']) {
 		const problem = runtimeSettingProblem(key, s[key as keyof RuntimeSettings]);
@@ -226,9 +260,12 @@ export function validateSettings(s: SimSettings, tickMs?: number): void {
 	if (s.chargeTarget <= s.chargeThreshold) {
 		throw new RangeError(`chargeTarget (${s.chargeTarget}) must be above chargeThreshold (${s.chargeThreshold})`);
 	}
-	if (tickMs !== undefined && s.ordersPerHour * tickMs > 3_600_000) {
-		throw new RangeError(
-			`ordersPerHour ${s.ordersPerHour} is more than one order per ${tickMs} ms tick; at most ${Math.floor(3_600_000 / tickMs)}`
-		);
+	if (tickMs !== undefined) {
+		// Each of these is one chance per tick, so it can't happen more than once a tick.
+		for (const key of ['ordersPerHour', 'robotFaultsPerHour', 'podDropsPerHour', 'stationFaultsPerHour'] as const) {
+			if (s[key] * tickMs > 3_600_000) {
+				throw new RangeError(`${key} ${s[key]} is more than one per ${tickMs} ms tick; at most ${Math.floor(3_600_000 / tickMs)}`);
+			}
+		}
 	}
 }

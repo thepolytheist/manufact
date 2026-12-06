@@ -372,3 +372,107 @@ th {
 .chip-exception {
 	color: var(--bad);
 }
+
+.fault-controls ul,
+.faults ul {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.fault-list li {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 2px 0;
+}
+
+.fault-list li .muted {
+	flex: 1;
+	font-size: 12px;
+}
+
+.inject {
+	display: flex;
+	gap: 6px;
+	margin-top: 8px;
+}
+
+.inject select {
+	flex: 1;
+	min-width: 0;
+}
+
+.faults,
+.faults-tab {
+	position: absolute;
+	bottom: 12px;
+	/* Past the orders panel: 12px + 430px + padding and border, plus a 12px gap. */
+	left: 480px;
+}
+
+.faults {
+	box-sizing: border-box;
+	/* Clear of the inspector on the right (340px + padding, border and margins). */
+	width: min(520px, calc(100vw - 480px - 392px));
+	max-height: 32vh;
+	display: flex;
+	flex-direction: column;
+	padding: 8px 12px;
+	background: color-mix(in srgb, var(--panel) 94%, transparent);
+	border: 1px solid var(--line);
+	border-radius: 6px;
+}
+
+/* Too narrow to sit between the side panels: span the bottom instead, over the orders list. */
+@media (max-width: 1300px) {
+	.faults,
+	.faults-tab {
+		left: 12px;
+		right: 12px;
+	}
+
+	.faults {
+		width: auto;
+	}
+
+	.faults-tab {
+		right: auto;
+	}
+}
+
+.faults header {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.faults h2 {
+	margin: 0;
+	font-size: 15px;
+	flex: 1;
+}
+
+.faults ul {
+	overflow-y: auto;
+	margin-top: 6px;
+}
+
+.fault-row {
+	display: grid;
+	grid-template-columns: 150px 80px 1fr 70px;
+	gap: 4px;
+	width: 100%;
+	padding: 1px 4px;
+	border: 0;
+	border-bottom: 1px solid var(--line);
+	border-radius: 0;
+	background: none;
+	text-align: left;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+}
+
+.faults li.done .fault-row {
+	opacity: 0.6;
+}
