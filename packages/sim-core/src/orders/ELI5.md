@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=037a347 -->
+<!-- eli5:generated commit=51af5cc -->
 # Order flow
 
 How a customer order becomes a shipped box: orders arrive, the warehouse system books stock and
@@ -56,8 +56,8 @@ station, the stations system takes over until the picks are done.
 - Orders in `exception` stay there for now; re-picking and the exception station arrive in M5.
 - A robot that faults while carrying a pod keeps its trip until M5's rescue. The WMS adds no
   picks to that trip and books none of that pod's stock meanwhile.
-- The generator makes at most one order per tick, so `ordersPerHour` is refused above
-  `3,600,000 / tickMs`.
+- The generator makes at most one order per tick, so on a sim with a floor `ordersPerHour` is
+  refused above `3,600,000 / tickMs`.
 - Only `+ − × ÷` and `√` are used in the draws, because every JavaScript engine computes those
   identically; that is why `skuSkew` must be a multiple of 0.5.
 - An order that stock can't cover waits as `pending` while later orders are released past it.

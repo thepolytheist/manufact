@@ -172,7 +172,8 @@ export function createSim(options: SimOptions = {}): Sim {
 		commands: [],
 		metrics: createMetrics([])
 	};
-	validateSettings(state.settings, state.clock.tickMs);
+	// Without a floor no systems run, so the order rate can't outpace the tick.
+	validateSettings(state.settings, state.layout ? state.clock.tickMs : undefined);
 	if (state.layout) seedWorld(state.world, state.layout, state.settings, stream(state, 'inventory'), stream(state, 'robots'));
 	state.metrics = createMetrics(rows(state.world.station).flatMap((s) => (s.kind === 'pick' ? [s.id] : [])));
 
@@ -193,7 +194,10 @@ export function createSim(options: SimOptions = {}): Sim {
 		// response to a replayed command, waits for the next.
 		let live = pending.length;
 		while (nextScheduled < scheduled.length && (scheduled[nextScheduled] as CommandRecord).tick === tick) {
-			applyCommand(state, events, (scheduled[nextScheduled++] as CommandRecord).command);
+			// Count a record as replayed only once it applied: a refused one stays at the head, so
+			// replayRemaining never reports a replay complete that skipped a command.
+			applyCommand(state, events, (scheduled[nextScheduled] as CommandRecord).command);
+			nextScheduled++;
 		}
 		// One at a time, so commands not yet applied stay queued if one fails.
 		for (; live > 0 && pending.length > 0; live--) applyCommand(state, events, pending.shift() as SimCommand);

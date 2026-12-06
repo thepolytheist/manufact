@@ -207,7 +207,8 @@ export function runtimeSettingProblem(key: string, value: unknown): string | nul
 /**
  * Throws a RangeError if a full settings object is invalid, including the start-only settings.
  * Given the sim's `tickMs`, it also checks the order rate is one the generator can produce: it
- * makes at most one order per tick, so a higher rate would be silently clipped.
+ * makes at most one order per tick, so a higher rate would be silently clipped. The sim passes
+ * `tickMs` only when it has a floor; without one, no orders are generated.
  */
 export function validateSettings(s: SimSettings, tickMs?: number): void {
 	const positiveInt = (name: string, v: number) => {

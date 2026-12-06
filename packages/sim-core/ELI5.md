@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=037a347 -->
+<!-- eli5:generated commit=51af5cc -->
 # sim-core
 
 The simulation engine: it holds everything that exists in the warehouse and moves it forward
@@ -68,7 +68,8 @@ that explains the state. Passing that
 list back with the run's original options, as `createSim({ seed, tickMs, layout, settings,
 replay })`, re-applies each command at its recorded tick, which is how a run is reproduced. End a replay with `flush()`: it applies commands recorded at the
 last tick (a closing pause, say) without running another tick. `replayRemaining` says how
-much of the log the run has not reached yet.
+much of the log the run has not applied yet. A record the sim refuses (a settings change that
+fails validation) stays unapplied, so a replay that hit one never reads as complete.
 
 **Sim → observers (events):** systems call `events.emit`, and subscribers (later, the worker
 forwarding to the page) see each event as it happens. Events are a record, not state: they
