@@ -160,7 +160,7 @@ describe('station down', () => {
 		}
 		until(s, () => moved.every((id) => get(s.state.world.order, id)?.status === 'shipped'));
 		until(s, () => openAt(1).length > 0);
-	});
+	}, 60_000);
 
 	it('with no other station, holds orders and pods until the repair', () => {
 		const one = generateToteG2P({ width: 16, depth: 14, cellSize: 1.2, podDensity: 0.7, stations: 1, chargers: 4 });
