@@ -8,6 +8,8 @@ import { useApp } from './state/store';
 import { ControlBar } from './ui/ControlBar';
 import { Inspector } from './ui/Inspector';
 import { Messages } from './ui/Messages';
+import { OrderDetail } from './ui/OrderDetail';
+import { OrdersPanel } from './ui/OrdersPanel';
 import { parseScenario } from './ui/scenario';
 
 export function App() {
@@ -31,7 +33,8 @@ export function App() {
 					<CameraRig layout={ready?.world.layout ?? null} bridge={bridge} />
 				</Canvas>
 				<Messages />
-				<Inspector />
+				<OrdersPanel />
+				<Inspector order={(view) => <OrderDetail view={view} tickMs={ready?.tickMs ?? 100} />} />
 			</div>
 		</div>
 	);

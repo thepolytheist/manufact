@@ -261,3 +261,114 @@ th {
 .bins tr.off td {
 	color: var(--warn);
 }
+
+.orders,
+.orders-tab {
+	position: absolute;
+	top: 12px;
+	left: 12px;
+}
+
+.orders {
+	bottom: 12px;
+	width: 430px;
+	display: flex;
+	flex-direction: column;
+	padding: 10px 12px;
+	background: color-mix(in srgb, var(--panel) 94%, transparent);
+	border: 1px solid var(--line);
+	border-radius: 6px;
+}
+
+.orders header {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.orders h2 {
+	margin: 0;
+	font-size: 15px;
+	flex: 1;
+}
+
+.chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin: 8px 0;
+	padding: 0;
+	border: 0;
+}
+
+.chips > * {
+	padding: 1px 7px;
+	border-radius: 10px;
+	font-size: 12px;
+}
+
+.chips .count {
+	opacity: 0.7;
+	font-variant-numeric: tabular-nums;
+}
+
+.order-row {
+	display: grid;
+	grid-template-columns: 62px 78px 52px 70px 70px 1fr;
+	align-items: center;
+	gap: 4px;
+	width: 100%;
+	padding: 0 4px;
+	border: 0;
+	border-bottom: 1px solid var(--line);
+	border-radius: 0;
+	background: none;
+	text-align: left;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+}
+
+.order-row.head {
+	color: var(--muted);
+	padding-bottom: 4px;
+}
+
+.order-row.selected {
+	background: color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+.order-list {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+}
+
+.status {
+	padding: 0 6px;
+	border-radius: 8px;
+	font-size: 11px;
+}
+
+.chip-pending {
+	color: #c9d1d9;
+}
+
+.chip-allocated {
+	color: #8ab4f8;
+}
+
+.chip-picking {
+	color: #f0ad4e;
+}
+
+.chip-packing {
+	color: #b07cc6;
+}
+
+.chip-shipped {
+	color: var(--good);
+}
+
+.chip-exception {
+	color: var(--bad);
+}
