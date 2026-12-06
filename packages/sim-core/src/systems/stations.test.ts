@@ -61,6 +61,21 @@ describe('pick stations', () => {
 		]);
 	});
 
+	it('marks an order picking while its first pick is being made', () => {
+		const sim = quiet({ humanPickMs: 30_000, serviceSpread: 0 });
+		const order = addOrder(sim, [{ skuId: 1, qty: 1 }]);
+		let seen = false;
+		for (let i = 0; i < 36_000 && order.status !== 'packing'; i++) {
+			sim.step();
+			if (order.status === 'picking') seen = true;
+		}
+		expect(seen).toBe(true);
+		const changes = sim.events.ofType('OrderStatusChanged').filter((e) => e.refs[0]?.id === order.id);
+		const picking = changes.find((e) => e.to === 'picking');
+		const packing = changes.find((e) => e.to === 'packing');
+		expect((packing?.tick as number) - (picking?.tick as number)).toBe(300);
+	});
+
 	it('spaces a human station picks by the pick time', () => {
 		const sim = quiet({ serviceSpread: 0, humanPickMs: 5000 });
 		const { sku } = singleBinSku(sim);

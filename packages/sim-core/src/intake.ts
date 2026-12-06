@@ -37,7 +37,7 @@ export function applyCommand(state: SimState, events: EventLog, command: SimComm
 		case 'updateSettings': {
 			// Check the merged result first (e.g. chargeTarget above chargeThreshold), so a bad change records nothing.
 			const next = { ...state.settings, ...cloneJson(command.settings) };
-			validateSettings(next);
+			validateSettings(next, clock.tickMs);
 			Object.assign(state.settings, next);
 			const kin = kinematicsFrom(state.settings);
 			for (const robot of rows(world.robot)) robot.kin = { ...kin };

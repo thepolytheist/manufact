@@ -1,6 +1,6 @@
 import { presetLayout } from '@manufact/layouts';
 import { describe, expect, it } from 'vitest';
-import { createSim, DEFAULT_SETTINGS, oneOrMore, popularity, Rng, rows, serviceMs } from '../index';
+import { createSim, DEFAULT_SETTINGS, drawSkuExcept, oneOrMore, popularity, Rng, rows, serviceMs } from '../index';
 import { drawOrder } from '../systems/orders';
 
 /** Expects `value` within `sigmas` standard deviations of `mean`. */
@@ -48,9 +48,34 @@ describe('order generator', () => {
 	const lines = orders.flatMap((o) => o.lines);
 
 	it('gives orders the configured number of distinct lines on average', () => {
-		// Lines are dropped only when no distinct SKU turns up, which is rare with 200 SKUs.
+		// A line is dropped only when every SKU is already on the order, which can't happen with 200 SKUs.
 		near(lines.length / n, 2.5, Math.sqrt(2.5 * 1.5) / Math.sqrt(n), 5);
 		for (const o of orders) expect(new Set(o.lines.map((l) => l.skuId)).size).toBe(o.lines.length);
+	});
+
+	it('keeps the line count when one SKU dominates', () => {
+		// SKU 1 holds 84% of the weight; redrawing a few times would often fail to find another.
+		const skewed = { ...settings, skus: 3, skuSkew: 3, meanLinesPerOrder: 100, maxLinesPerOrder: 3 };
+		const r = Rng.fromSeed(5);
+		const counts = Array.from({ length: 2000 }, () => drawOrder(r, skewed).lines.length);
+		expect(counts.reduce((a, b) => a + b, 0) / counts.length).toBeGreaterThan(2.9);
+		const all = { ...skewed, maxLinesPerOrder: 10 };
+		for (let i = 0; i < 100; i++) expect(drawOrder(r, all).lines.length).toBeLessThanOrEqual(3);
+	});
+
+	it('draws among unused SKUs in proportion to their weight', () => {
+		const table = popularity(10, 1);
+		const r = Rng.fromSeed(6);
+		const m = 40_000;
+		const hits = new Array(11).fill(0);
+		for (let i = 0; i < m; i++) hits[drawSkuExcept(table, r, new Set([1])) as number]++;
+		expect(hits[1]).toBe(0);
+		const rest = 1 - (table.weights[0] as number);
+		for (const sku of [2, 3, 10]) {
+			const p = (table.weights[sku - 1] as number) / rest;
+			near(hits[sku] / m, p, Math.sqrt((p * (1 - p)) / m));
+		}
+		expect(drawSkuExcept(table, r, new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]))).toBeNull();
 	});
 
 	it('draws SKUs by popularity', () => {

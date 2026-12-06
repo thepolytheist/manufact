@@ -14,7 +14,7 @@
  */
 import { stream } from '../index';
 import type { Robot, Station, Task } from '../model';
-import { applyPick, orderRef } from '../orders/lifecycle';
+import { applyPick, orderRef, setStatus } from '../orders/lifecycle';
 import { serviceMs } from '../orders/sample';
 import { ticksFor } from '../robots/kinematics';
 import { must, rows } from '../store';
@@ -43,7 +43,12 @@ function work(ctx: SystemContext, robot: Robot, task: Task, station: Station): v
 			robot.state = 'idle';
 			return;
 		}
-		if (task.pickDue === null) startNext();
+		if (task.pickDue === null) {
+			startNext();
+			// Service has begun for this pick's order: it is now being picked.
+			const order = must(ctx.state.world.order, pick.orderId);
+			if (order.status === 'allocated') setStatus(ctx, order, 'picking', [{ kind: 'station', id: station.id }]);
+		}
 		if (ctx.now < (task.pickDue as number)) return;
 		task.pickDue = null;
 

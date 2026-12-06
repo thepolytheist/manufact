@@ -1,21 +1,18 @@
 /**
  * Order generator: customer orders arrive as a Poisson process at `ordersPerHour`, approximated
  * by one Bernoulli trial per tick on the 'orders' stream. Each order gets 1 + geometric lines of
- * distinct SKUs drawn by popularity, 1 + geometric units per line, and a priority and cutoff:
- * an `expressShare` of orders are express (priority 1, `expressCutoffMs`).
+ * distinct SKUs drawn by popularity (while any SKU is left), 1 + geometric units per line, and a
+ * priority and cutoff: an `expressShare` of orders are express (priority 1, `expressCutoffMs`).
  */
 import { stream } from '../index';
 import type { OrderLine } from '../model';
-import { drawSku, popularity } from '../orders/popularity';
+import { drawSku, drawSkuExcept, popularity } from '../orders/popularity';
 import { oneOrMore } from '../orders/sample';
 import type { Rng } from '../rng';
 import { ticksFor } from '../robots/kinematics';
 import type { SimSettings } from '../settings';
 import { insert } from '../store';
 import { emit, type SystemContext } from './context';
-
-/** Tries to find a SKU not already on the order before the line is dropped. */
-const DISTINCT_TRIES = 8;
 
 export function generateOrders(ctx: SystemContext): void {
 	const { state } = ctx;
@@ -46,11 +43,14 @@ export function drawOrder(rng: Rng, settings: SimSettings): { express: boolean; 
 	const express = rng.chance(settings.expressShare);
 	const count = oneOrMore(rng, settings.meanLinesPerOrder, settings.maxLinesPerOrder);
 	const lines: OrderLine[] = [];
+	const used = new Set<number>();
 	for (let i = 0; i < count; i++) {
-		let sku = drawSku(table, rng);
-		for (let t = 1; t < DISTINCT_TRIES && lines.some((l) => l.skuId === sku); t++) sku = drawSku(table, rng);
+		// Lines have distinct SKUs: on a repeat, draw again among the SKUs not yet on the order.
+		let sku: number | null = drawSku(table, rng);
+		if (used.has(sku)) sku = drawSkuExcept(table, rng, used);
 		const qty = oneOrMore(rng, settings.meanUnitsPerLine);
-		if (lines.some((l) => l.skuId === sku)) continue;
+		if (sku === null) continue; // every SKU is already on the order
+		used.add(sku);
 		lines.push({ skuId: sku, qty, picked: 0, allocs: [] });
 	}
 	return { express, lines };

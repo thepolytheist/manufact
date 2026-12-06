@@ -26,8 +26,10 @@ function quiet(settings: Partial<SimSettings> = {}): Sim {
 	});
 }
 
+/** Steps until the order has shipped or gone to exception, failing if a sim-hour isn't enough. */
 function untilDone(sim: Sim, order: Order): void {
 	for (let i = 0; i < 360 && order.status !== 'shipped' && order.status !== 'exception'; i++) sim.step(100);
+	expect(['shipped', 'exception']).toContain(order.status);
 }
 
 describe('packing and shipping', () => {
@@ -89,7 +91,16 @@ describe('packing and shipping', () => {
 		const sim = quiet({ packers: 1, packScanMs: 30_000, serviceSpread: 0 });
 		const orders = [1, 2, 3].map((sku) => addOrder(sim, [{ skuId: sku, qty: 1 }]));
 		for (const o of orders) untilDone(sim, o);
-		const scans = sim.events.ofType('PackVerified').map((e) => e.tick);
+		expect(orders.map((o) => o.status)).toEqual(['shipped', 'shipped', 'shipped']);
+		// Totes reach packing in the order their orders turned `packing` (the conveyor time is fixed).
+		const arrivals = sim.events
+			.ofType('OrderStatusChanged')
+			.filter((e) => e.to === 'packing')
+			.map((e) => e.refs[0]?.id);
+		const verified = sim.events.ofType('PackVerified');
+		expect(verified).toHaveLength(3);
+		expect(verified.map((e) => e.refs.find((r) => r.kind === 'order')?.id)).toEqual(arrivals);
+		const scans = verified.map((e) => e.tick);
 		for (let i = 1; i < scans.length; i++) expect((scans[i] as number) - (scans[i - 1] as number)).toBeGreaterThanOrEqual(300);
 	});
 });

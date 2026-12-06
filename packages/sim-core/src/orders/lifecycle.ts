@@ -3,7 +3,8 @@
  *
  *   pending → allocated → picking → packing → shipped, or → exception from packing.
  *
- * Every status change is evented. A pick moves units out of a bin and into the order's tote.
+ * Every status change is evented. An order turns `picking` when a station starts its first pick,
+ * and `packing` once its last pick is made. A pick moves units out of a bin and into the tote.
  */
 import type { EntityRef, Order, OrderStatus, Pick, Task, Tote } from '../model';
 import { ticksFor } from '../robots/kinematics';
@@ -53,7 +54,6 @@ export function applyPick(ctx: SystemContext, task: Task, pick: Pick, taken: num
 	const station: EntityRef = { kind: 'station', id: task.stationId as number };
 	emit(ctx, 'ItemPicked', [orderRef(order), toteRef(tote), { kind: 'pod', id: pod.id }, station], { skuId: sku.id, qty: units });
 
-	if (order.status === 'allocated') setStatus(ctx, order, 'picking', [station]);
 	if (fullyPicked(order)) {
 		tote.status = 'conveyor';
 		tote.dueTick = ctx.now + ticksFor(settings.conveyorMs, clock.tickMs);

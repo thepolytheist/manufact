@@ -22,6 +22,15 @@ import { emit, type SystemContext, taskRef } from './context';
 /** Phases in which a trip still takes on picks: until it leaves the station. */
 const TAKES_PICKS: ReadonlySet<TaskPhase> = new Set<TaskPhase>(['toPod', 'lift', 'toStation', 'atStation']);
 
+/** True if the trip's robot has faulted: the trip still owns its pod but won't move until rescued (M5). */
+function stalled(world: World, trip: Task): boolean {
+	const robot = trip.robotId === null ? undefined : world.robot.rows[trip.robotId];
+	return robot?.state === 'faulted';
+}
+
+/** True if the trip can still take on picks: it hasn't left its station and its robot can carry on. */
+const takesPicks = (world: World, trip: Task): boolean => TAKES_PICKS.has(trip.phase) && !stalled(world, trip);
+
 export function wms(ctx: SystemContext): void {
 	release(ctx);
 	schedule(ctx);
@@ -69,7 +78,14 @@ function release(ctx: SystemContext): void {
 	);
 	const index = skuIndex(world);
 	const trips = tripsByPod(world);
-	const stock = (skuId: number) => (index.get(skuId) ?? []).map((id) => must(world.inventory, id)).filter((r) => available(r) > 0);
+	// Pods with no trip yet that orders released this tick have booked, and their station:
+	// schedule() will send one trip there, so later orders can ride along.
+	const planned = new Map<number, number>();
+	const usable = (r: InventoryRecord) => {
+		const trip = trips.get(r.podId);
+		return available(r) > 0 && !(trip && stalled(world, trip));
+	};
+	const stock = (skuId: number) => (index.get(skuId) ?? []).map((id) => must(world.inventory, id)).filter(usable);
 
 	for (const order of pending) {
 		const free = stations.filter((s) => (open.get(s.id) as number) < settings.slotsPerStation);
@@ -79,7 +95,8 @@ function release(ctx: SystemContext): void {
 
 		const bound = (r: InventoryRecord, s: Station) => {
 			const trip = trips.get(r.podId);
-			return trip !== undefined && trip.stationId === s.id && TAKES_PICKS.has(trip.phase);
+			if (trip === undefined) return planned.get(r.podId) === s.id;
+			return trip.stationId === s.id && takesPicks(world, trip);
 		};
 		const covered = (s: Station) => lineStock.filter((recs) => recs.some((r) => bound(r, s))).length;
 		const station = free.reduce((best, s) => {
@@ -103,6 +120,7 @@ function release(ctx: SystemContext): void {
 				if (need <= 0) break;
 				const qty = Math.min(need, available(r));
 				r.reserved += qty;
+				if (!trips.has(r.podId) && !planned.has(r.podId)) planned.set(r.podId, station.id);
 				line.allocs.push({ inventoryId: r.id, qty, scheduled: false });
 				need -= qty;
 			}
@@ -129,7 +147,7 @@ function schedule(ctx: SystemContext): void {
 				const pick = { orderId: order.id, line: li, inventoryId: record.id, qty: alloc.qty, done: false };
 				const trip = trips.get(record.podId);
 				if (trip) {
-					if (trip.stationId === order.stationId && TAKES_PICKS.has(trip.phase)) {
+					if (trip.stationId === order.stationId && takesPicks(world, trip)) {
 						trip.picks.push(pick);
 						alloc.scheduled = true;
 					}

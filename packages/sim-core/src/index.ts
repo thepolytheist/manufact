@@ -172,7 +172,7 @@ export function createSim(options: SimOptions = {}): Sim {
 		commands: [],
 		metrics: createMetrics([])
 	};
-	validateSettings(state.settings);
+	validateSettings(state.settings, state.clock.tickMs);
 	if (state.layout) seedWorld(state.world, state.layout, state.settings, stream(state, 'inventory'), stream(state, 'robots'));
 	state.metrics = createMetrics(rows(state.world.station).flatMap((s) => (s.kind === 'pick' ? [s.id] : [])));
 

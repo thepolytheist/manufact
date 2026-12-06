@@ -34,7 +34,7 @@ describe('WMS', () => {
 		sim.step();
 		expect(order.status).toBe('allocated');
 		expect(order.toteId).not.toBeNull();
-		for (let i = 0; i < 100 && order.status === 'allocated'; i++) sim.step(100);
+		for (let i = 0; i < 100 && (order.status === 'allocated' || order.status === 'picking'); i++) sim.step(100);
 		const changes = sim.events
 			.ofType('OrderStatusChanged')
 			.filter((e) => e.refs[0]?.id === order.id)
@@ -56,6 +56,58 @@ describe('WMS', () => {
 		expect(trips[0]?.podId).toBe(record.podId);
 		expect(trips[0]?.picks.map((p) => p.orderId)).toEqual([first.id, second.id]);
 		expect(record.reserved).toBe(2);
+	});
+
+	it('batches orders released in the same tick onto one pod visit', () => {
+		const sim = createSim({ seed: 3, layout, settings: { ordersPerHour: 0 } });
+		const { sku, record } = singleBinSku(sim);
+		const first = addOrder(sim, [{ skuId: sku, qty: 1 }]);
+		const second = addOrder(sim, [{ skuId: sku, qty: 1 }]);
+		sim.step();
+		expect(first.stationId).not.toBeNull();
+		expect(second.stationId).toBe(first.stationId);
+		const trips = rows(sim.state.world.task).filter((t) => t.kind === 'fetchPod');
+		expect(trips).toHaveLength(1);
+		expect(trips[0]?.podId).toBe(record.podId);
+		expect(trips[0]?.picks.map((p) => p.orderId)).toEqual([first.id, second.id]);
+	});
+
+	describe('a trip whose robot has faulted', () => {
+		/** Releases an order for `sku`, lets its robot set off, then faults the robot. */
+		function stallTrip(sim: Sim, sku: number) {
+			const order = addOrder(sim, [{ skuId: sku, qty: 1 }]);
+			sim.step();
+			const trip = rows(sim.state.world.task).find((t) => t.kind === 'fetchPod' && t.picks.some((p) => p.orderId === order.id));
+			expect(trip).toBeDefined();
+			for (let i = 0; i < 200 && trip?.robotId === null; i++) sim.step();
+			const robot = sim.state.world.robot.rows[trip?.robotId as number]!;
+			// As a depleted battery leaves it: stopped where it is, with no plan.
+			robot.state = 'faulted';
+			robot.plan = null;
+			return trip!;
+		}
+
+		it('takes no new picks and its pod stock is not booked', () => {
+			const sim = createSim({ seed: 3, layout, settings: { ordersPerHour: 0 } });
+			const { sku } = singleBinSku(sim);
+			const trip = stallTrip(sim, sku);
+			const later = addOrder(sim, [{ skuId: sku, qty: 1 }]);
+			sim.step(10);
+			expect(later.status).toBe('pending');
+			expect(trip.picks).toHaveLength(1);
+		});
+
+		it('leaves later orders to book stock on other pods', () => {
+			const sim = createSim({ seed: 3, layout, settings: { ordersPerHour: 0 } });
+			const records = rows(sim.state.world.inventory).filter((r) => r.skuId === 1);
+			expect(new Set(records.map((r) => r.podId)).size).toBeGreaterThan(1);
+			const trip = stallTrip(sim, 1);
+			const later = addOrder(sim, [{ skuId: 1, qty: 1 }]);
+			sim.step(10);
+			expect(later.status).not.toBe('pending');
+			expect(later.lines[0]?.allocs.every((a) => sim.state.world.inventory.rows[a.inventoryId]?.podId !== trip.podId)).toBe(true);
+			expect(trip.picks).toHaveLength(1);
+		});
 	});
 
 	it('lets later orders pass one that stock can not cover', () => {

@@ -26,7 +26,8 @@ export interface EventPayloads {
 	PackVerified: { ok: boolean; reason: string | null };
 	TaskCreated: { kind: TaskKind };
 	TaskAssigned: { kind: TaskKind };
-	TaskCompleted: { kind: TaskKind };
+	/** `picks` is how many picks the trip made: 0 for anything but a pod trip. */
+	TaskCompleted: { kind: TaskKind; picks: number };
 	/** A robot gave a task back unfinished, e.g. to go and charge. */
 	TaskReleased: { kind: TaskKind; reason: string };
 	PodLifted: Record<string, never>;
@@ -43,7 +44,8 @@ export interface EventPayloads {
 	/** A robotic arm failed to grasp an item; it retries until it runs out of attempts. */
 	GraspFailed: { attempt: number };
 	/** Placeholder inbound: an empty bin was refilled. */
-	BinRestocked: { inventoryId: number; qty: number };
+	/** `qty` units went into the bin; `recounted` if the record was also set to the bin's count. */
+	BinRestocked: { inventoryId: number; qty: number; recounted: boolean };
 }
 
 export type EventType = keyof EventPayloads;

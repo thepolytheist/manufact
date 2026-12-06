@@ -3,8 +3,10 @@
  * sells most). Weight of rank r is 1 / r^s.
  *
  * Only + − × ÷ and √ are used, which every JavaScript engine computes identically, so the table
- * is the same everywhere; `Math.pow` and `Math.log` carry no such guarantee. That is why `s`
- * must be a multiple of 0.5: r^s is then whole powers of r times √r at most.
+ * is the same everywhere: ECMA-262 defines `Math.sqrt` as the correctly rounded square root, as
+ * IEEE 754 does, while `Math.pow`, `Math.log` and `Math.exp` are only "implementation-
+ * approximated". That is why `s` must be a multiple of 0.5: r^s is then whole powers of r times
+ * √r at most.
  */
 import type { Rng } from '../rng';
 
@@ -69,4 +71,29 @@ export function drawSku(table: Popularity, rng: Rng): number {
 		else lo = mid + 1;
 	}
 	return lo + 1;
+}
+
+/**
+ * Draws a SKU id by popularity among those not in `used`, with one draw from `rng`: the same
+ * distribution as redrawing until an unused SKU comes up. Returns null if every SKU is used.
+ * It walks the whole catalog, so call it only after a plain `drawSku` hit a used SKU.
+ */
+export function drawSkuExcept(table: Popularity, rng: Rng, used: ReadonlySet<number>): number | null {
+	const w = table.weights;
+	let total = 0;
+	let last: number | null = null;
+	for (let i = 0; i < w.length; i++) {
+		if (used.has(i + 1)) continue;
+		total += w[i] as number;
+		last = i + 1;
+	}
+	if (last === null) return null;
+	const target = rng.float() * total;
+	let run = 0;
+	for (let i = 0; i < w.length; i++) {
+		if (used.has(i + 1)) continue;
+		run += w[i] as number;
+		if (target < run) return i + 1;
+	}
+	return last;
 }

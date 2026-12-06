@@ -223,6 +223,18 @@ describe('runtime settings', () => {
 		expect(sim.state.commands).toEqual([]);
 	});
 
+	it('refuses an order rate above one order per tick, at creation and at runtime', () => {
+		expect(() => createSim({ tickMs: 100, settings: { ordersPerHour: 40_000 } })).toThrow(/at most 36000/);
+		expect(() => createSim({ tickMs: 50, settings: { ordersPerHour: 40_000 } })).not.toThrow();
+		const sim = createSim({ tickMs: 100 });
+		sim.enqueue({ type: 'updateSettings', settings: { ordersPerHour: 40_000 } });
+		expect(() => sim.step()).toThrow(/ordersPerHour/);
+		expect(sim.state.commands).toEqual([]);
+		sim.enqueue({ type: 'updateSettings', settings: { ordersPerHour: 36_000 } });
+		sim.step();
+		expect(sim.state.settings.ordersPerHour).toBe(36_000);
+	});
+
 	it('checks settings when the sim is created', () => {
 		expect(() => createSim({ settings: { accel: -1 } })).toThrow(RangeError);
 	});

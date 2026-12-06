@@ -56,7 +56,7 @@ export function completeTask(ctx: SystemContext, robot: Robot, task: Task): void
 	remove(ctx.state.world.task, task.id);
 	robot.taskId = null;
 	robot.state = 'idle';
-	emit(ctx, 'TaskCompleted', [taskRef(task), robotRef(robot)], { kind: task.kind });
+	emit(ctx, 'TaskCompleted', [taskRef(task), robotRef(robot)], { kind: task.kind, picks: task.picks.length });
 }
 
 /** Drops a robot's task without finishing it: back to the pool if it is real work, gone if it was park or yield. */

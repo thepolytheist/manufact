@@ -23,8 +23,9 @@ export interface Metrics {
 	/** Picks made (each an order line's units from one bin) and the units in them. */
 	picks: number;
 	unitsPicked: number;
-	/** Pod trips completed: lifted, presented, put back. */
+	/** Pod trips completed (lifted, presented, put back), and the picks those trips made. */
 	podVisits: number;
+	visitPicks: number;
 	/** Order cycle time, creation to shipping, in ticks; plus counts per minute of cycle time. */
 	cycleSum: number;
 	cycleMax: number;
@@ -49,6 +50,7 @@ export function createMetrics(pickStationIds: readonly number[]): Metrics {
 		picks: 0,
 		unitsPicked: 0,
 		podVisits: 0,
+		visitPicks: 0,
 		cycleSum: 0,
 		cycleMax: 0,
 		cycleBuckets: new Array(CYCLE_BUCKETS + 1).fill(0),
@@ -109,7 +111,10 @@ export function recordMetrics(ctx: SystemContext, events: readonly SimEvent[]): 
 				if (e.to === 'exception') m.ordersException++;
 				break;
 			case 'TaskCompleted':
-				if (e.kind === 'fetchPod') m.podVisits++;
+				if (e.kind === 'fetchPod') {
+					m.podVisits++;
+					m.visitPicks += e.picks;
+				}
 				break;
 		}
 	}
@@ -137,8 +142,10 @@ export interface MetricsSummary {
 	ordersLate: number;
 	ordersException: number;
 	/**
-	 * Orders shipped and picks made over the last hour, or the run so far if shorter. Orders ship in
-	 * carrier batches, so `ordersPerHour` moves in steps; `linesPerHour` is the smoother measure.
+	 * Hourly rates of orders shipped and picks made over the last hour, or the run so far if shorter.
+	 * Counts are kept per minute, so the window is the current minute so far plus the 59 before it,
+	 * and a minute leaves it whole. Orders ship in carrier batches, so `ordersPerHour` moves in
+	 * steps; `linesPerHour` is the smoother measure.
 	 */
 	ordersPerHour: number;
 	linesPerHour: number;
@@ -150,7 +157,7 @@ export interface MetricsSummary {
 	chargingShare: number;
 	/** Share of pick-station time with no pod being worked on, over all pick stations. */
 	stationIdleShare: number;
-	/** Picks per completed pod visit: above 1 means pods serve several lines or orders per trip. */
+	/** Picks per completed pod visit, counting only trips that are done: above 1 means pods serve several lines or orders per trip. */
 	picksPerVisit: number;
 	/** Mean time from a fault to its clearing, in minutes; null until a fault has cleared. */
 	faultMttrMinutes: number | null;
@@ -172,7 +179,10 @@ export function metricsSummary(state: SimState): MetricsSummary {
 			picks += m.windowPicks[i] as number;
 		}
 	}
-	const windowHours = Math.min(1, toMinutes(tick) / 60) || 1;
+	// The window holds the current minute so far and the 59 whole minutes before it, so the rates
+	// are over that span (or the run so far, if shorter), not over a full hour.
+	const spanMinutes = toMinutes(tick) - Math.max(0, now - (WINDOW - 1));
+	const windowHours = spanMinutes / 60 || 1;
 
 	const percentile = (p: number) => {
 		const target = Math.ceil(p * m.ordersShipped);
@@ -209,7 +219,7 @@ export function metricsSummary(state: SimState): MetricsSummary {
 		robotUtilization: robotTotal === 0 ? 0 : round(m.robotTicks.working / robotTotal, 3),
 		chargingShare: robotTotal === 0 ? 0 : round(m.robotTicks.charging / robotTotal, 3),
 		stationIdleShare: stationTotal === 0 ? 0 : round(stations.reduce((a, b) => a + b, 0) / stationTotal, 3),
-		picksPerVisit: m.podVisits === 0 ? 0 : round(m.picks / m.podVisits),
+		picksPerVisit: m.podVisits === 0 ? 0 : round(m.visitPicks / m.podVisits),
 		faultMttrMinutes:
 			cleared.length === 0
 				? null

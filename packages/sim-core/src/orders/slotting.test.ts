@@ -96,6 +96,19 @@ describe('restocking', () => {
 		expect(bin.qty).toBe(FULL_BIN_QTY);
 		expect(record.qty).toBe(FULL_BIN_QTY);
 		expect(sim.events.ofType('BinRestocked')).toHaveLength(1);
+		expect(sim.events.ofType('BinRestocked')[0]?.recounted).toBe(false);
+	});
+
+	it('recounts a bin that is full while its record says empty, once', () => {
+		const { sim, record, bin } = emptyFirstBin();
+		bin.qty = FULL_BIN_QTY; // e.g. grasps failed: the record was debited, the bin wasn't
+		sim.step(610);
+		expect(record.qty).toBe(FULL_BIN_QTY);
+		expect(bin.qty).toBe(FULL_BIN_QTY);
+		sim.step(36_000);
+		const events = sim.events.ofType('BinRestocked');
+		expect(events).toHaveLength(1);
+		expect(events[0]).toMatchObject({ inventoryId: record.id, qty: 0, recounted: true });
 	});
 
 	it('waits while the pod is away from home', () => {

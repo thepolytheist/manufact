@@ -18,7 +18,9 @@ describe('metrics', () => {
 		expect(m.ordersCreated).toBe(sim.events.ofType('OrderCreated').length);
 		expect(m.ordersShipped).toBe(sim.events.ofType('OrderShipped').length);
 		expect(m.picks).toBe(sim.events.ofType('ItemPicked').length);
-		expect(m.podVisits).toBe(sim.events.ofType('TaskCompleted').filter((e) => e.kind === 'fetchPod').length);
+		const visits = sim.events.ofType('TaskCompleted').filter((e) => e.kind === 'fetchPod');
+		expect(m.podVisits).toBe(visits.length);
+		expect(m.visitPicks).toBe(visits.reduce((n, e) => n + e.picks, 0));
 		expect(m.cycleBuckets.reduce((a, b) => a + b, 0)).toBe(m.ordersShipped);
 	});
 
@@ -56,6 +58,34 @@ describe('metrics', () => {
 		idle.step(2 * 36_000);
 		expect(metricsSummary(idle.state).linesPerHour).toBe(0);
 		expect(metricsSummary(idle.state).ordersCreated).toBe(idle.state.metrics.ordersCreated);
+	});
+
+	it('rates the window over the span it holds, dropping a minute once it is an hour old', () => {
+		const s = createSim({ seed: 1, settings: { ordersPerHour: 0 } });
+		const m = s.state.metrics;
+		// 5 picks and 2 shipped orders in minute 0; 59 picks and 59 orders in minute 1.
+		m.windowMinute[0] = 0;
+		m.windowPicks[0] = 5;
+		m.windowOrders[0] = 2;
+		m.windowMinute[1] = 1;
+		m.windowPicks[1] = 59;
+		m.windowOrders[1] = 59;
+		s.state.clock.tick = 35_999; // 59:59.9: both minutes, over the run so far
+		expect(metricsSummary(s.state).linesPerHour).toBe(64);
+		expect(metricsSummary(s.state).ordersPerHour).toBe(61);
+		s.state.clock.tick = 36_000; // 60:00: minute 0 has left; minute 1 to now is 59 minutes
+		expect(metricsSummary(s.state).linesPerHour).toBe(60);
+		expect(metricsSummary(s.state).ordersPerHour).toBe(60);
+	});
+
+	it('counts pod reuse only over trips that are done', () => {
+		const s = createSim({ seed: 1, settings: { ordersPerHour: 0 } });
+		const m = s.state.metrics;
+		// One finished single-pick trip, and a second trip that has picked but not yet returned.
+		m.podVisits = 1;
+		m.visitPicks = 1;
+		m.picks = 2;
+		expect(metricsSummary(s.state).picksPerVisit).toBe(1);
 	});
 
 	it('takes cycle-time percentiles from the minute buckets', () => {

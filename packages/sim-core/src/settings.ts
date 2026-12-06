@@ -204,8 +204,12 @@ export function runtimeSettingProblem(key: string, value: unknown): string | nul
 	return ok ? null : `must be a ${whole ? 'whole number' : 'number'} in ${minInclusive ? '[' : '('}${min}, ${max}]`;
 }
 
-/** Throws a RangeError if a full settings object is invalid, including the start-only settings. */
-export function validateSettings(s: SimSettings): void {
+/**
+ * Throws a RangeError if a full settings object is invalid, including the start-only settings.
+ * Given the sim's `tickMs`, it also checks the order rate is one the generator can produce: it
+ * makes at most one order per tick, so a higher rate would be silently clipped.
+ */
+export function validateSettings(s: SimSettings, tickMs?: number): void {
 	const positiveInt = (name: string, v: number) => {
 		if (!Number.isInteger(v) || v < 1) throw new RangeError(`${name} must be a positive integer, got ${v}`);
 	};
@@ -220,5 +224,10 @@ export function validateSettings(s: SimSettings): void {
 	}
 	if (s.chargeTarget <= s.chargeThreshold) {
 		throw new RangeError(`chargeTarget (${s.chargeTarget}) must be above chargeThreshold (${s.chargeThreshold})`);
+	}
+	if (tickMs !== undefined && s.ordersPerHour * tickMs > 3_600_000) {
+		throw new RangeError(
+			`ordersPerHour ${s.ordersPerHour} is more than one order per ${tickMs} ms tick; at most ${Math.floor(3_600_000 / tickMs)}`
+		);
 	}
 }
