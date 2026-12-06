@@ -182,6 +182,18 @@ describe('command intake', () => {
 		]);
 		expect(sim.events.timeline({ kind: 'robot', id: 2 }).map((e) => e.type)).toEqual(['FaultInjected']);
 	});
+
+	it('records a command before emitting the events it causes', () => {
+		const sim = createSim({ layout });
+		const seen: { type: string; logged: string[] }[] = [];
+		sim.events.subscribe((e) => seen.push({ type: e.type, logged: sim.state.commands.map((r) => r.command.type) }));
+		sim.enqueue({ type: 'injectFault', fault: 'robotStall', target: { kind: 'robot', id: 2 } });
+		sim.step();
+		expect(seen).toEqual([
+			{ type: 'CommandApplied', logged: ['injectFault'] },
+			{ type: 'FaultInjected', logged: ['injectFault'] }
+		]);
+	});
 });
 
 describe('replay', () => {

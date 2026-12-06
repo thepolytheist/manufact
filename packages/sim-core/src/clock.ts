@@ -42,6 +42,14 @@ export function assertTicks(ticks: number): void {
 	if (!Number.isSafeInteger(ticks) || ticks < 0) throw new RangeError(`ticks must be a non-negative safe integer, got ${ticks}`);
 }
 
+/**
+ * Most ticks one `advance` call runs. A huge frame time, or a tiny `tickMs`, could otherwise ask
+ * for billions of ticks (or overflow the budget to Infinity) and hang the caller. When a call hits
+ * the bound, the rest of its time is dropped, not carried, the way a game skips the time a
+ * backgrounded tab was away: the next frame starts fresh.
+ */
+export const MAX_TICKS_PER_ADVANCE = 100_000;
+
 /** Relative slack when deciding whether banked time covers a tick, so 0.3 ms at 0.1 ms/tick is 3 ticks, not 2. */
 const TICK_EPSILON = 1e-9;
 
@@ -80,9 +88,7 @@ export class TickPacer {
 	/** True if the remaining frame time pays for one more tick at the clock's current speed. */
 	take(clock: ClockState): boolean {
 		if (clock.paused) {
-			this.stretch = null;
-			this.carryMs = 0;
-			this.wallMs = 0;
+			this.drop();
 			return false;
 		}
 		if (this.stretch && (this.stretch.speed !== clock.speed || this.stretch.tickMs !== clock.tickMs)) this.closeStretch();
@@ -99,6 +105,13 @@ export class TickPacer {
 		this.wallMs = 0;
 		this.stretch = null;
 		return false;
+	}
+
+	/** Forgets all banked time, e.g. when `advance` stops at `MAX_TICKS_PER_ADVANCE`. */
+	drop(): void {
+		this.stretch = null;
+		this.carryMs = 0;
+		this.wallMs = 0;
 	}
 
 	/** Speed changed mid-frame: turn what the stretch has left back into wall time at its own speed. */

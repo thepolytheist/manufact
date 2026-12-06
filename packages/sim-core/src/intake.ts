@@ -13,8 +13,14 @@ export function assertCommand(command: unknown): asserts command is SimCommand {
 	if (!isSimCommand(command)) throw new RangeError(`not a valid command: ${JSON.stringify(command)}`);
 }
 
+/**
+ * Applies `command` in three phases: change the state (a command that throws here is never
+ * recorded), record it, then emit `CommandApplied` and the events it caused. So any subscriber,
+ * even one reacting to a command's effects, sees a command log that reproduces the state.
+ */
 export function applyCommand(state: SimState, events: EventLog, command: SimCommand): CommandRecord {
 	const { clock, world } = state;
+	const effects: (() => void)[] = [];
 	switch (command.type) {
 		case 'pause':
 			clock.paused = true;
@@ -39,12 +45,13 @@ export function applyCommand(state: SimState, events: EventLog, command: SimComm
 		case 'injectFault': {
 			const fault = insert(world.fault, { type: command.fault, target: command.target, startTick: clock.tick, clearedTick: null });
 			const refs = [{ kind: 'fault' as const, id: fault.id }, ...(command.target ? [command.target] : [])];
-			events.emit(clock.tick, 'FaultInjected', refs, { fault: command.fault });
+			effects.push(() => events.emit(clock.tick, 'FaultInjected', refs, { fault: command.fault }));
 			break;
 		}
 	}
 	const record: CommandRecord = { tick: clock.tick, seq: state.commands.length, command: cloneJson(command) };
 	state.commands.push(record);
 	events.emit(clock.tick, 'CommandApplied', [], { command: record.command });
+	for (const emit of effects) emit();
 	return record;
 }

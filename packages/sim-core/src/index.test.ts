@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createSim, DEFAULT_TICK_MS, MAX_SPEED, Rng, stream } from './index';
+import { createSim, DEFAULT_TICK_MS, MAX_SPEED, MAX_TICKS_PER_ADVANCE, Rng, stream } from './index';
 
 describe('createSim', () => {
 	it('starts at tick 0', () => {
@@ -72,9 +72,26 @@ describe('pacing edge cases', () => {
 		split.setSpeed(3);
 		split.flush();
 		let ticks = 0;
-		for (let i = 0; i < 3600; i++) ticks += split.advance(1000);
-		expect(ticks).toBe(108_000);
-		expect(once.advance(3_600_000)).toBe(108_000);
+		// 3333 s at speed 3 is 99,990 ticks: as long a single frame as the per-call bound allows.
+		for (let i = 0; i < 3333; i++) ticks += split.advance(1000);
+		expect(ticks).toBe(99_990);
+		expect(once.advance(3_333_000)).toBe(99_990);
+	});
+
+	it('bounds the ticks one advance call runs and drops the rest of the frame', () => {
+		const sim = createSim();
+		sim.setSpeed(MAX_SPEED);
+		sim.flush();
+		expect(sim.advance(1e308)).toBe(MAX_TICKS_PER_ADVANCE);
+		expect(sim.state.clock.tick).toBe(MAX_TICKS_PER_ADVANCE);
+		// Nothing carried over: the next frame is an ordinary one.
+		expect(sim.advance(100)).toBe(1000);
+	});
+
+	it('bounds the ticks for a tiny tick length', () => {
+		const sim = createSim({ tickMs: 1e-9 });
+		expect(sim.advance(1000)).toBe(MAX_TICKS_PER_ADVANCE);
+		expect(sim.advance(0)).toBe(0);
 	});
 
 	it('caps speed, so a frame always ends', () => {

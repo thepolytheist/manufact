@@ -3,7 +3,7 @@
  * the same seed and command log must always produce the same state.
  */
 import type { Layout } from '@manufact/layouts';
-import { assertTicks, type ClockState, createClock, DEFAULT_TICK_MS, TickPacer } from './clock';
+import { assertTicks, type ClockState, createClock, DEFAULT_TICK_MS, MAX_TICKS_PER_ADVANCE, TickPacer } from './clock';
 import type { CommandRecord, SimCommand } from './commands';
 import { EventLog } from './events';
 import { hashValue } from './hash';
@@ -61,6 +61,7 @@ export interface Sim {
 	/**
 	 * Advance by however many ticks `wallMs` of real time covers at the current speed. A pause or
 	 * speed change applied at a boundary along the way affects the rest of the frame. Returns the ticks run.
+	 * One call runs at most `MAX_TICKS_PER_ADVANCE` ticks; past that, the frame's remaining time is dropped.
 	 */
 	advance(wallMs: number): number;
 	/**
@@ -212,7 +213,12 @@ export function createSim(options: SimOptions = {}): Sim {
 					applyCommands();
 					if (!pacer.take(state.clock)) return ticks;
 					runTick();
-					ticks++;
+					if (++ticks === MAX_TICKS_PER_ADVANCE) {
+						// Bounded work per call; the rest of this frame's time is dropped.
+						applyCommands();
+						pacer.drop();
+						return ticks;
+					}
 				}
 			});
 		},
