@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=a687d24 -->
+<!-- eli5:generated commit=ad0c9b8 -->
 # Manufact
 
 Manufact is a 3D emulator of an automated warehouse: robots carry shelf pods to pick stations
@@ -11,7 +11,8 @@ orders arrive and are picked, packed and shipped while robots fetch pods, avoid 
 recharge; a warehouse floor generator; a headless runner; and a 3D browser app that runs the
 engine in a Web Worker and lets you watch and inspect it, and break things: robots, pods,
 stations and items can fault, technicians walk out to fix them and a problem-solve desk sorts
-out wrong totes. The settings panel and replay controls arrive in later milestones (see
+out wrong totes. A settings panel changes the run, scenarios save to and load from files, and
+a metrics dashboard charts the run and exports it as CSV. Replay controls arrive in M7 (see
 `docs/roadmap.md`).
 
 - [`packages/sim-core`](packages/sim-core/ELI5.md) is the engine. It owns the warehouse
@@ -22,7 +23,9 @@ out wrong totes. The settings panel and replay controls arrive in later mileston
 - [`packages/layouts`](packages/layouts/ELI5.md) draws the warehouse floor and its one-way
   lanes. sim-core builds the world from it and plans routes along it.
 - `packages/protocol` holds the messages the browser page and the simulation worker
-  exchange, and the helpers both sides use to read pose frames.
+  exchange, the helpers both sides use to read pose frames, and the **scenario**: the file
+  format that describes a run (seed, floor, settings), its checks, and the built-in scenarios.
+  The web app and the headless runner both build a run from a scenario the same way.
 - `tools/headless` runs the engine in Node for CI and benchmarks.
 - [`apps/web`](apps/web/ELI5.md) is the browser app: the worker that runs the engine, the 3D
   scene, and the control, inspector, orders and faults panels.
@@ -39,14 +42,16 @@ input) change it tick by tick, and events report what happened.
   lowest battery seen, robots that ran flat, and metrics such as orders shipped, throughput,
   cycle time, open and resolved faults and their mean repair time), ending in a state hash.
   `--robots` and `--orders-per-hour` override the preset's settings, for the large-floor
-  benchmark.
+  benchmark; `--scenario file.json` runs a scenario exported from the app instead.
 - `e2e/` and `playwright.config.ts`: `pnpm e2e` builds the app and checks in Chromium that it
-  loads, the sim clock runs, clicking a robot opens its inspector, and a fault injected from
-  it shows in the faults panel.
+  loads, the sim clock runs, clicking a robot opens its inspector, a fault injected from it
+  shows in the faults panel, settings apply and restart from the settings panel, a scenario
+  exports and imports back, and the metrics dashboard draws a chart and exports a CSV.
 - `test/`: repo-wide checks. One makes sure every workspace package follows the naming,
   tsconfig and has-a-test rules. One runs the same simulated hour twice and compares hashes.
   Its command log includes injected and resolved faults and background robot faults. Another
-  pins down what the determinism lint rules catch. The rest drive the warehouse: a
+  pins down what the determinism lint rules catch. One saves each built-in scenario to text,
+  reads it back and checks the run gives the same hash. The rest drive the warehouse: a
   two-hour order run that ships orders and accounts for every unit of stock, a 5-hour charging
   run on a busy floor, and property tests that no two robots ever collide or stay stuck, with
   and without faults.
@@ -64,9 +69,10 @@ input) change it tick by tick, and events report what happened.
 
 **UI ↔ simulation worker (`packages/protocol`):** the page sends commands; the worker
 answers with pose frames about 30 times a second and, less often, order, station and fault
-changes, technicians, dropped pods, metrics, the selected entity's view and overlays. Sim commands are defined in sim-core and
-re-exported by protocol, which adds the runner controls (`load`, `step`, `select`,
-`overlays`) that steer the worker's loop and are not recorded. `isCommand` and
+changes, technicians, dropped pods, metrics and new per-minute samples, the selected entity's
+view, overlays, the run's current scenario and CSV exports. Sim commands are defined in
+sim-core and re-exported by protocol, which adds the runner controls (`load`, `step`,
+`select`, `overlays`, `export`) that steer the worker's loop and are not recorded. `isCommand` and
 `isWorkerMessage` check messages on arrival. The [apps/web guide](apps/web/ELI5.md) has the
 details.
 
@@ -76,3 +82,7 @@ details.
   hash, or replays and bug reports stop working. Lint rules enforce this in sim-core (see
   `biome.json`'s sim-core override); `test/determinism-guard.test.ts` checks the rules.
 - `test/` uses Node APIs freely; only `packages/sim-core/src` is restricted.
+- Value ranges live in one place: sim-core's settings checks and layouts' floor checks. The
+  scenario schema in protocol calls them rather than repeating the numbers, so the settings
+  panel, the URL, imported files and the headless runner all refuse the same things with the
+  same messages.

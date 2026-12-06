@@ -1,16 +1,16 @@
-<!-- eli5:generated commit=5972a7b -->
+<!-- eli5:generated commit=ad0c9b8 -->
 # apps/web
 
 The browser app: it runs the simulation in a Web Worker and draws the warehouse in 3D, with
-controls for the clock, panels to inspect anything you click, an orders table, a faults panel
-and overlays.
+controls for the clock, panels to inspect anything you click, an orders table, a faults panel,
+overlays, a settings panel with scenario files, and a metrics dashboard with CSV export.
 
 ## Where it fits
 
 - Up one level: [project overview](../../ELI5.md).
 - Runs [sim-core](../../packages/sim-core/ELI5.md) inside a Web Worker, so a busy floor
-  never freezes the page. It builds the world from a [layouts](../../packages/layouts/ELI5.md)
-  preset.
+  never freezes the page. It builds the run from a scenario (`packages/protocol`): a seed,
+  a [layouts](../../packages/layouts/ELI5.md) floor and settings.
 - Talks to that worker only through the message types in `packages/protocol` (see Bridges).
 - Built by `pnpm build` (Vite) and deployed to GitHub Pages from `main`; `pnpm e2e` loads the
   built app in Chromium (`e2e/smoke.spec.ts`).
@@ -21,12 +21,15 @@ and overlays.
   `Sim`, paces it against wall time, applies commands, and posts messages on their own
   cadences. `views.ts` turns sim state into the plain views the page shows (orders, stations,
   faults, technicians, dropped pods, one entity with its faults, inject menu and timeline, path
-  and heat overlays). `sim.worker.ts` is the thin shell
+  and heat overlays, counts of orders per status). `csv.ts` builds the metrics and
+  orders CSV files from the sim state. `sim.worker.ts` is the thin shell
   that wires the runner to `postMessage` and a timer.
 - `state/`: the page side of the channel. `bridge.ts` starts the worker, sends commands and
-  keeps the two newest pose frames. `store.ts` is a Zustand store (orders, counts per status,
-  stations, faults, technicians, dropped pods, metrics, the selection and its inspector view, overlays); `reduce` turns each
-  worker message into store changes.
+  keeps the two newest pose frames; it saves CSV exports as downloads. `store.ts` is a Zustand
+  store (orders, counts per status, stations, faults, technicians, dropped pods, metrics and
+  their per-minute samples, the current scenario, the selection and its inspector view,
+  overlays, which panels are open); `reduce` turns each worker message into store changes.
+  It keeps at most 5,000 orders, dropping the oldest shipped ones.
 - `scene/`: the 3D view (React Three Fiber). Floor tiles, pods, robots and highlight rings are
   instanced meshes, one draw call each, so hundreds of robots stay cheap. `layout3d.ts` holds
   the pure maths: cell to world position, colours, blending two frames, writing instance
@@ -35,27 +38,38 @@ and overlays.
   everything with an open fault, `Technicians.tsx` walks the repair crew between jobs, and
   dropped pods are drawn askew where they fell.
 - `ui/`: the HTML panels. `ControlBar` (play, step, speed, clock, figures, camera, overlays,
-  floor picker), `Inspector` (live fields and timeline of the selected entity), `OrdersPanel`
+  scenario picker, Metrics and Settings buttons), `Inspector` (live fields and timeline of the selected entity), `OrdersPanel`
   (a hand-rolled virtualized table with status chips), `OrderDetail`, `FaultsPanel` (open and
   recently resolved faults with the MTTR; a row selects its fault) and `FaultControls` (the
   inspector's list of an entity's faults with "Resolve now", and the inject menu, which lists
   every fault the entity can take and greys out the ones it can't take now). `faults.ts` holds
-  their plain helpers. `scenario.ts` reads
-  and writes the run settings in the URL.
+  their plain helpers. `SettingsPanel` edits a draft of the scenario, grouped (run, floor,
+  fleet, battery, orders, inventory, stations, packing, faults), checks each field as you
+  type, and either applies runtime settings now or restarts with the new scenario; it also
+  exports and imports scenario files. `settingsFields.ts` describes every field (label, unit,
+  display scale, whether it needs a restart) and works out what a draft changes. `files.ts`
+  names, writes and reads the files. `Dashboard` shows headline tiles and five `LineChart`s
+  (hand-rolled SVG with a hover readout) over the last hour, four hours or the whole run;
+  `charts.ts` holds their pure maths (scales, ticks, paths, downsampling, rates per hour).
+  `scenario.ts` reads and writes the scenario in the URL.
 
 ## Bridges
 
 **Page ↔ worker (`packages/protocol`):** the page sends `Command`s: sim commands (pause,
 resume, speed, settings, inject and resolve faults), which the sim records so replays repeat them, and runner commands
-(`load`, `step`, `select`, `overlays`), which only steer the loop. The worker answers:
+(`load`, `step`, `select`, `overlays`, `export`), which only steer the loop. The worker answers:
 
 - `ready` after each load: the layout, the scenario and the fixed entities.
+- `scenario` when an applied settings or speed change alters the run's current scenario, so
+  the settings panel, the URL and an export match what is running.
 - `frame` about 30 times a second: the clock plus one `Float32Array` with `ROBOT_STRIDE`
   numbers per robot (id, x, z, heading, lift, state code, battery, carried pod). It is sent as
   a transferable buffer, and the scene reads it straight into instance matrices.
 - `diff` about 4 times a second: orders changed since the last one (found from new events),
   every open fault and those just resolved, station views (a pack station or the problem-solve
-  desk counts the totes it holds), technicians, dropped pods and the metrics summary.
+  desk counts the totes it holds), technicians, dropped pods, the metrics summary, order
+  counts per status and the per-minute metric samples added since the last diff.
+- `export` in answer to an `export` command: the metrics or orders CSV as text.
 - `inspect` about 4 times a second while something is selected, and `overlay` about twice a
   second while an overlay is on. The worker computes these only when they are wanted.
 - `error` when the sim throws: the loop stops until the next load, and the page shows it.
@@ -75,8 +89,16 @@ smooth.
   falling further behind; the control bar then shows the speed actually reached.
 - A command the sim refuses (say, a settings value out of range) is reported with an `error`
   message and dropped; the run keeps going.
-- The URL is the scenario: `?preset=large&robots=200&seed=7&ordersPerHour=1000&speed=2`.
-  Bad values fall back to defaults with a notice. `e2e=1` adds `window.__manufact` hooks for
+- The URL is the scenario: `?preset=large&robots=200&seed=7&ordersPerHour=1000&speed=2`,
+  plus any floor field or setting by its name. Only values that differ from the preset are
+  written. Bad values fall back to defaults with a notice.
+- An exported scenario holds the settings as they are now, so a run whose settings changed
+  midway exports as one that starts with the new values. Replaying a run with its timing is M7.
+- Both CSVs come from the worker's sim state, not the store, so the orders file is complete
+  even past the store's 5,000-order cap. The metrics file keeps the sim's last 7 days of
+  per-minute samples.
+- Carriers leave every 30 minutes by default, so shipping and the hourly rate come in steps;
+  the cycle-time chart skips 10-minute buckets that shipped nothing. `e2e=1` adds `window.__manufact` hooks for
   the Playwright test and nothing else.
 - Scene objects carry `userData.ref` (or an instance id that maps to one) so a click knows
   what it hit. A robot parked under a pod is hidden by it, so clicking there selects the pod.

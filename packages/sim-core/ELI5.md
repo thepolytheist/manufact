@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=a687d24 -->
+<!-- eli5:generated commit=ad0c9b8 -->
 # sim-core
 
 The simulation engine: it holds everything that exists in the warehouse and moves it forward
@@ -37,13 +37,14 @@ event log.
 - `settings.ts`: fleet size, catalog, robot speeds, battery rates, the allocator name, the
   order profile, picker and packer times and error rates, background fault rates (all 0 by
   default), cycle-count and problem-solve times, with the ranges `updateSettings`
-  checks against.
+  checks against. Its `*Problem` functions explain a bad value or combination in words, for
+  the scenario schema and the UI to reuse.
 - `store.ts`: those tables: plain objects keyed by numeric ID.
 - `seed.ts`: builds the starting world from a layout: pick, pack and ship stations, the
   problem-solve desk, chargers, pods, robots, technicians and stock. Every SKU gets at least one bin and popular SKUs get more, on
   different pods. It refuses, before building anything, a fleet with no parking spot each
   (chargers don't count: a robot done charging needs somewhere to go) or a catalog too big for
-  the bins.
+  the bins. `seedProblem` runs the same checks without building, for the scenario schema.
 - `systems/`: what happens inside a tick, in a fixed order: new orders, faults, the WMS, the charging
   policy, allocation, task progress, picking at stations, path planning, deadlock recovery,
   motion, charging energy, packing, the problem-solve desk and shipping, restocking and cycle
@@ -52,6 +53,7 @@ event log.
 - `orders/` and `faults/`: see their guides above.
 - `metrics.ts`: running totals for throughput, cycle time, utilization, station idle time,
   pod reuse and units shipped, written off and lost, plus fault counts and MTTR, and `metricsSummary`, which turns them into readable figures.
+  Each sim minute it appends a sample of running totals to `metrics.series` (at most a week).
 - `tasks/`: tasks (fetch a pod, charge, park, yield) and their phases, the `TaskAllocator`
   strategy (greedy nearest idle robot by default) and the parking spots: storage cells that
   are no pod's home and that an empty robot can reach and leave.
