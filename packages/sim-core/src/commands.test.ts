@@ -88,6 +88,20 @@ describe('command intake', () => {
 		expect(sim.state.commands.map((r) => r.tick)).toEqual([0, 1]);
 	});
 
+	it('holds a command enqueued in response to a replayed command until the next boundary', () => {
+		const sim = createSim({ replay: [{ tick: 0, seq: 0, command: { type: 'pause' } }] });
+		sim.events.subscribe((e) => {
+			if (e.type === 'CommandApplied' && e.command.type === 'pause') sim.resume();
+		});
+		sim.step();
+		expect(sim.state.commands.map((r) => [r.tick, r.command.type])).toEqual([[0, 'pause']]);
+		sim.step();
+		expect(sim.state.commands.map((r) => [r.tick, r.command.type])).toEqual([
+			[0, 'pause'],
+			[1, 'resume']
+		]);
+	});
+
 	it.each(['step', 'advance', 'flush'] as const)('refuses %s from inside an event subscriber', (call) => {
 		const replay = [
 			{ tick: 0, seq: 0, command: { type: 'setSpeed', speed: 2 } },

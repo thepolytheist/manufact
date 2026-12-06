@@ -148,12 +148,14 @@ export function createSim(options: SimOptions = {}): Sim {
 	/** CommandIntake: runs at every tick boundary, before the tick's systems. */
 	function applyCommands(): void {
 		const tick = state.clock.tick;
+		// Only the live commands queued before this boundary: one a subscriber enqueues now, even in
+		// response to a replayed command, waits for the next.
+		let live = pending.length;
 		while (nextScheduled < scheduled.length && (scheduled[nextScheduled] as CommandRecord).tick === tick) {
 			applyCommand(state, events, (scheduled[nextScheduled++] as CommandRecord).command);
 		}
-		// Only the commands queued before this boundary: one a subscriber enqueues now waits for the next.
 		// One at a time, so commands not yet applied stay queued if one fails.
-		for (let n = pending.length; n > 0 && pending.length > 0; n--) applyCommand(state, events, pending.shift() as SimCommand);
+		for (; live > 0 && pending.length > 0; live--) applyCommand(state, events, pending.shift() as SimCommand);
 	}
 
 	function runTick(): void {
