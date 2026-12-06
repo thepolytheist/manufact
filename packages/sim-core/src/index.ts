@@ -60,9 +60,20 @@ export interface SimOptions {
 	settings?: Partial<SimSettings>;
 	/** A command log to replay: each command is applied at its recorded tick. */
 	replay?: readonly CommandRecord[];
-	/** Use this task allocator instead of the one the `allocator` setting names. */
+	/**
+	 * Use this task allocator instead of the one the `allocator` setting names. Its proposals are
+	 * checked before they are applied.
+	 *
+	 * Strategies are trusted code. If one throws, the tick stops part-way: earlier systems have
+	 * already changed the state, but the clock has not moved. Discard such a sim, and don't
+	 * step it again.
+	 */
 	allocator?: TaskAllocator;
-	/** Use this path planner instead of cooperative A*. */
+	/**
+	 * Use this path planner instead of cooperative A*. Its plans are installed as they are, so it
+	 * must keep them clear of the reservation table and on legal moves, as cooperative A* does.
+	 * The same rule about throwing applies as for `allocator`.
+	 */
 	planner?: PathPlanner;
 }
 
