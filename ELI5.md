@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=52ee9fe -->
+<!-- eli5:generated commit=a687d24 -->
 # Manufact
 
 Manufact is a 3D emulator of an automated warehouse: robots carry shelf pods to pick stations
@@ -9,20 +9,23 @@ so orders can be filled, and you can watch, inspect and break things on purpose.
 The project is a pnpm monorepo. Today it has a deterministic simulation engine in which
 orders arrive and are picked, packed and shipped while robots fetch pods, avoid each other and
 recharge; a warehouse floor generator; a headless runner; and a 3D browser app that runs the
-engine in a Web Worker and lets you watch and inspect it. Faults, the settings panel and replay
-controls arrive in later milestones (see `docs/roadmap.md`).
+engine in a Web Worker and lets you watch and inspect it, and break things: robots, pods,
+stations and items can fault, technicians walk out to fix them and a problem-solve desk sorts
+out wrong totes. The settings panel and replay controls arrive in later milestones (see
+`docs/roadmap.md`).
 
 - [`packages/sim-core`](packages/sim-core/ELI5.md) is the engine. It owns the warehouse
   state and is the only place that changes it. Its [nav](packages/sim-core/src/nav/ELI5.md)
   folder plans collision-free routes, and its [order flow](packages/sim-core/src/orders/ELI5.md)
-  takes orders from arrival to shipping.
+  takes orders from arrival to shipping. Its [faults](packages/sim-core/src/faults/ELI5.md)
+  folder breaks things on request and gets them fixed.
 - [`packages/layouts`](packages/layouts/ELI5.md) draws the warehouse floor and its one-way
   lanes. sim-core builds the world from it and plans routes along it.
 - `packages/protocol` holds the messages the browser page and the simulation worker
   exchange, and the helpers both sides use to read pose frames.
 - `tools/headless` runs the engine in Node for CI and benchmarks.
 - [`apps/web`](apps/web/ELI5.md) is the browser app: the worker that runs the engine, the 3D
-  scene, and the control, inspector and orders panels.
+  scene, and the control, inspector, orders and faults panels.
 
 Data flows one way: a layout plus a seed become the starting state, then commands (user
 input) change it tick by tick, and events report what happened.
@@ -33,16 +36,20 @@ input) change it tick by tick, and events report what happened.
   no per-package build step.
 - `apps/web/`: Vite + React + React Three Fiber, with Zustand for UI state. See its guide.
 - `tools/headless/`: `pnpm headless` prints a one-line JSON summary of a run (trips done,
-  lowest battery seen, robots that ran flat, and metrics such as orders shipped, throughput
-  and cycle time), ending in a state hash. `--robots` and `--orders-per-hour` override the
-  preset's settings, for the large-floor benchmark.
+  lowest battery seen, robots that ran flat, and metrics such as orders shipped, throughput,
+  cycle time, open and resolved faults and their mean repair time), ending in a state hash.
+  `--robots` and `--orders-per-hour` override the preset's settings, for the large-floor
+  benchmark.
 - `e2e/` and `playwright.config.ts`: `pnpm e2e` builds the app and checks in Chromium that it
-  loads, the sim clock runs, and clicking a robot opens its inspector.
+  loads, the sim clock runs, clicking a robot opens its inspector, and a fault injected from
+  it shows in the faults panel.
 - `test/`: repo-wide checks. One makes sure every workspace package follows the naming,
   tsconfig and has-a-test rules. One runs the same simulated hour twice and compares hashes.
-  Another pins down what the determinism lint rules catch. The rest drive the warehouse: a
+  Its command log includes injected and resolved faults and background robot faults. Another
+  pins down what the determinism lint rules catch. The rest drive the warehouse: a
   two-hour order run that ships orders and accounts for every unit of stock, a 5-hour charging
-  run on a busy floor, and property tests that no two robots ever collide or stay stuck.
+  run on a busy floor, and property tests that no two robots ever collide or stay stuck, with
+  and without faults.
 - `biome/`: a custom lint plugin (written in GritQL, Biome's pattern language) that bans
   `Math.random` in sim-core.
 - `docs/`: the architecture and the milestone plan.
@@ -56,8 +63,8 @@ input) change it tick by tick, and events report what happened.
 ## Bridges
 
 **UI ↔ simulation worker (`packages/protocol`):** the page sends commands; the worker
-answers with pose frames about 30 times a second and, less often, order and station changes,
-metrics, the selected entity's view and overlays. Sim commands are defined in sim-core and
+answers with pose frames about 30 times a second and, less often, order, station and fault
+changes, technicians, dropped pods, metrics, the selected entity's view and overlays. Sim commands are defined in sim-core and
 re-exported by protocol, which adds the runner controls (`load`, `step`, `select`,
 `overlays`) that steer the worker's loop and are not recorded. `isCommand` and
 `isWorkerMessage` check messages on arrival. The [apps/web guide](apps/web/ELI5.md) has the

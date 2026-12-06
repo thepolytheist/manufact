@@ -1,8 +1,9 @@
-<!-- eli5:generated commit=52ee9fe -->
+<!-- eli5:generated commit=a687d24 -->
 # apps/web
 
 The browser app: it runs the simulation in a Web Worker and draws the warehouse in 3D, with
-controls for the clock, panels to inspect anything you click, an orders table and overlays.
+controls for the clock, panels to inspect anything you click, an orders table, a faults panel
+and overlays.
 
 ## Where it fits
 
@@ -19,34 +20,41 @@ controls for the clock, panels to inspect anything you click, an orders table an
 - `worker/`: the simulation side. `runner.ts` is the loop without the worker: it owns the
   `Sim`, paces it against wall time, applies commands, and posts messages on their own
   cadences. `views.ts` turns sim state into the plain views the page shows (orders, stations,
-  one entity with its timeline, path and heat overlays). `sim.worker.ts` is the thin shell
+  faults, technicians, dropped pods, one entity with its faults, inject menu and timeline, path
+  and heat overlays). `sim.worker.ts` is the thin shell
   that wires the runner to `postMessage` and a timer.
 - `state/`: the page side of the channel. `bridge.ts` starts the worker, sends commands and
   keeps the two newest pose frames. `store.ts` is a Zustand store (orders, counts per status,
-  stations, metrics, the selection and its inspector view, overlays); `reduce` turns each
+  stations, faults, technicians, dropped pods, metrics, the selection and its inspector view, overlays); `reduce` turns each
   worker message into store changes.
 - `scene/`: the 3D view (React Three Fiber). Floor tiles, pods, robots and highlight rings are
   instanced meshes, one draw call each, so hundreds of robots stay cheap. `layout3d.ts` holds
   the pure maths: cell to world position, colours, blending two frames, writing instance
   matrices. `CameraRig.tsx` does orbit, top-down and follow-a-robot. `pick.ts` turns clicks
-  on instances into a selection, ignoring drags.
+  on instances into a selection, ignoring drags. `FaultMarkers.tsx` puts a red ring and post on
+  everything with an open fault, `Technicians.tsx` walks the repair crew between jobs, and
+  dropped pods are drawn askew where they fell.
 - `ui/`: the HTML panels. `ControlBar` (play, step, speed, clock, figures, camera, overlays,
   floor picker), `Inspector` (live fields and timeline of the selected entity), `OrdersPanel`
-  (a hand-rolled virtualized table with status chips) and `OrderDetail`. `scenario.ts` reads
+  (a hand-rolled virtualized table with status chips), `OrderDetail`, `FaultsPanel` (open and
+  recently resolved faults with the MTTR; a row selects its fault) and `FaultControls` (the
+  inspector's list of an entity's faults with "Resolve now", and the inject menu, which lists
+  every fault the entity can take and greys out the ones it can't take now). `faults.ts` holds
+  their plain helpers. `scenario.ts` reads
   and writes the run settings in the URL.
 
 ## Bridges
 
 **Page ↔ worker (`packages/protocol`):** the page sends `Command`s: sim commands (pause,
-resume, speed, settings), which the sim records so replays repeat them, and runner commands
+resume, speed, settings, inject and resolve faults), which the sim records so replays repeat them, and runner commands
 (`load`, `step`, `select`, `overlays`), which only steer the loop. The worker answers:
 
 - `ready` after each load: the layout, the scenario and the fixed entities.
 - `frame` about 30 times a second: the clock plus one `Float32Array` with `ROBOT_STRIDE`
   numbers per robot (id, x, z, heading, lift, state code, battery, carried pod). It is sent as
   a transferable buffer, and the scene reads it straight into instance matrices.
-- `diff` about 4 times a second: orders changed since the last one (found from new events),
-  station views and the metrics summary.
+- `diff` about 4 times a second: orders and faults changed since the last one (found from new
+  events), station views, technicians, dropped pods and the metrics summary.
 - `inspect` about 4 times a second while something is selected, and `overlay` about twice a
   second while an overlay is on. The worker computes these only when they are wanted.
 - `error` when the sim throws: the loop stops until the next load, and the page shows it.

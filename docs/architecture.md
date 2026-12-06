@@ -42,7 +42,8 @@ tools/
   - Station (pick, pack, or ship)
   - Charger
   - Fault
-  - Task (fetch pod, charge, park, yield; rescue in M5)
+  - Task (fetch pod, charge, park, yield)
+  - Technician (walks out to repair faults; added in M5 instead of a robot rescue task)
 - **Domain events:** each system emits typed events such as `OrderCreated`, `PodAssigned`, `RobotArrived`, `ItemPicked`, `FaultInjected`, and `OrderShipped`. The event log is the source of truth for the inspector timelines, metrics, and replay.
 - **Systems,** run in a fixed order each tick:
   1. `CommandIntake`: applies UI commands (settings changes, fault injections, pause, and so on) at tick boundaries so they are recorded and replayable.
@@ -100,6 +101,14 @@ tools/
   - Inventory discrepancy (system qty ≠ physical, which triggers a cycle count)
 
   Each fault has detection logic, a resulting exception state on the order or robot, and an automatic or manual recovery path. Examples: rerouting around a dead robot, dispatching a rescue, sending an order to the exception station, re-picking.
+  **As built in M5** (`packages/sim-core/src/faults/`): a `faults` system runs right after the order generator and before the WMS, so a station that just went down gets no new orders.
+  - **Lifecycle:** `scheduled → active → detected → recovering → resolved`, with `FaultInjected`, `FaultDetected`, `FaultRecovering` and `FaultResolved` events. Resolved faults stay in the table; MTTR is the mean of resolved minus start tick. `injectFault` takes an optional `atTick`, and `resolveFault` ends a fault at once.
+  - **Handlers:** each type implements `problem`, `apply`, `detect`, `onDetected`, `recoveryMs`, `recover` and `site` hooks; `FAULT_CATALOG` says what it hits, whether it needs a technician and its repair time.
+  - **Technicians** (a `technician` table, 2 by default, based at pack/ship) walk Manhattan distance at 1.2 m/s, off the robots' grid, to the oldest detected fault that needs one.
+  - **Robot faults** take hold at the robot's next rest. A plan's last cell is already held with no end, so a stopped robot is an obstacle nobody's plan runs into. Slow robots plan at 40 % speed; battery faults drain 8× faster; a flat battery becomes a battery fault.
+  - **Dropped pods** become an endless hold on their cell once every existing hold there ends; the trip waits until a technician carries the pod home. **A station that is down** hands its orders, totes and pod trips to the working pick station with the fewest open orders.
+  - **Item faults** queue on a station and spoil its next pick. The pack scan catches them and sends the tote to a **problem-solve desk** (an `exception` station): wrong units are written off, and a tote still short is held while the order goes back to `pending` (priority 1) and only the missing units are picked; the re-pick tote is merged into the held one and scanned again. **Inventory discrepancy** is noticed when a pick finds a bin short, and fixed by a cycle count of the pod.
+  - **Background rates** (`robotFaultsPerHour`, `podDropsPerHour`, `stationFaultsPerHour`, `mislabelRate`) are 0 by default and draw from their own `'faults'` stream only when above 0, so a run with faults off draws the same numbers as before.
 - **Snapshots:** the full state is serializable (structured clone or JSON) every N ticks for replay seeking and save/load.
 
 ### Worker ⇄ UI bridge (`packages/protocol`)
@@ -134,7 +143,9 @@ tools/
 - **Metrics dashboard:** live charts (throughput, cycle time, utilization) and CSV export.
 - **State:** Zustand stores fed by worker messages. The 3D layer reads pose buffers directly through refs, not React state, to avoid re-renders.
 
-**As built in M4:** floor tiles, pods, robots and selection rings are instanced meshes; stations, chargers and the pack/ship area are plain meshes. Clicks resolve an instance to an entity and send `select`. The inspector covers robots, pods, stations, chargers and orders; the orders table is a hand-rolled virtualized list (fixed row height) with status chips. Path overlays are one preallocated `LineSegments` buffer, and the heat overlay tints the floor's instance colours by reservation holds over the next 30 sim-seconds. Fault markers and the inject menu arrive in M5, the replay scrubber in M7, the settings panel and dashboard in M6. A Playwright smoke test (`pnpm e2e`) runs in CI as its own job.
+**As built in M4:** floor tiles, pods, robots and selection rings are instanced meshes; stations, chargers and the pack/ship area are plain meshes. Clicks resolve an instance to an entity and send `select`. The inspector covers robots, pods, stations, chargers and orders; the orders table is a hand-rolled virtualized list (fixed row height) with status chips. Path overlays are one preallocated `LineSegments` buffer, and the heat overlay tints the floor's instance colours by reservation holds over the next 30 sim-seconds. The replay scrubber arrives in M7, the settings panel and dashboard in M6. A Playwright smoke test (`pnpm e2e`) runs in CI as its own job.
+
+**As built in M5:** the inspector lists an entity's faults with "Resolve now" and an inject menu covering every catalog fault the entity can take (unavailable ones are greyed out with the reason); a fault is itself inspectable. A collapsible faults panel lists open and recently resolved faults with the MTTR. The scene marks faulted things with red rings and posts, draws dropped pods where they fell and walks technicians to their jobs. Diffs carry changed faults, technicians and dropped pods.
 
 ### Replay
 

@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=52ee9fe -->
+<!-- eli5:generated commit=a687d24 -->
 # sim-core
 
 The simulation engine: it holds everything that exists in the warehouse and moves it forward
@@ -13,6 +13,8 @@ in fixed time steps, the same way every time for the same inputs.
   timetable and the path planner.
 - Orders flow through [order flow](src/orders/ELI5.md): arrival, stock booking, picking,
   packing and shipping.
+- Things break and get fixed in [faults](src/faults/ELI5.md): robot, pod, station and item
+  faults, technicians and the problem-solve desk.
 - Used by `tools/headless` (runs it in Node and prints a summary), by `packages/protocol`
   (which reuses its command and entity types), by the repo test `test/determinism.test.ts`,
   and by the [web app](../../apps/web/ELI5.md), whose Web Worker runs it and reads the state
@@ -31,23 +33,25 @@ event log.
   whole number of ticks without losing any to rounding.
 - `rng.ts`: the seeded random number generator, with named streams such as `'inventory'`.
 - `model.ts`: the entity types (robots, pods, SKUs, orders, totes, stations, chargers,
-  faults, tasks) and the `World`, one table per kind.
+  faults, technicians, tasks) and the `World`, one table per kind.
 - `settings.ts`: fleet size, catalog, robot speeds, battery rates, the allocator name, the
-  order profile, picker and packer times and error rates, with the ranges `updateSettings`
+  order profile, picker and packer times and error rates, background fault rates (all 0 by
+  default), cycle-count and problem-solve times, with the ranges `updateSettings`
   checks against.
 - `store.ts`: those tables: plain objects keyed by numeric ID.
-- `seed.ts`: builds the starting world from a layout: pick, pack and ship stations, chargers,
-  pods, robots and stock. Every SKU gets at least one bin and popular SKUs get more, on
+- `seed.ts`: builds the starting world from a layout: pick, pack and ship stations, the
+  problem-solve desk, chargers, pods, robots, technicians and stock. Every SKU gets at least one bin and popular SKUs get more, on
   different pods. It refuses, before building anything, a fleet with no parking spot each
   (chargers don't count: a robot done charging needs somewhere to go) or a catalog too big for
   the bins.
-- `systems/`: what happens inside a tick, in a fixed order: new orders, the WMS, the charging
+- `systems/`: what happens inside a tick, in a fixed order: new orders, faults, the WMS, the charging
   policy, allocation, task progress, picking at stations, path planning, deadlock recovery,
-  motion, charging energy, packing and shipping, restocking, then metrics. Each turns the state
+  motion, charging energy, packing, the problem-solve desk and shipping, restocking and cycle
+  counts, then metrics. Each turns the state
   at tick `now` into the state at `now + 1`.
-- `orders/`: see its guide above.
-- `metrics.ts`: running totals for throughput, cycle time, utilization, station idle time and
-  pod reuse, and `metricsSummary`, which turns them into readable figures.
+- `orders/` and `faults/`: see their guides above.
+- `metrics.ts`: running totals for throughput, cycle time, utilization, station idle time,
+  pod reuse and units shipped, written off and lost, plus fault counts and MTTR, and `metricsSummary`, which turns them into readable figures.
 - `tasks/`: tasks (fetch a pod, charge, park, yield) and their phases, the `TaskAllocator`
   strategy (greedy nearest idle robot by default) and the parking spots: storage cells that
   are no pod's home and that an empty robot can reach and leave.
@@ -110,5 +114,5 @@ next tick boundary.
 - Events from systems are stamped `now + 1`, the tick they produce, while command events
   carry the boundary they were applied at.
 - Idle robots park off the highway. A robot below `chargeThreshold` finishes a trip it is
-  carrying before charging. One that empties its battery is faulted and hands back its task,
-  unless it has a pod on board: that waits for M5's rescue.
+  carrying before charging. One that empties its battery gets a battery fault: a technician
+  walks out and recharges it, and it hands back its task meanwhile unless it has a pod on board.
