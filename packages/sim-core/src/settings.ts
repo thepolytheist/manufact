@@ -43,6 +43,10 @@ export interface RuntimeSettings {
 	slotsPerStation: number;
 	/** Conveyor time from a pick station to packing, ms. */
 	conveyorMs: number;
+	/** Average time to scan and pack one tote, ms. */
+	packScanMs: number;
+	/** Time between carrier departures; each takes every verified order, ms. */
+	shipIntervalMs: number;
 	/** Average time a human takes for one pick, ms. */
 	humanPickMs: number;
 	/** Chance a human pick puts one unit too many or too few in the tote. */
@@ -83,6 +87,8 @@ export interface SimSettings extends RuntimeSettings {
 	binsPerFace: number;
 	/** Fraction of bins stocked at the start. */
 	binFill: number;
+	/** Pack stations, each with one packer. */
+	packers: number;
 }
 
 export const DEFAULT_SETTINGS: SimSettings = {
@@ -90,6 +96,7 @@ export const DEFAULT_SETTINGS: SimSettings = {
 	skus: 500,
 	binsPerFace: 4,
 	binFill: 0.7,
+	packers: 2,
 	picker: 'human',
 	pickers: [],
 	maxSpeed: 1.5,
@@ -106,6 +113,8 @@ export const DEFAULT_SETTINGS: SimSettings = {
 	allocator: 'greedy',
 	slotsPerStation: 8,
 	conveyorMs: 60_000,
+	packScanMs: 20_000,
+	shipIntervalMs: 1_800_000,
 	humanPickMs: 6000,
 	humanErrorRate: 0.002,
 	armCycleMs: 4000,
@@ -146,6 +155,8 @@ export const RUNTIME_RANGES: Record<NumericRuntime, { min: number; max: number; 
 	chargeTarget: { min: 0, max: 1, minInclusive: false },
 	slotsPerStation: { min: 1, max: 100, minInclusive: true },
 	conveyorMs: { min: 0, max: 3_600_000, minInclusive: true },
+	packScanMs: { min: 0, max: 3_600_000, minInclusive: true },
+	shipIntervalMs: { min: 0, max: 86_400_000, minInclusive: false },
 	humanPickMs: { min: 0, max: 600_000, minInclusive: true },
 	humanErrorRate: { min: 0, max: 1, minInclusive: true },
 	armCycleMs: { min: 0, max: 600_000, minInclusive: true },
@@ -201,6 +212,7 @@ export function validateSettings(s: SimSettings): void {
 	positiveInt('robots', s.robots);
 	positiveInt('skus', s.skus);
 	positiveInt('binsPerFace', s.binsPerFace);
+	positiveInt('packers', s.packers);
 	if (!(s.binFill >= 0 && s.binFill <= 1)) throw new RangeError(`binFill must be in [0, 1], got ${s.binFill}`);
 	for (const key of [...Object.keys(RUNTIME_RANGES), 'picker', 'pickers', 'allocator', 'skuSkew']) {
 		const problem = runtimeSettingProblem(key, s[key as keyof RuntimeSettings]);

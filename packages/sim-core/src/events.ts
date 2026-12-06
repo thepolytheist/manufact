@@ -20,7 +20,10 @@ export interface EventPayloads {
 	ItemPicked: { skuId: number; qty: number };
 	FaultInjected: { fault: FaultType };
 	FaultCleared: { fault: FaultType };
-	OrderShipped: Record<string, never>;
+	/** `late` if it shipped after its cutoff. */
+	OrderShipped: { late: boolean };
+	/** The pack scan compared a tote with its order: `ok`, or why not. */
+	PackVerified: { ok: boolean; reason: string | null };
 	TaskCreated: { kind: TaskKind };
 	TaskAssigned: { kind: TaskKind };
 	TaskCompleted: { kind: TaskKind };

@@ -45,9 +45,9 @@ describe('EventLog', () => {
 		const log = new EventLog();
 		const seen: SimEvent[] = [];
 		const off = log.subscribe((e) => seen.push(e));
-		log.emit(1, 'OrderShipped', [order], {});
+		log.emit(1, 'OrderShipped', [order], { late: false });
 		off();
-		log.emit(2, 'OrderShipped', [order], {});
+		log.emit(2, 'OrderShipped', [order], { late: false });
 		expect(seen.map((e) => e.tick)).toEqual([1]);
 	});
 
@@ -70,7 +70,7 @@ describe('EventLog', () => {
 			throw new Error('first');
 		});
 		log.subscribe((e) => seen.push(e.seq));
-		expect(() => log.emit(0, 'OrderShipped', [order], {})).toThrow(AggregateError);
+		expect(() => log.emit(0, 'OrderShipped', [order], { late: false })).toThrow(AggregateError);
 		expect(seen).toEqual([0]);
 		expect(log.length).toBe(1);
 
@@ -79,7 +79,7 @@ describe('EventLog', () => {
 		handled.subscribe(() => {
 			throw new Error('second');
 		});
-		handled.emit(0, 'OrderShipped', [order], {});
+		handled.emit(0, 'OrderShipped', [order], { late: false });
 		expect(reported).toHaveLength(1);
 	});
 

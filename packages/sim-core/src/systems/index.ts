@@ -9,6 +9,7 @@ import type { SystemContext } from './context';
 import { resolveDeadlocks } from './deadlock';
 import { move } from './motion';
 import { generateOrders } from './orders';
+import { packAndShip } from './packing';
 import { planPaths } from './planning';
 import { restock } from './restock';
 import { pickAtStations } from './stations';
@@ -27,5 +28,6 @@ export function runSystems(ctx: SystemContext): void {
 	resolveDeadlocks(ctx);
 	move(ctx);
 	chargeEnergy(ctx);
+	packAndShip(ctx);
 	restock(ctx);
 }

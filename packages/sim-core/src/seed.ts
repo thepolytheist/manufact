@@ -46,6 +46,17 @@ export function seedWorld(world: World, layout: Layout, settings: SimSettings, r
 			exit: spot.exit
 		});
 	});
+	// Packing and the shipping dock sit in the pack/ship area. Robots never go there: totes reach
+	// it on the conveyor, so these stations have no queue or exit.
+	const packArea = layout.zones.flatMap((zone, i) =>
+		zone === 'packShip' ? [{ x: i % layout.width, z: Math.floor(i / layout.width) }] : []
+	);
+	const fallback = (layout.stations.at(-1) as Layout['stations'][number]).cell;
+	const areaCell = (i: number) => packArea[i % Math.max(1, packArea.length)] ?? fallback;
+	for (let i = 0; i < settings.packers; i++) {
+		insert(world.station, { kind: 'pack', picker: null, cell: areaCell(i), queue: [], exit: [] });
+	}
+	insert(world.station, { kind: 'ship', picker: null, cell: packArea.at(-1) ?? fallback, queue: [], exit: [] });
 	for (const cell of layout.chargers) insert(world.charger, { cell, robotId: null });
 
 	for (let i = 1; i <= settings.skus; i++) {
