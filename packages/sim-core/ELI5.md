@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=28d2cea -->
+<!-- eli5:generated commit=7c3016c -->
 # sim-core
 
 The simulation engine: it holds everything that exists in the warehouse and moves it forward
@@ -39,7 +39,9 @@ event log.
 
 **Outside world → sim (commands):** callers never change `state` directly. `enqueue`
 validates a command, keeps its own copy and holds it until the next tick boundary. There,
-`intake.ts` applies it and appends `{ tick, seq, command }` to `state.commands`. Passing that
+`intake.ts` applies it and appends `{ tick, seq, command }` to `state.commands` before
+emitting `CommandApplied` and any events the command caused, so a subscriber always sees a log
+that explains the state. Passing that
 list back with the run's original options, as `createSim({ seed, tickMs, layout, settings,
 replay })`, re-applies each command at its recorded tick, which is how a run is reproduced. End a replay with `flush()`: it applies commands recorded at the
 last tick (a closing pause, say) without running another tick. `replayRemaining` says how
@@ -65,7 +67,9 @@ next tick boundary.
 - `pause`, `resume` and `setSpeed` only queue commands: the change shows up at the next
   `step`, `advance` or `flush`, not immediately. Inside one `advance`, a pause or speed change
   reached at a tick boundary affects the rest of that frame.
-- Speed is capped at 1000× (`MAX_SPEED`), so one `advance` call can't take forever.
+- Speed is capped at 1000× (`MAX_SPEED`), and one `advance` call runs at most 100,000 ticks
+  (`MAX_TICKS_PER_ADVANCE`). A frame past that bound loses the rest of its time instead of
+  carrying it, like a game skipping the time a background tab was away.
 - During a replay the log already holds every command. A subscriber that enqueues in
   reaction to events would add them a second time, so don't. Making replay the only source
   of commands is M7 work (#47).
