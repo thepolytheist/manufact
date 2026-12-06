@@ -76,6 +76,16 @@ export interface RuntimeSettings {
 	skuSkew: number;
 	/** Placeholder for inbound (M9): an empty bin on a pod at home is refilled after this long, ms. */
 	restockMs: number;
+
+	// Faults (see faults/catalog.ts). The background rates are 0 by default: faults come only from injection.
+	/** How long the system takes to notice a robot fault or slow running, ms. */
+	faultDetectMs: number;
+	/** Random robot faults per hour across the fleet: stall, localization, slow, battery or comms. */
+	robotFaultsPerHour: number;
+	/** Random dropped pods per hour, among pods being carried. */
+	podDropsPerHour: number;
+	/** Random pick-station breakdowns per hour. */
+	stationFaultsPerHour: number;
 }
 
 export interface SimSettings extends RuntimeSettings {
@@ -89,6 +99,8 @@ export interface SimSettings extends RuntimeSettings {
 	binFill: number;
 	/** Pack stations, each with one packer. */
 	packers: number;
+	/** Floor technicians who walk out to repair robots, pods and stations. */
+	technicians: number;
 }
 
 export const DEFAULT_SETTINGS: SimSettings = {
@@ -97,6 +109,7 @@ export const DEFAULT_SETTINGS: SimSettings = {
 	binsPerFace: 4,
 	binFill: 0.7,
 	packers: 2,
+	technicians: 2,
 	picker: 'human',
 	pickers: [],
 	maxSpeed: 1.5,
@@ -129,7 +142,11 @@ export const DEFAULT_SETTINGS: SimSettings = {
 	cutoffMs: 14_400_000,
 	expressCutoffMs: 3_600_000,
 	skuSkew: 1,
-	restockMs: 600_000
+	restockMs: 600_000,
+	faultDetectMs: 5000,
+	robotFaultsPerHour: 0,
+	podDropsPerHour: 0,
+	stationFaultsPerHour: 0
 };
 
 /** Numeric settings checked by their own rule rather than a range. */
@@ -170,7 +187,11 @@ export const RUNTIME_RANGES: Record<NumericRuntime, { min: number; max: number; 
 	meanUnitsPerLine: { min: 1, max: 100, minInclusive: true },
 	expressShare: { min: 0, max: 1, minInclusive: true },
 	cutoffMs: { min: 0, max: 604_800_000, minInclusive: false },
-	expressCutoffMs: { min: 0, max: 604_800_000, minInclusive: false }
+	expressCutoffMs: { min: 0, max: 604_800_000, minInclusive: false },
+	faultDetectMs: { min: 0, max: 600_000, minInclusive: true },
+	robotFaultsPerHour: { min: 0, max: 1000, minInclusive: true },
+	podDropsPerHour: { min: 0, max: 1000, minInclusive: true },
+	stationFaultsPerHour: { min: 0, max: 1000, minInclusive: true }
 };
 
 /** Numeric runtime settings that must be whole numbers. */
@@ -218,6 +239,7 @@ export function validateSettings(s: SimSettings, tickMs?: number): void {
 	positiveInt('skus', s.skus);
 	positiveInt('binsPerFace', s.binsPerFace);
 	positiveInt('packers', s.packers);
+	positiveInt('technicians', s.technicians);
 	if (!(s.binFill >= 0 && s.binFill <= 1)) throw new RangeError(`binFill must be in [0, 1], got ${s.binFill}`);
 	for (const key of [...Object.keys(RUNTIME_RANGES), 'picker', 'pickers', 'allocator', 'skuSkew']) {
 		const problem = runtimeSettingProblem(key, s[key as keyof RuntimeSettings]);

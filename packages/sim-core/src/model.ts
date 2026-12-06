@@ -48,6 +48,8 @@ export interface Robot {
 	retryAt: number;
 	/** First tick of the current run of failed plans; null when it last planned fine. */
 	stuckSince: number | null;
+	/** The fault it has, if any: at most one at a time. */
+	faultId: number | null;
 }
 
 /** One storage slot on a pod face. This is the physical truth; see InventoryRecord for the system's view. */
@@ -69,6 +71,8 @@ export interface Pod {
 	/** The robot carrying it, if any. */
 	carriedBy: number | null;
 	faces: PodFace[];
+	/** The fault it has (a drop, a stock discrepancy), if any. */
+	faultId: number | null;
 }
 
 /** A stock-keeping unit: one kind of item. */
@@ -170,6 +174,8 @@ export interface Station {
 	queue: Cell[];
 	/** Cells from the station back to the highway. */
 	exit: Cell[];
+	/** The fault that has it out of service (down, or an arm that can't grasp), if any. */
+	faultId: number | null;
 }
 
 export interface Charger {
@@ -193,13 +199,51 @@ export type FaultType =
 	| 'mislabeledItem'
 	| 'inventoryDiscrepancy';
 
+/**
+ * Where a fault is in its life: waiting for its tick, in effect, noticed by the system, being
+ * repaired, and over. See faults/catalog.ts for what each type does and how it is found and fixed.
+ */
+export type FaultPhase = 'scheduled' | 'active' | 'detected' | 'recovering' | 'resolved';
+
+/** Who started it: a person (now or at a set tick), or the background fault rates. */
+export type FaultSource = 'manual' | 'scheduled' | 'random';
+
 export interface Fault {
 	id: number;
 	type: FaultType;
-	target: EntityRef | null;
+	target: EntityRef;
+	source: FaultSource;
+	phase: FaultPhase;
+	/** The tick it takes effect (or took effect). */
 	startTick: number;
-	/** When it was resolved; null while active. */
-	clearedTick: number | null;
+	detectedTick: number | null;
+	recoveringTick: number | null;
+	resolvedTick: number | null;
+	/** Resolved without ever taking effect, or by hand before anyone noticed: left out of repair times. */
+	cancelled: boolean;
+	/** The technician sent to fix it, if any. */
+	technicianId: number | null;
+	/** When the repair under way ends. */
+	repairDue: number | null;
+	/** Item faults: the order whose tote the bad pick went into. */
+	orderId: number | null;
+	/** Where it is on the floor, when that isn't its target's place (a dropped pod). */
+	cell: Cell | null;
+}
+
+/**
+ * A floor technician. They walk (off the robot grid) to faults that need hands, repair them, and
+ * walk back to their home in the pack/ship area. Position between `from` and `to` is by tick.
+ */
+export interface Technician {
+	id: number;
+	home: Cell;
+	/** The fault they are on, if any. */
+	faultId: number | null;
+	from: Cell;
+	to: Cell;
+	departTick: number;
+	arriveTick: number;
 }
 
 export type TaskKind =
@@ -210,7 +254,7 @@ export type TaskKind =
 	| 'park'
 	/** Move out of another robot's way. */
 	| 'yield'
-	/** Recover a faulted robot (M5). */
+	/** Reserved: rescue is done by technicians (see Technician), not robots. */
 	| 'rescue';
 
 export type TaskPhase =
@@ -273,6 +317,7 @@ export interface EntityTypes {
 	charger: Charger;
 	fault: Fault;
 	task: Task;
+	technician: Technician;
 }
 
 export type EntityKind = keyof EntityTypes;
@@ -287,7 +332,8 @@ export const ENTITY_KINDS: readonly EntityKind[] = [
 	'station',
 	'charger',
 	'fault',
-	'task'
+	'task',
+	'technician'
 ];
 
 /** A typed pointer to an entity, used by events and faults. */

@@ -5,6 +5,7 @@
  */
 
 import { isValidSpeed } from './clock';
+import { FAULT_TYPES } from './faults/catalog';
 import type { EntityKind, EntityRef, FaultType } from './model';
 import { ENTITY_KINDS } from './model';
 import { type RuntimeSettings, runtimeSettingProblem } from './settings';
@@ -14,8 +15,13 @@ export type SimCommand =
 	| { type: 'resume' }
 	| { type: 'setSpeed'; speed: number }
 	| { type: 'updateSettings'; settings: Partial<RuntimeSettings> }
-	/** Records a fault against an entity. Faults have no effect on the world until M5. */
-	| { type: 'injectFault'; fault: FaultType; target: EntityRef | null };
+	/**
+	 * Starts a fault on an entity, now or at tick `atTick`. Refused if the catalog says the fault
+	 * can't hit that entity, or the entity already has one (see faults/catalog.ts).
+	 */
+	| { type: 'injectFault'; fault: FaultType; target: EntityRef; atTick?: number }
+	/** Ends a fault now, as if its repair just finished; a scheduled one is cancelled. */
+	| { type: 'resolveFault'; faultId: number };
 
 export type SimCommandType = SimCommand['type'];
 
@@ -27,20 +33,7 @@ export interface CommandRecord {
 	command: SimCommand;
 }
 
-const FAULT_TYPES: ReadonlySet<string> = new Set<FaultType>([
-	'robotStall',
-	'localizationLoss',
-	'slowRobot',
-	'batteryFault',
-	'droppedPod',
-	'commsLoss',
-	'stationDown',
-	'graspFailure',
-	'mispick',
-	'wrongQuantity',
-	'mislabeledItem',
-	'inventoryDiscrepancy'
-]);
+const FAULTS: ReadonlySet<string> = new Set<string>(FAULT_TYPES);
 const KINDS: ReadonlySet<string> = new Set<EntityKind>(ENTITY_KINDS);
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -65,7 +58,14 @@ export function isSimCommand(value: unknown): value is SimCommand {
 		case 'updateSettings':
 			return isRuntimeSettings(value.settings);
 		case 'injectFault':
-			return typeof value.fault === 'string' && FAULT_TYPES.has(value.fault) && (value.target === null || isRef(value.target));
+			return (
+				typeof value.fault === 'string' &&
+				FAULTS.has(value.fault) &&
+				isRef(value.target) &&
+				(value.atTick === undefined || (Number.isSafeInteger(value.atTick) && (value.atTick as number) >= 0))
+			);
+		case 'resolveFault':
+			return Number.isSafeInteger(value.faultId) && (value.faultId as number) > 0;
 		default:
 			return false;
 	}

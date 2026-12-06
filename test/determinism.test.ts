@@ -7,19 +7,23 @@ import { describe, expect, it } from 'vitest';
 const layout = presetLayout('small');
 const HOUR = 36_000;
 
-/** A scripted hour of user input: speed changes, pauses, settings and fault injections. */
+/** A scripted hour of user input: speed changes, pauses, settings, and faults injected, scheduled, drawn at random and resolved. */
 function scriptedHour(sim: Sim): void {
 	sim.step(1_000);
 	sim.setSpeed(8);
 	sim.enqueue({ type: 'injectFault', fault: 'robotStall', target: { kind: 'robot', id: 3 } });
-	sim.step(5_000);
+	sim.enqueue({ type: 'injectFault', fault: 'stationDown', target: { kind: 'station', id: 2 }, atTick: 3_000 });
+	sim.enqueue({ type: 'updateSettings', settings: { robotFaultsPerHour: 4 } });
+	sim.step(3_500);
+	sim.enqueue({ type: 'resolveFault', faultId: 2 });
+	sim.step(1_500);
 	sim.pause();
 	sim.advance(60_000);
 	sim.step(10);
 	sim.resume();
 	sim.enqueue({ type: 'updateSettings', settings: { pickers: ['arm', 'human'] } });
 	sim.advance(2_500);
-	sim.enqueue({ type: 'injectFault', fault: 'mislabeledItem', target: { kind: 'sku', id: 42 } });
+	sim.enqueue({ type: 'injectFault', fault: 'mislabeledItem', target: { kind: 'station', id: 1 } });
 	sim.step(HOUR - sim.state.clock.tick);
 	// A command at the very last boundary: replays must pick it up without running another tick.
 	sim.setSpeed(2);

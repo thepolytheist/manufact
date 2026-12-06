@@ -2,7 +2,7 @@
  * Plain-language lines for the inspector's timeline. `describeEvent` covers every event type (the
  * switch is exhaustive, so a new type fails the type check until it is described here).
  */
-import type { EntityRef, SimEvent } from '@manufact/sim-core';
+import { type EntityRef, FAULT_CATALOG, type SimEvent } from '@manufact/sim-core';
 import { formatClock } from './format';
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -35,9 +35,15 @@ export function describeEvent(event: SimEvent, subject: EntityRef | null = null)
 		case 'ItemPicked':
 			return with_(`Picked ${event.qty} × SKU ${event.skuId}`);
 		case 'FaultInjected':
-			return with_(`Fault injected: ${event.fault}`);
-		case 'FaultCleared':
-			return with_(`Fault cleared: ${event.fault}`);
+			return with_(`${FAULT_CATALOG[event.fault].label}${event.source === 'random' ? ' (random)' : ''}`);
+		case 'FaultDetected':
+			return with_(`${FAULT_CATALOG[event.fault].label} detected`);
+		case 'FaultRecovering':
+			return with_(`${FAULT_CATALOG[event.fault].label}: repair started`);
+		case 'FaultResolved':
+			return with_(`${FAULT_CATALOG[event.fault].label} ${event.cancelled ? 'cancelled' : 'resolved'}`);
+		case 'TechnicianDispatched':
+			return with_(`Technician sent for ${FAULT_CATALOG[event.fault].label.toLowerCase()}`);
 		case 'OrderShipped':
 			return event.late ? 'Shipped, late' : 'Shipped';
 		case 'PackVerified':

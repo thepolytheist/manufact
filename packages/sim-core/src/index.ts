@@ -22,6 +22,8 @@ import { ALLOCATORS, type TaskAllocator } from './tasks/allocator';
 export * from './clock';
 export * from './commands';
 export * from './events';
+export { faultProblem, TECH_SPEED, techCell } from './faults';
+export * from './faults/catalog';
 export * from './hash';
 export * from './metrics';
 export * from './model';
@@ -41,7 +43,7 @@ export * from './tasks/allocator';
 export * from './tasks/spots';
 
 /** Version of the simulation engine, recorded in scenarios and replays. */
-export const ENGINE_VERSION = '0.3.0';
+export const ENGINE_VERSION = '0.4.0';
 
 /** Everything that defines a run at a given tick. Plain JSON: clone it, post it, save it. */
 export interface SimState {

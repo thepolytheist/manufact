@@ -7,7 +7,7 @@
  */
 import type { SimCommand } from './commands';
 import { cloneJson, deepFreeze } from './json';
-import type { EntityKind, EntityRef, FaultType, OrderStatus, TaskKind } from './model';
+import type { EntityKind, EntityRef, FaultSource, FaultType, OrderStatus, TaskKind } from './model';
 
 /** Payload of each event type. Add a type here and `SimEvent` and `emit` pick it up. */
 export interface EventPayloads {
@@ -18,8 +18,16 @@ export interface EventPayloads {
 	PodAssigned: { stationId: number };
 	RobotArrived: { x: number; z: number };
 	ItemPicked: { skuId: number; qty: number };
-	FaultInjected: { fault: FaultType };
-	FaultCleared: { fault: FaultType };
+	/** A fault took effect. Refs: the fault, its target. */
+	FaultInjected: { fault: FaultType; source: FaultSource };
+	/** The system noticed it. */
+	FaultDetected: { fault: FaultType };
+	/** Repair started (a technician on site, a reboot, the exception desk). */
+	FaultRecovering: { fault: FaultType };
+	/** It is over; `cancelled` if it ended before anyone noticed (or never took effect). */
+	FaultResolved: { fault: FaultType; cancelled: boolean };
+	/** A technician set out for a fault; refs: the fault, the technician, the target. */
+	TechnicianDispatched: { fault: FaultType; arriveTick: number };
 	/** `late` if it shipped after its cutoff. */
 	OrderShipped: { late: boolean };
 	/** The pack scan compared a tote with its order: `ok`, or why not. */

@@ -20,6 +20,7 @@ function robot(over: Partial<Robot> = {}): Robot {
 		busyUntil: null,
 		retryAt: 0,
 		stuckSince: null,
+		faultId: null,
 		...over
 	};
 }

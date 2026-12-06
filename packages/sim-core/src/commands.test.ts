@@ -178,8 +178,24 @@ describe('command intake', () => {
 		sim.enqueue({ type: 'injectFault', fault: 'robotStall', target: { kind: 'robot', id: 2 } });
 		sim.step();
 		expect(rows(sim.state.world.fault)).toEqual([
-			{ id: 1, type: 'robotStall', target: { kind: 'robot', id: 2 }, startTick: 3, clearedTick: null }
+			{
+				id: 1,
+				type: 'robotStall',
+				target: { kind: 'robot', id: 2 },
+				source: 'manual',
+				phase: 'active',
+				startTick: 3,
+				detectedTick: null,
+				recoveringTick: null,
+				resolvedTick: null,
+				cancelled: false,
+				technicianId: null,
+				repairDue: null,
+				orderId: null,
+				cell: null
+			}
 		]);
+		expect(sim.state.world.robot.rows[2]?.faultId).toBe(1);
 		expect(sim.events.timeline({ kind: 'robot', id: 2 }).map((e) => e.type)).toEqual(['FaultInjected']);
 	});
 
@@ -268,7 +284,7 @@ describe('replay', () => {
 	const script = (sim: ReturnType<typeof createSim>) => {
 		sim.step(10);
 		sim.setSpeed(8);
-		sim.enqueue({ type: 'injectFault', fault: 'mislabeledItem', target: { kind: 'sku', id: 3 } });
+		sim.enqueue({ type: 'injectFault', fault: 'mislabeledItem', target: { kind: 'station', id: 1 } });
 		sim.step(25);
 		sim.pause();
 		sim.step(1);
@@ -343,7 +359,8 @@ describe('isSimCommand', () => {
 		{ type: 'updateSettings', settings: {} },
 		{ type: 'updateSettings', settings: { picker: 'arm', pickers: ['human'] } },
 		{ type: 'injectFault', fault: 'stationDown', target: { kind: 'station', id: 1 } },
-		{ type: 'injectFault', fault: 'commsLoss', target: null }
+		{ type: 'injectFault', fault: 'commsLoss', target: { kind: 'robot', id: 3 }, atTick: 0 },
+		{ type: 'resolveFault', faultId: 1 }
 	])('accepts %j', (cmd) => {
 		expect(isSimCommand(cmd)).toBe(true);
 	});
@@ -360,7 +377,12 @@ describe('isSimCommand', () => {
 		{ type: 'updateSettings', settings: { pickers: new Array(1) } },
 		{ type: 'injectFault', fault: 'meteor', target: null },
 		{ type: 'injectFault', fault: 'robotStall', target: { kind: 'robot', id: 0 } },
-		{ type: 'injectFault', fault: 'robotStall', target: { kind: 'dragon', id: 1 } }
+		{ type: 'injectFault', fault: 'robotStall', target: { kind: 'dragon', id: 1 } },
+		{ type: 'injectFault', fault: 'commsLoss', target: null },
+		{ type: 'injectFault', fault: 'commsLoss', target: { kind: 'robot', id: 1 }, atTick: -1 },
+		{ type: 'injectFault', fault: 'commsLoss', target: { kind: 'robot', id: 1 }, atTick: 1.5 },
+		{ type: 'resolveFault', faultId: 0 },
+		{ type: 'resolveFault' }
 	])('rejects %j', (cmd) => {
 		expect(isSimCommand(cmd)).toBe(false);
 	});

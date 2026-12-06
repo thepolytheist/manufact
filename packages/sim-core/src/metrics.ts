@@ -159,8 +159,10 @@ export interface MetricsSummary {
 	stationIdleShare: number;
 	/** Picks per completed pod visit, counting only trips that are done: above 1 means pods serve several lines or orders per trip. */
 	picksPerVisit: number;
-	/** Mean time from a fault to its clearing, in minutes; null until a fault has cleared. */
+	/** Mean time from a fault taking effect to its resolution, in minutes; null until one has resolved. Cancelled faults don't count. */
 	faultMttrMinutes: number | null;
+	/** Faults in effect now (taken effect, not resolved), and resolved so far (cancelled ones not counted). */
+	faults: { active: number; resolved: number };
 }
 
 const round = (x: number, places = 2) => Math.round(x * 10 ** places) / 10 ** places;
@@ -196,7 +198,9 @@ export function metricsSummary(state: SimState): MetricsSummary {
 	const robotTotal = m.robotTicks.working + m.robotTicks.charging + m.robotTicks.faulted + m.robotTicks.other;
 	const stations = Object.values(m.stationIdleTicks);
 	const stationTotal = stations.length * m.ticks;
-	const cleared = rows(state.world.fault).filter((f) => f.clearedTick !== null);
+	const allFaults = rows(state.world.fault);
+	const resolved = allFaults.filter((f) => f.phase === 'resolved' && !f.cancelled);
+	const active = allFaults.filter((f) => f.phase !== 'resolved' && f.phase !== 'scheduled').length;
 
 	return {
 		simHours: round(toMinutes(tick) / 60, 3),
@@ -221,8 +225,9 @@ export function metricsSummary(state: SimState): MetricsSummary {
 		stationIdleShare: stationTotal === 0 ? 0 : round(stations.reduce((a, b) => a + b, 0) / stationTotal, 3),
 		picksPerVisit: m.podVisits === 0 ? 0 : round(m.visitPicks / m.podVisits),
 		faultMttrMinutes:
-			cleared.length === 0
+			resolved.length === 0
 				? null
-				: round(cleared.reduce((n, f) => n + toMinutes((f.clearedTick as number) - f.startTick), 0) / cleared.length, 1)
+				: round(resolved.reduce((n, f) => n + toMinutes((f.resolvedTick as number) - f.startTick), 0) / resolved.length, 1),
+		faults: { active, resolved: resolved.length }
 	};
 }

@@ -103,12 +103,31 @@ describe('metrics', () => {
 		expect(c.p95).toBe(31);
 	});
 
-	it('reports mean time to repair from cleared faults', () => {
+	it('reports mean time to repair from resolved faults, leaving out cancelled ones', () => {
 		const s = createSim({ seed: 1 });
-		insert(s.state.world.fault, { type: 'robotStall', target: null, startTick: 0, clearedTick: 600 });
-		insert(s.state.world.fault, { type: 'robotStall', target: null, startTick: 0, clearedTick: 1800 });
-		insert(s.state.world.fault, { type: 'robotStall', target: null, startTick: 0, clearedTick: null });
-		expect(metricsSummary(s.state).faultMttrMinutes).toBe(2);
-		expect(rows(s.state.world.fault)).toHaveLength(3);
+		const fault = (startTick: number, resolvedTick: number | null, cancelled = false) =>
+			insert(s.state.world.fault, {
+				type: 'robotStall',
+				target: { kind: 'robot', id: 1 },
+				source: 'manual',
+				phase: resolvedTick === null ? 'detected' : 'resolved',
+				startTick,
+				detectedTick: startTick,
+				recoveringTick: null,
+				resolvedTick,
+				cancelled,
+				technicianId: null,
+				repairDue: null,
+				orderId: null,
+				cell: null
+			});
+		fault(0, 600);
+		fault(0, 1800);
+		fault(0, null);
+		fault(0, 99_000, true);
+		const summary = metricsSummary(s.state);
+		expect(summary.faultMttrMinutes).toBe(2);
+		expect(summary.faults).toEqual({ active: 1, resolved: 2 });
+		expect(rows(s.state.world.fault)).toHaveLength(4);
 	});
 });

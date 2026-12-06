@@ -1,0 +1,233 @@
+/**
+ * The faults system: runs every fault through its life, once per tick, after orders arrive and
+ * before the WMS plans work (so a station that just went down gets no new orders).
+ *
+ *   scheduled → active → detected → recovering → resolved
+ *
+ * 1. Background faults are drawn at the rates in the settings (skipped entirely at rate 0).
+ * 2. Faults due now take effect (or are cancelled if their target can no longer have them).
+ * 3. Active faults are checked for detection.
+ * 4. Detected faults that need hands get the nearest free technician; one who arrives starts the repair.
+ * 5. Repairs that are done resolve their fault, undo its effect, and send the technician home.
+ *
+ * What each type does is in its handler (see handlers.ts); FAULT_CATALOG says what it can hit and
+ * how long it takes to fix. Repair time (MTTR) runs from taking effect to resolved.
+ */
+import type { Cell } from '@manufact/layouts';
+import type { SimState } from '../index';
+import { stream } from '../index';
+import type { EntityRef, Fault, FaultType, Technician } from '../model';
+import { ticksFor } from '../robots/kinematics';
+import type { RuntimeSettings } from '../settings';
+import { get, insert, rows, type Table } from '../store';
+import { emit, type SystemContext } from '../systems/context';
+import { FAULT_CATALOG, ITEM_FAULTS } from './catalog';
+import type { FaultHandler, FaultTarget } from './handlers';
+
+/** Technicians' walking speed, metres per second. */
+export const TECH_SPEED = 1.2;
+
+/** Hooks per fault type; types not listed use the defaults. Filled in by the fault modules. */
+export const HANDLERS: Partial<Record<FaultType, FaultHandler>> = {};
+
+const handler = (type: FaultType): FaultHandler => HANDLERS[type] ?? {};
+
+/** Background fault rates and the faults each one draws from. */
+const BACKGROUND: readonly { rate: keyof RuntimeSettings; types: readonly FaultType[] }[] = [
+	{ rate: 'robotFaultsPerHour', types: ['robotStall', 'localizationLoss', 'slowRobot', 'batteryFault', 'commsLoss'] },
+	{ rate: 'podDropsPerHour', types: ['droppedPod'] },
+	{ rate: 'stationFaultsPerHour', types: ['stationDown'] }
+];
+
+export const faultRef = (f: Fault): EntityRef => ({ kind: 'fault', id: f.id });
+
+/** The entity a fault targets, if it still exists. */
+export function targetOf(state: SimState, ref: EntityRef): FaultTarget | undefined {
+	const { world } = state;
+	if (ref.kind === 'robot') return get(world.robot, ref.id);
+	if (ref.kind === 'pod') return get(world.pod, ref.id);
+	if (ref.kind === 'station') return get(world.station, ref.id);
+	return undefined;
+}
+
+/** Why `type` can't hit `target` now, or null if it can: the catalog's target kind, then the type's own rule. */
+export function faultProblem(state: SimState, type: FaultType, target: EntityRef): string | null {
+	const spec = FAULT_CATALOG[type];
+	if (target.kind !== spec.target) return `${spec.label} hits a ${spec.target}, not a ${target.kind}`;
+	const entity = targetOf(state, target);
+	if (!entity) return `there is no ${target.kind} ${target.id}`;
+	if ('kind' in entity && entity.kind !== 'pick') return `${spec.label} hits a pick station, not a ${entity.kind} station`;
+	// Item faults queue up on a station; every other fault takes its target over, one at a time.
+	if (!ITEM_FAULTS.has(type) && entity.faultId !== null) return `${target.kind} ${target.id} already has a fault`;
+	return handler(type).problem?.(state, entity) ?? null;
+}
+
+/** Records a fault to take effect at `startTick` (the current tick for one injected now). */
+export function addFault(state: SimState, type: FaultType, target: EntityRef, startTick: number, source: Fault['source']): Fault {
+	return insert(state.world.fault, {
+		type,
+		target: { kind: target.kind, id: target.id },
+		source,
+		phase: 'scheduled',
+		startTick,
+		detectedTick: null,
+		recoveringTick: null,
+		resolvedTick: null,
+		cancelled: false,
+		technicianId: null,
+		repairDue: null,
+		orderId: null,
+		cell: null
+	});
+}
+
+const refs = (f: Fault, ...more: EntityRef[]): EntityRef[] => [faultRef(f), f.target, ...more];
+
+/** The system has noticed `fault`. One that recovers by itself starts its recovery now. */
+export function detectFault(ctx: SystemContext, fault: Fault): void {
+	if (fault.phase !== 'active') return;
+	fault.phase = 'detected';
+	fault.detectedTick = ctx.now;
+	emit(ctx, 'FaultDetected', refs(fault), { fault: fault.type });
+	handler(fault.type).onDetected?.(ctx, fault);
+	const spec = FAULT_CATALOG[fault.type];
+	if (!spec.technician && spec.repairMs > 0) startRecovery(ctx, fault, spec.repairMs);
+}
+
+/** Repair of `fault` starts: it is resolved after `repairMs`, or by the process handling it if `repairMs` is null. */
+export function startRecovery(ctx: SystemContext, fault: Fault, repairMs: number | null): void {
+	if (fault.phase !== 'detected') return;
+	fault.phase = 'recovering';
+	fault.recoveringTick = ctx.now;
+	if (repairMs !== null) fault.repairDue = ctx.now + ticksFor(repairMs, ctx.state.clock.tickMs);
+	const tech = fault.technicianId === null ? [] : [{ kind: 'technician' as const, id: fault.technicianId }];
+	emit(ctx, 'FaultRecovering', refs(fault, ...tech), { fault: fault.type });
+}
+
+/**
+ * Ends `fault`: undoes its effect, frees its target and sends its technician home. One ended
+ * before anyone noticed it is marked cancelled and left out of repair times.
+ */
+export function resolveFault(ctx: SystemContext, fault: Fault): void {
+	if (fault.phase === 'resolved') return;
+	const tookEffect = fault.phase !== 'scheduled';
+	fault.cancelled = fault.detectedTick === null;
+	fault.phase = 'resolved';
+	fault.resolvedTick = ctx.now;
+	fault.repairDue = null;
+	if (tookEffect) handler(fault.type).recover?.(ctx, fault);
+	const target = targetOf(ctx.state, fault.target);
+	if (target && target.faultId === fault.id) target.faultId = null;
+	const tech = fault.technicianId === null ? undefined : get(ctx.state.world.technician, fault.technicianId);
+	if (tech) sendHome(ctx, tech);
+	emit(ctx, 'FaultResolved', refs(fault, ...(tech ? [{ kind: 'technician' as const, id: tech.id }] : [])), {
+		fault: fault.type,
+		cancelled: fault.cancelled
+	});
+}
+
+/** Where a technician is: where they set out from until they arrive, then where they were going. */
+export const techCell = (t: Technician, now: number): Cell => (now >= t.arriveTick ? t.to : t.from);
+
+function walkTicks(state: SimState, a: Cell, b: Cell): number {
+	const metres = (Math.abs(a.x - b.x) + Math.abs(a.z - b.z)) * (state.layout?.cellSize ?? 1);
+	return ticksFor((metres / TECH_SPEED) * 1000, state.clock.tickMs);
+}
+
+function walk(ctx: SystemContext, tech: Technician, to: Cell): void {
+	const from = techCell(tech, ctx.now);
+	tech.from = from;
+	tech.to = { x: to.x, z: to.z };
+	tech.departTick = ctx.now;
+	tech.arriveTick = ctx.now + walkTicks(ctx.state, from, to);
+}
+
+function sendHome(ctx: SystemContext, tech: Technician): void {
+	tech.faultId = null;
+	walk(ctx, tech, tech.home);
+}
+
+/** Where a technician goes to fix `fault`. */
+export function siteOf(state: SimState, fault: Fault): Cell {
+	const custom = handler(fault.type).site?.(state, fault);
+	if (custom) return custom;
+	if (fault.cell) return fault.cell;
+	const target = targetOf(state, fault.target);
+	return target?.cell ?? { x: 0, z: 0 };
+}
+
+function activate(ctx: SystemContext, fault: Fault): void {
+	const problem = faultProblem(ctx.state, fault.type, fault.target);
+	if (problem !== null) {
+		// Its target changed since it was scheduled (gone, or busy with another fault): it never happens.
+		resolveFault(ctx, fault);
+		return;
+	}
+	fault.phase = 'active';
+	fault.startTick = ctx.now;
+	const target = targetOf(ctx.state, fault.target) as FaultTarget;
+	if (!ITEM_FAULTS.has(fault.type)) target.faultId = fault.id;
+	emit(ctx, 'FaultInjected', refs(fault), { fault: fault.type, source: fault.source });
+	handler(fault.type).apply?.(ctx, fault);
+}
+
+/** Draws background faults: one chance per tick per rate, skipped when the rate is 0. */
+function drawBackground(ctx: SystemContext): void {
+	const { state, now } = ctx;
+	for (const { rate, types } of BACKGROUND) {
+		const perHour = state.settings[rate] as number;
+		if (perHour <= 0) continue;
+		const rng = stream(state, 'faults');
+		if (!rng.chance(Math.min(1, (perHour * state.clock.tickMs) / 3_600_000))) continue;
+		const type = types[rng.int(0, types.length - 1)] as FaultType;
+		const kind = FAULT_CATALOG[type].target;
+		const candidates = rows(state.world[kind] as Table<FaultTarget>).filter((e) => faultProblem(state, type, { kind, id: e.id }) === null);
+		if (candidates.length === 0) continue;
+		const target = candidates[rng.int(0, candidates.length - 1)] as FaultTarget;
+		addFault(state, type, { kind, id: target.id }, now, 'random');
+	}
+}
+
+export function faults(ctx: SystemContext): void {
+	const { state, now } = ctx;
+	const { world } = state;
+	drawBackground(ctx);
+	const live = () => rows(world.fault).filter((f) => f.phase !== 'resolved');
+
+	for (const fault of live()) if (fault.phase === 'scheduled' && fault.startTick <= now) activate(ctx, fault);
+
+	const detectAfter = ticksFor(state.settings.faultDetectMs, state.clock.tickMs);
+	for (const fault of live()) {
+		if (fault.phase !== 'active') continue;
+		const detect = handler(fault.type).detect;
+		if (detect ? detect(ctx, fault) : now - fault.startTick >= detectAfter) detectFault(ctx, fault);
+	}
+
+	// Technicians: arrivals start their repair; then free technicians go to waiting faults, oldest first, nearest first.
+	for (const tech of rows(world.technician)) {
+		const fault = tech.faultId === null ? undefined : get(world.fault, tech.faultId);
+		if (fault?.phase === 'detected' && now >= tech.arriveTick) startRecovery(ctx, fault, FAULT_CATALOG[fault.type].repairMs);
+	}
+	for (const fault of live()) {
+		if (fault.phase !== 'detected' || fault.technicianId !== null || !FAULT_CATALOG[fault.type].technician) continue;
+		const site = siteOf(state, fault);
+		const free = rows(world.technician).filter((t) => t.faultId === null);
+		if (free.length === 0) break;
+		const distance = (t: Technician) => {
+			const c = techCell(t, now);
+			return Math.abs(c.x - site.x) + Math.abs(c.z - site.z);
+		};
+		const tech = free.reduce((best, t) => (distance(t) < distance(best) ? t : best));
+		tech.faultId = fault.id;
+		fault.technicianId = tech.id;
+		walk(ctx, tech, site);
+		emit(ctx, 'TechnicianDispatched', [faultRef(fault), { kind: 'technician', id: tech.id }, fault.target], {
+			fault: fault.type,
+			arriveTick: tech.arriveTick
+		});
+		// Already there (a repair at the technician's own spot): start at once.
+		if (tech.arriveTick <= now) startRecovery(ctx, fault, FAULT_CATALOG[fault.type].repairMs);
+	}
+
+	for (const fault of live()) if (fault.repairDue !== null && fault.repairDue <= now) resolveFault(ctx, fault);
+}
