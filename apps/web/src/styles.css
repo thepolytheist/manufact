@@ -407,12 +407,14 @@ th {
 .faults-tab {
 	position: absolute;
 	bottom: 12px;
-	/* Between the orders panel (12px + 430px) and the inspector (340px + 12px). */
-	left: 454px;
+	/* Past the orders panel: 12px + 430px + padding and border, plus a 12px gap. */
+	left: 480px;
 }
 
 .faults {
-	width: min(520px, calc(100vw - 454px - 364px));
+	box-sizing: border-box;
+	/* Clear of the inspector on the right (340px + padding, border and margins). */
+	width: min(520px, calc(100vw - 480px - 392px));
 	max-height: 32vh;
 	display: flex;
 	flex-direction: column;

@@ -44,7 +44,11 @@ export function FaultControls({ target, fields }: { target: EntityRef; fields: F
 				</ul>
 			)}
 			<div className="inject">
-				<select aria-label="Fault to inject" value={pick ?? ''} onChange={(e) => setChosen(e.target.value as FaultType)}>
+				<select
+					aria-label="Fault to inject"
+					value={pick ?? chosen ?? fields.inject[0]?.fault ?? ''}
+					onChange={(e) => setChosen(e.target.value as FaultType)}
+				>
 					{fields.inject.map((o) => (
 						<option key={o.fault} value={o.fault} disabled={o.problem !== null} title={o.problem ?? FAULT_CATALOG[o.fault].description}>
 							{label(o.fault)}
