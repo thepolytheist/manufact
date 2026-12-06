@@ -40,7 +40,7 @@ export function Floor({ layout }: { layout: Layout }) {
 		const colors = ref.current?.instanceColor;
 		if (!colors || base.current.length !== count * 3) return;
 		if (heat && heat.length === count) {
-			for (let i = 0; i < count; i++) heatColor(base.current.subarray(i * 3, i * 3 + 3), heat[i] as number, colors.array, i * 3);
+			for (let i = 0; i < count; i++) heatColor(base.current, heat[i] as number, colors.array, i * 3);
 		} else colors.array.set(base.current);
 		colors.needsUpdate = true;
 	}, [heat, count]);

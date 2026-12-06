@@ -147,9 +147,10 @@ describe('cameras', () => {
 describe('overlays', () => {
 	it('leaves a cold tile its zone colour and turns a busy one hot', () => {
 		const base = [0.2, 0.3, 0.4];
+		const tiles = [...base, ...base];
 		const out = new Float32Array(6);
-		heatColor(base, 0, out, 0);
-		heatColor(base, HEAT_FULL * 3, out, 3);
+		heatColor(tiles, 0, out, 0);
+		heatColor(tiles, HEAT_FULL * 3, out, 3);
 		expect([...out.slice(0, 3)].map((v) => Number(v.toFixed(3)))).toEqual(base);
 		expect(out[3]).toBeCloseTo(1);
 		const half = new Float32Array(3);

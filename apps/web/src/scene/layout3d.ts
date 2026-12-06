@@ -168,12 +168,15 @@ export const HEAT_FULL = 4;
 const HOT: [number, number, number] = [1, 0.32, 0.12];
 
 /**
- * Tints a tile for the heat overlay: its zone colour (`base`, RGB 0..1) blended towards hot orange
- * by `holds / HEAT_FULL`. Zero holds leaves the zone colour.
+ * Tints a tile for the heat overlay: its zone colour (RGB 0..1 at `base[at]`) blended towards hot
+ * orange by `holds / HEAT_FULL`, written to `out[at]`. Zero holds leaves the zone colour.
  */
 export function heatColor(base: ArrayLike<number>, holds: number, out: { [i: number]: number }, at = 0): void {
 	const f = Math.min(1, holds / HEAT_FULL);
-	for (let k = 0; k < 3; k++) out[at + k] = (base[k] as number) + ((HOT[k] as number) - (base[k] as number)) * f;
+	for (let k = 0; k < 3; k++) {
+		const b = base[at + k] as number;
+		out[at + k] = b + ((HOT[k] as number) - b) * f;
+	}
 }
 
 /** Turns overlay path segments (x1, z1, x2, z2 in cells) into line vertices in world space, at height `y`. Returns segments written. */
