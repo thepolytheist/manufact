@@ -9,12 +9,14 @@ import type { SystemContext } from './context';
 import { resolveDeadlocks } from './deadlock';
 import { demand } from './demand';
 import { move } from './motion';
+import { generateOrders } from './orders';
 import { planPaths } from './planning';
 import { restock } from './restock';
 
 export type { SystemContext } from './context';
 
 export function runSystems(ctx: SystemContext): void {
+	generateOrders(ctx);
 	demand(ctx);
 	chargingPolicy(ctx);
 	allocate(ctx);

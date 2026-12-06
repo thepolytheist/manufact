@@ -13,7 +13,7 @@ import type { EntityKind, EntityRef, FaultType, OrderStatus, TaskKind } from './
 export interface EventPayloads {
 	SimStarted: { seed: number; engineVersion: string };
 	CommandApplied: { command: SimCommand };
-	OrderCreated: { lines: number };
+	OrderCreated: { lines: number; priority: number };
 	OrderStatusChanged: { from: OrderStatus; to: OrderStatus };
 	PodAssigned: { stationId: number };
 	RobotArrived: { x: number; z: number };

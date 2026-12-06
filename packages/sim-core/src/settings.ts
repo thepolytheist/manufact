@@ -44,6 +44,18 @@ export interface RuntimeSettings {
 	/** Placeholder pick time: how long a pod stays at a station, ms. */
 	stationDwellMs: number;
 
+	/** Orders arriving per hour, on average (a Poisson process). */
+	ordersPerHour: number;
+	/** Average lines per order, at least 1 (geometric, capped at `maxLinesPerOrder`). */
+	meanLinesPerOrder: number;
+	maxLinesPerOrder: number;
+	/** Average units per line, at least 1 (geometric). */
+	meanUnitsPerLine: number;
+	/** Fraction of orders that are express: priority 1 and the shorter cutoff. */
+	expressShare: number;
+	/** Time from arrival to the shipping cutoff, ms. */
+	cutoffMs: number;
+	expressCutoffMs: number;
 	/** Zipf exponent of SKU popularity: 0 is uniform, higher favours the top SKUs. A multiple of 0.5 in [0, 3]. */
 	skuSkew: number;
 	/** Placeholder for inbound (M9): an empty bin on a pod at home is refilled after this long, ms. */
@@ -82,6 +94,13 @@ export const DEFAULT_SETTINGS: SimSettings = {
 	allocator: 'greedy',
 	podVisitsPerHour: 300,
 	stationDwellMs: 8000,
+	ordersPerHour: 120,
+	meanLinesPerOrder: 1.8,
+	maxLinesPerOrder: 10,
+	meanUnitsPerLine: 1.3,
+	expressShare: 0.1,
+	cutoffMs: 14_400_000,
+	expressCutoffMs: 3_600_000,
 	skuSkew: 1,
 	restockMs: 600_000
 };
@@ -109,8 +128,18 @@ export const RUNTIME_RANGES: Record<NumericRuntime, { min: number; max: number; 
 	chargeTarget: { min: 0, max: 1, minInclusive: false },
 	podVisitsPerHour: { min: 0, max: 100_000, minInclusive: true },
 	stationDwellMs: { min: 0, max: 3_600_000, minInclusive: true },
-	restockMs: { min: 0, max: 86_400_000, minInclusive: true }
+	restockMs: { min: 0, max: 86_400_000, minInclusive: true },
+	ordersPerHour: { min: 0, max: 100_000, minInclusive: true },
+	meanLinesPerOrder: { min: 1, max: 100, minInclusive: true },
+	maxLinesPerOrder: { min: 1, max: 100, minInclusive: true },
+	meanUnitsPerLine: { min: 1, max: 100, minInclusive: true },
+	expressShare: { min: 0, max: 1, minInclusive: true },
+	cutoffMs: { min: 0, max: 604_800_000, minInclusive: false },
+	expressCutoffMs: { min: 0, max: 604_800_000, minInclusive: false }
 };
+
+/** Numeric runtime settings that must be whole numbers. */
+const INTEGER_SETTINGS: ReadonlySet<string> = new Set<NumericRuntime>(['maxLinesPerOrder']);
 
 /** Allocator names `allocator` may take. The allocators themselves live in tasks/allocator.ts. */
 export const ALLOCATOR_NAMES: readonly string[] = ['greedy'];
@@ -130,8 +159,14 @@ export function runtimeSettingProblem(key: string, value: unknown): string | nul
 	if (key === 'skuSkew') return isSkew(value) ? null : `must be a multiple of 0.5 in [0, ${MAX_SKU_SKEW}]`;
 	if (!Object.hasOwn(RUNTIME_RANGES, key)) return 'is not a runtime setting';
 	const { min, max, minInclusive } = RUNTIME_RANGES[key as NumericRuntime];
-	const ok = typeof value === 'number' && Number.isFinite(value) && (minInclusive ? value >= min : value > min) && value <= max;
-	return ok ? null : `must be a number in ${minInclusive ? '[' : '('}${min}, ${max}]`;
+	const whole = INTEGER_SETTINGS.has(key);
+	const ok =
+		typeof value === 'number' &&
+		Number.isFinite(value) &&
+		(minInclusive ? value >= min : value > min) &&
+		value <= max &&
+		(!whole || Number.isInteger(value));
+	return ok ? null : `must be a ${whole ? 'whole number' : 'number'} in ${minInclusive ? '[' : '('}${min}, ${max}]`;
 }
 
 /** Throws a RangeError if a full settings object is invalid, including the start-only settings. */

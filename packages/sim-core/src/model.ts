@@ -98,10 +98,19 @@ export interface InventoryRecord {
 
 export type OrderStatus = 'pending' | 'allocated' | 'picking' | 'packing' | 'shipped' | 'exception';
 
+/** Units of a line booked against one inventory record. */
+export interface Allocation {
+	inventoryId: number;
+	qty: number;
+}
+
 export interface OrderLine {
 	skuId: number;
 	qty: number;
+	/** Units the system has recorded as picked. */
 	picked: number;
+	/** Where its units are booked; empty until the order is released. */
+	allocs: Allocation[];
 }
 
 export interface Order {
@@ -113,6 +122,12 @@ export interface Order {
 	/** Tick by which it must ship, if any. */
 	cutoffTick: number | null;
 	lines: OrderLine[];
+	/** The pick station it was released to. */
+	stationId: number | null;
+	/** The tote collecting its items. */
+	toteId: number | null;
+	releasedTick: number | null;
+	shippedTick: number | null;
 }
 
 export interface ToteItem {

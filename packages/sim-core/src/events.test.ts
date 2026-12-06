@@ -8,7 +8,7 @@ const pod = { kind: 'pod', id: 9 } as const;
 
 function sampleLog(): EventLog {
 	const log = new EventLog();
-	log.emit(0, 'OrderCreated', [order], { lines: 2 });
+	log.emit(0, 'OrderCreated', [order], { lines: 2, priority: 0 });
 	log.emit(5, 'PodAssigned', [pod, robot], { stationId: 1 });
 	log.emit(12, 'RobotArrived', [robot], { x: 4, z: 7 });
 	log.emit(20, 'ItemPicked', [order, pod], { skuId: 17, qty: 1 });

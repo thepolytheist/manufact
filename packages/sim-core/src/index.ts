@@ -27,6 +27,7 @@ export * from './nav/plan';
 export * from './nav/planner';
 export * from './nav/reservations';
 export * from './orders/popularity';
+export * from './orders/sample';
 export * from './rng';
 export * from './robots/kinematics';
 export * from './seed';
