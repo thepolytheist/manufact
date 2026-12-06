@@ -47,7 +47,12 @@ export function resolveDeadlocks(ctx: SystemContext): void {
 		let helped = false;
 		for (const blocker of waitsFor.get(robot.id) ?? []) {
 			const task = taskOf(ctx, blocker);
-			const movable = blocker.busyUntil === null && blocker.podId === null && !isStuck(blocker) && (task === null || task.kind === 'park');
+			const movable =
+				blocker.state !== 'faulted' &&
+				blocker.busyUntil === null &&
+				blocker.podId === null &&
+				!isStuck(blocker) &&
+				(task === null || task.kind === 'park');
 			if (!movable || !yieldRobot(ctx, blocker, robot.id, avoidAll)) continue;
 			helped = true;
 		}

@@ -94,4 +94,14 @@ describe('deadlock recovery', () => {
 		expect(cellOf(sim, 1)).toEqual({ x: 3, z: 3 });
 		expect(cellOf(sim, 2)).toEqual({ x: 5, z: 2 });
 	});
+
+	it('never asks a faulted robot to yield', () => {
+		const sim = scene({ at: { x: 0, z: 1 }, goal: { x: 3, z: 3 } }, { at: { x: 2, z: 3 }, goal: null });
+		const dead = sim.state.world.robot.rows[2]!;
+		dead.state = 'faulted';
+		sim.step(STUCK_TICKS + 600);
+		expect(sim.events.ofType('RobotYielded')).toEqual([]);
+		expect(dead.taskId).toBeNull();
+		expect(cellOf(sim, 2)).toEqual({ x: 2, z: 3 });
+	});
 });

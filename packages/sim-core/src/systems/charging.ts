@@ -38,16 +38,19 @@ export function chargingPolicy(ctx: SystemContext): void {
 		.map((t) => ({ task: t, robot: world.robot.rows[t.robotId as number] as Robot }))
 		.sort((a, b) => a.robot.battery - b.robot.battery || a.robot.id - b.robot.id);
 	const claimed = new Set(Object.values(world.task.rows).map((t) => t.chargerId));
-	// A charger a robot still rests on (one that has just finished charging) frees up once
-	// allocation sends that robot to park.
-	const sitting = (c: Charger) => robots.some((r) => r.plan === null && at(r.cell, c.cell));
-	const free = chargers.filter((c) => c.robotId === null && !claimed.has(c.id) && !sitting(c));
+	const free = chargers.filter((c) => c.robotId === null && !claimed.has(c.id));
+	// A charger another robot still rests on (one that has just finished charging) frees up once
+	// allocation sends that robot to park. The robot resting there may take it straight away.
+	const sitter = (c: Charger) => robots.find((r) => r.plan === null && at(r.cell, c.cell));
 	for (const { task, robot } of waiting) {
-		if (free.length === 0) break;
-		let best = 0;
-		for (let i = 1; i < free.length; i++) {
-			if (manhattan((free[i] as Charger).cell, robot.cell) < manhattan((free[best] as Charger).cell, robot.cell)) best = i;
+		let best = -1;
+		for (let i = 0; i < free.length; i++) {
+			const c = free[i] as Charger;
+			const on = sitter(c);
+			if (on && on.id !== robot.id) continue;
+			if (best < 0 || manhattan(c.cell, robot.cell) < manhattan((free[best] as Charger).cell, robot.cell)) best = i;
 		}
+		if (best < 0) continue;
 		const [charger] = free.splice(best, 1) as [Charger];
 		task.chargerId = charger.id;
 		task.spot = null;

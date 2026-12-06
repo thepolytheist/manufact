@@ -20,6 +20,7 @@ const MAX_BIN_QTY = 20;
  */
 export function seedWorld(world: World, layout: Layout, settings: SimSettings, rng: Rng, robotRng: Rng): void {
 	validateSettings(settings);
+	if (layout.stations.length === 0) throw new RangeError('layout has no stations');
 	layout.stations.forEach((spot, i) => {
 		insert(world.station, {
 			kind: 'pick',

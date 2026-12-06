@@ -254,4 +254,23 @@ X.X.T>Q^X.X.
 `);
 		expect(() => createSim({ seed: 2, layout: loop, settings: { robots: 2 } })).toThrow(/1 parking spots, too few for 2 robots/);
 	});
+
+	it('lets a robot resting on a free charger take that charger', () => {
+		const sim = createSim({ seed: 1, layout, settings: { podVisitsPerHour: 0 } });
+		const { world } = sim.state;
+		const charger = rows(world.charger)[0]!;
+		const robot = world.robot.rows[charger.robotId as number]!;
+		// It has just finished charging, but is low again and still sitting there.
+		charger.robotId = null;
+		robot.state = 'idle';
+		robot.battery = 0.1;
+		sim.step();
+		const task = world.task.rows[robot.taskId as number];
+		expect(task?.kind).toBe('charge');
+		expect(task?.chargerId).toBe(charger.id);
+	});
+
+	it('refuses a layout without stations with that reason', () => {
+		expect(() => createSim({ seed: 1, layout: parseLayout('C.S.S.S.'), settings: { robots: 1 } })).toThrow(/no stations/);
+	});
 });
