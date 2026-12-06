@@ -6,7 +6,8 @@ import { describeEvent, timelineRows } from './timeline';
 const ev = (type: string, fields: object, refs: SimEvent['refs'] = []) => ({ seq: 1, tick: 10, type, refs, ...fields }) as SimEvent;
 
 describe('describeEvent', () => {
-	it('describes every event a real run emits', () => {
+	// A 20,000-tick run: 2–4 s, so the 5 s default is too tight on a busy CI machine.
+	it('describes every event a real run emits', { timeout: 60_000 }, () => {
 		const sim = createSim({ seed: 2, layout: presetLayout('small'), settings: { ordersPerHour: 1200 } });
 		sim.step(20_000);
 		const seen = new Set<EventType>();
