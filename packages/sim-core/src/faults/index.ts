@@ -124,9 +124,13 @@ export function pendingGraspFault(state: SimState, station: Station): Fault | un
 	return f?.type === 'graspFailure' && f.phase === 'active' ? f : undefined;
 }
 
-/** The faults that spoiled `orderId`'s picks and are not resolved yet. */
+/**
+ * The faults that spoiled `orderId`'s picks, are not resolved yet, and are the order's to fix: the
+ * desk and the order's shipping end them. One that needs a technician (an arm's grasp failure) is
+ * left to its repair.
+ */
 export function orderFaults(state: SimState, orderId: number): Fault[] {
-	return rows(state.world.fault).filter((f) => f.orderId === orderId && f.phase !== 'resolved');
+	return rows(state.world.fault).filter((f) => f.orderId === orderId && f.phase !== 'resolved' && !FAULT_CATALOG[f.type].technician);
 }
 
 /**
@@ -152,7 +156,8 @@ export function startRecovery(ctx: SystemContext, fault: Fault, repairMs: number
 	if (fault.phase !== 'detected') return;
 	fault.phase = 'recovering';
 	fault.recoveringTick = ctx.now;
-	if (repairMs !== null) fault.repairDue = ctx.now + ticksFor(repairMs, ctx.state.clock.tickMs);
+	// A deadline already set (by `resolveFault`) stands.
+	if (repairMs !== null && fault.repairDue === null) fault.repairDue = ctx.now + ticksFor(repairMs, ctx.state.clock.tickMs);
 	const tech = fault.technicianId === null ? [] : [{ kind: 'technician' as const, id: fault.technicianId }];
 	emit(ctx, 'FaultRecovering', refs(fault, ...tech), { fault: fault.type });
 }
@@ -179,8 +184,14 @@ export function resolveFault(ctx: SystemContext, fault: Fault): void {
 	});
 }
 
-/** Where a technician is: where they set out from until they arrive, then where they were going. */
-export const techCell = (t: Technician, now: number): Cell => (now >= t.arriveTick ? t.to : t.from);
+/** Where a technician is: the cell nearest their point along the straight line of their walk (as the scene draws it). */
+export function techCell(t: Technician, now: number): Cell {
+	if (now >= t.arriveTick) return t.to;
+	const span = t.arriveTick - t.departTick;
+	if (span <= 0 || now <= t.departTick) return t.from;
+	const f = (now - t.departTick) / span;
+	return { x: t.from.x + Math.round((t.to.x - t.from.x) * f), z: t.from.z + Math.round((t.to.z - t.from.z) * f) };
+}
 
 function walkTicks(state: SimState, a: Cell, b: Cell): number {
 	const metres = (Math.abs(a.x - b.x) + Math.abs(a.z - b.z)) * (state.layout?.cellSize ?? 1);
@@ -247,7 +258,8 @@ export function faults(ctx: SystemContext): void {
 	drawBackground(ctx);
 	const live = () => rows(world.fault).filter((f) => f.phase !== 'resolved');
 
-	for (const fault of live()) if (fault.phase === 'scheduled' && fault.startTick <= now) activate(ctx, fault);
+	// A scheduled fault resolved before it came due never takes effect; the resolve loop cancels it.
+	for (const fault of live()) if (fault.phase === 'scheduled' && fault.startTick <= now && fault.repairDue === null) activate(ctx, fault);
 
 	const detectAfter = ticksFor(state.settings.faultDetectMs, state.clock.tickMs);
 	for (const fault of live()) {

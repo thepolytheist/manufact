@@ -10,6 +10,8 @@ const FAULT_CASES = 4;
 const TICKS = 4_000;
 /** Longest a robot with work to do may sit still without progress, in ticks (5 sim-minutes). */
 const MAX_STUCK = 3_000;
+/** Fault runs go past the waiting bound below (MAX_STUCK + 3,500), so a robot blocked for good would fail them. */
+const FAULT_TICKS = 8_000;
 
 interface Case {
 	seed: number;
@@ -54,11 +56,11 @@ function holds(sim: Sim): Map<number, string[]> {
 }
 
 /**
- * Runs `c` for TICKS ticks, checking every tick that no two robots hold the same cell or swap cells,
+ * Runs `c` for `ticks` ticks (TICKS by default), checking every tick that no two robots hold the same cell or swap cells,
  * and returns the longest any working robot went without progress. A robot stopped by a fault is
  * not waiting: it is out of service until it is repaired.
  */
-function runCase(c: Case, extra: Partial<SimSettings> = {}): { sim: Sim; longestStuck: number } {
+function runCase(c: Case, extra: Partial<SimSettings> = {}, ticks = TICKS): { sim: Sim; longestStuck: number } {
 	const sim = createSim({
 		seed: c.seed,
 		layout: c.layout,
@@ -72,7 +74,7 @@ function runCase(c: Case, extra: Partial<SimSettings> = {}): { sim: Sim; longest
 	const lastProgress = new Map(rows(sim.state.world.robot).map((r) => [r.id, 0]));
 	const docked = () => new Set(rows(sim.state.world.charger).map((c) => c.robotId));
 	let longestStuck = 0;
-	for (let t = 0; t < TICKS; t++) {
+	for (let t = 0; t < ticks; t++) {
 		sim.step();
 		// No shared cells: every cell is held by at most one robot.
 		const owner = new Map<string, number>();
@@ -140,7 +142,7 @@ describe('movement properties with robot faults', () => {
 		'seed %i: %i robots, robot, pod and station faults drawn at random',
 		{ timeout: 60_000 },
 		(_seed, _r, c) => {
-			const { sim, longestStuck } = runCase(c, { robotFaultsPerHour: 60, podDropsPerHour: 30, stationFaultsPerHour: 10 });
+			const { sim, longestStuck } = runCase(c, { robotFaultsPerHour: 60, podDropsPerHour: 30, stationFaultsPerHour: 10 }, FAULT_TICKS);
 			expect(rows(sim.state.world.fault).length).toBeGreaterThan(0);
 			expect(sim.events.ofType('RobotStopped').length).toBeGreaterThan(0);
 			// Faults this frequent can take most of a small fleet out of service at once (two technicians

@@ -6,6 +6,7 @@ import { ticksFor } from '../robots/kinematics';
 import type { SimSettings } from '../settings';
 import { get, rows } from '../store';
 import { FAULT_CATALOG, FAULT_TYPES, faultsFor } from './catalog';
+import { techCell } from './index';
 
 const layout = presetLayout('small');
 const quiet: Partial<SimSettings> = { ordersPerHour: 0 };
@@ -73,6 +74,42 @@ describe('fault lifecycle', () => {
 		until(s, () => fault?.phase === 'resolved');
 		expect(fault?.technicianId).toBeNull();
 		expect(faultEvents(s)).toEqual(['FaultInjected', 'RobotStopped', 'FaultDetected', 'FaultRecovering', 'FaultResolved']);
+	});
+
+	it('never applies a scheduled fault resolved in the tick it comes due', () => {
+		const s = sim();
+		s.enqueue({ type: 'injectFault', fault: 'stationDown', target: { kind: 'station', id: 1 }, atTick: 40 });
+		until(s, () => s.state.clock.tick === 40);
+		s.enqueue({ type: 'resolveFault', faultId: 1 });
+		s.step();
+		const fault = get(s.state.world.fault, 1);
+		expect(fault?.phase).toBe('resolved');
+		expect(fault?.cancelled).toBe(true);
+		expect(faultEvents(s)).toEqual(['FaultResolved']);
+		expect(get(s.state.world.station, 1)?.faultId).toBeNull();
+	});
+
+	it('keeps a manual resolve when the technician arrives in the same tick', () => {
+		const s = sim();
+		s.enqueue({ type: 'injectFault', fault: 'robotStall', target: { kind: 'robot', id: 2 } });
+		const fault = () => get(s.state.world.fault, 1);
+		until(s, () => fault()?.technicianId !== null && fault()?.technicianId !== undefined);
+		const tech = get(s.state.world.technician, fault()?.technicianId as number);
+		const arrive = tech?.arriveTick as number;
+		expect(arrive).toBeGreaterThan(s.state.clock.tick);
+		until(s, () => s.state.clock.tick === arrive);
+		s.enqueue({ type: 'resolveFault', faultId: 1 });
+		s.step();
+		expect(fault()?.phase).toBe('resolved');
+		expect(fault()?.resolvedTick).toBe(arrive);
+	});
+
+	it('places a walking technician along their way, so a returning one is sent from where they are', () => {
+		const t = { id: 1, home: { x: 0, z: 0 }, faultId: null, from: { x: 12, z: 0 }, to: { x: 0, z: 0 }, departTick: 0, arriveTick: 100 };
+		expect(techCell(t, 0)).toEqual({ x: 12, z: 0 });
+		expect(techCell(t, 50)).toEqual({ x: 6, z: 0 });
+		expect(techCell(t, 100)).toEqual({ x: 0, z: 0 });
+		expect(techCell(t, 150)).toEqual({ x: 0, z: 0 });
 	});
 
 	it('starts a scheduled fault at its tick', () => {

@@ -2,7 +2,9 @@ import { presetLayout } from '@manufact/layouts';
 import { describe, expect, it } from 'vitest';
 import { createSim, insert, type Order, rows, type Sim, type SimSettings } from '../index';
 import type { FaultType } from '../model';
+import { ticksFor } from '../robots/kinematics';
 import { get } from '../store';
+import { FAULT_CATALOG } from './catalog';
 import { stationDown } from './physical';
 
 const layout = presetLayout('small');
@@ -122,10 +124,84 @@ describe('arm grasp failure', () => {
 		until(s, () => s.events.ofType('ItemPicked').filter((e) => e.refs.some((r) => r.kind === 'station' && r.id === 1)).length > picked);
 	});
 
+	it('is repaired by its technician, not ended by the desk or by its order shipping', () => {
+		// One technician, kept busy by a stall, so the order reaches the desk while the arm still waits for repair.
+		const s = quiet({ pickers: ['arm', 'human'], technicians: 1, conveyorMs: 2_000, problemSolveMs: 1_000, shipIntervalMs: 10_000 });
+		const order = addOrder(s, [{ skuId: 1, qty: 1 }]);
+		until(s, () => order.stationId !== null);
+		expect(order.stationId).toBe(1);
+		s.enqueue({ type: 'injectFault', fault: 'robotStall', target: { kind: 'robot', id: 5 } });
+		s.enqueue({ type: 'injectFault', fault: 'graspFailure', target: { kind: 'station', id: 1 } });
+		const grasp = () => get(s.state.world.fault, 2);
+		const station = get(s.state.world.station, 1);
+		until(s, () => {
+			const f = grasp();
+			// Recovery only ever starts with the technician on site.
+			if (f?.phase === 'recovering') {
+				const tech = get(s.state.world.technician, f.technicianId as number);
+				expect(tech?.faultId).toBe(f.id);
+				expect(s.state.clock.tick).toBeGreaterThanOrEqual(tech?.arriveTick as number);
+			}
+			if (f && f.phase !== 'resolved' && f.phase !== 'active') expect(station && stationDown(s.state.world, station)).toBe(true);
+			return f?.phase === 'resolved' && order.status === 'shipped';
+		});
+		expect(s.events.ofType('ToteSolved').length).toBeGreaterThan(0);
+		expect(grasp()?.orderId).toBe(order.id);
+		const repair = ticksFor(FAULT_CATALOG.graspFailure.repairMs, s.state.clock.tickMs);
+		expect((grasp()?.resolvedTick as number) - (grasp()?.recoveringTick as number)).toBe(repair);
+	});
+
 	it('is refused at a human station', () => {
 		const s = quiet({ pickers: ['arm', 'human'] });
 		s.enqueue({ type: 'injectFault', fault: 'graspFailure', target: { kind: 'station', id: 2 } });
 		expect(() => s.step()).toThrow(/no arm/);
+	});
+});
+
+describe('a spoiled pick with no spare stock', () => {
+	it('wrong quantity drawn as one too many takes one too few instead, so the pack scan still catches it', () => {
+		for (const seed of [3, 4, 5, 6]) {
+			const s = createSim({ seed, layout, settings: { ordersPerHour: 0, humanErrorRate: 0, graspFailRate: 0, shipIntervalMs: 120_000 } });
+			// Every bin of SKU 1 holds exactly the 2 units the order books.
+			for (const r of rows(s.state.world.inventory)) {
+				if (r.skuId !== 1) continue;
+				const bin = get(s.state.world.pod, r.podId)?.faces[r.face]?.bins[r.bin];
+				if (bin) bin.qty = 2;
+				r.qty = 2;
+			}
+			const order = addOrder(s, [{ skuId: 1, qty: 2 }]);
+			until(s, () => order.stationId !== null);
+			s.enqueue({ type: 'injectFault', fault: 'wrongQuantity', target: { kind: 'station', id: order.stationId as number } });
+			until(s, () => order.status === 'exception' || order.status === 'shipped');
+			expect(order.status, `seed ${seed}`).toBe('exception');
+			const picked = s.events.ofType('ItemPicked').filter((e) => e.refs.some((r) => r.kind === 'order' && r.id === order.id));
+			expect(picked.map((e) => e.qty)).toEqual([1]);
+		}
+	});
+});
+
+describe('restocking', () => {
+	it('leaves a dropped pod alone until it is home', () => {
+		const s = quiet({ ordersPerHour: 300, restockMs: 1_000 });
+		const driving = () =>
+			rows(s.state.world.robot).find((r) => r.podId !== null && r.plan !== null && r.plan.end > s.state.clock.tick + 10);
+		until(s, () => driving() !== undefined);
+		const podId = (driving() as { podId: number }).podId;
+		const pod = get(s.state.world.pod, podId);
+		// One of its bins is empty and long overdue for a refill.
+		const record = rows(s.state.world.inventory).find((r) => r.podId === podId && r.qty > 0);
+		const bin = record && pod?.faces[record.face]?.bins[record.bin];
+		if (!record || !bin) throw new Error('no stocked bin');
+		bin.qty = 0;
+		record.qty = 0;
+		record.reserved = 0;
+		record.emptySince = 0;
+		s.enqueue({ type: 'injectFault', fault: 'droppedPod', target: { kind: 'pod', id: podId } });
+		s.step();
+		until(s, () => get(s.state.world.fault, 1)?.phase === 'resolved' || bin.qty > 0);
+		expect(get(s.state.world.fault, 1)?.phase).toBe('resolved');
+		expect(pod?.cell).toEqual(pod?.home);
+		until(s, () => bin.qty > 0);
 	});
 });
 

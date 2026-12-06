@@ -89,7 +89,7 @@ function work(ctx: SystemContext, robot: Robot, task: Task, station: Station): v
 			spoil.startTick = ctx.now;
 			if (spoil.type === 'wrongQuantity') taken = Math.max(0, taken + (rng.chance(0.5) ? 1 : -1));
 		}
-		const how = spoil?.type === 'mispick' || spoil?.type === 'mislabeledItem' ? spoil.type : null;
+		const how = spoil?.type === 'mispick' || spoil?.type === 'mislabeledItem' || spoil?.type === 'wrongQuantity' ? spoil.type : null;
 		const { short } = applyPick(ctx, task, pick, taken, how);
 		if (short) noticeShortBin(ctx, task.podId as number);
 		if (grasp) {

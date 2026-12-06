@@ -239,8 +239,8 @@ export function runtimeSettingProblem(key: string, value: unknown): string | nul
 
 /**
  * Throws a RangeError if a full settings object is invalid, including the start-only settings.
- * Given the sim's `tickMs`, it also checks the order rate is one the generator can produce: it
- * makes at most one order per tick, so a higher rate would be silently clipped. The sim passes
+ * Given the sim's `tickMs`, it also checks the order and background fault rates are ones the sim
+ * can produce: each makes at most one per tick, so a higher rate would be silently clipped. The sim passes
  * `tickMs` only when it has a floor; without one, no orders are generated.
  */
 export function validateSettings(s: SimSettings, tickMs?: number): void {
@@ -260,9 +260,12 @@ export function validateSettings(s: SimSettings, tickMs?: number): void {
 	if (s.chargeTarget <= s.chargeThreshold) {
 		throw new RangeError(`chargeTarget (${s.chargeTarget}) must be above chargeThreshold (${s.chargeThreshold})`);
 	}
-	if (tickMs !== undefined && s.ordersPerHour * tickMs > 3_600_000) {
-		throw new RangeError(
-			`ordersPerHour ${s.ordersPerHour} is more than one order per ${tickMs} ms tick; at most ${Math.floor(3_600_000 / tickMs)}`
-		);
+	if (tickMs !== undefined) {
+		// Each of these is one chance per tick, so it can't happen more than once a tick.
+		for (const key of ['ordersPerHour', 'robotFaultsPerHour', 'podDropsPerHour', 'stationFaultsPerHour'] as const) {
+			if (s[key] * tickMs > 3_600_000) {
+				throw new RangeError(`${key} ${s[key]} is more than one per ${tickMs} ms tick; at most ${Math.floor(3_600_000 / tickMs)}`);
+			}
+		}
 	}
 }

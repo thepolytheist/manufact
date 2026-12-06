@@ -71,7 +71,8 @@ const stopping: FaultHandler = {
 		const robot = robotOf(ctx.state, f);
 		if (!robot) return true;
 		if (f.cell === null) {
-			if (!atRest(robot)) return false;
+			// A robot stopped by a flat battery mid-lift is at rest as far as moving goes: stop it here.
+			if (!atRest(robot) && robot.state !== 'faulted') return false;
 			// It stops here: this is when the fault takes effect, and where the technician will come.
 			halt(robot);
 			f.cell = { ...robot.cell };

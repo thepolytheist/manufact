@@ -147,6 +147,8 @@ function schedule(ctx: SystemContext): void {
 		.filter((o) => o.status === 'allocated' || o.status === 'picking')
 		.sort(urgency);
 	for (const order of open) {
+		// An order waiting on a station that is down gets no new trip there until it is repaired.
+		if (order.stationId !== null && stationDown(world, must(world.station, order.stationId))) continue;
 		order.lines.forEach((line, li) => {
 			for (const alloc of line.allocs) {
 				if (alloc.scheduled) continue;

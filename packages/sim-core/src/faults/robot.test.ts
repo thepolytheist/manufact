@@ -58,6 +58,23 @@ describe('stopping faults', () => {
 		expect(robot(s, victim.id).state).not.toBe('faulted');
 	});
 
+	it('take hold on a robot whose battery ran flat in the middle of a lift', () => {
+		const s = sim();
+		const lifting = () => rows(s.state.world.robot).find((r) => r.state === 'lifting' && (r.busyUntil ?? 0) > s.state.clock.tick + 3);
+		until(s, () => lifting() !== undefined);
+		const victim = lifting() as Robot;
+		s.enqueue({ type: 'injectFault', fault: 'robotStall', target: { kind: 'robot', id: victim.id } });
+		// The battery gives out before the lift ends.
+		robot(s, victim.id).battery = 1e-9;
+		s.step();
+		expect(robot(s, victim.id).state).toBe('faulted');
+		expect(robot(s, victim.id).busyUntil).not.toBeNull();
+		until(s, () => fault(s)?.phase === 'resolved');
+		expect(fault(s)?.cancelled).toBe(false);
+		until(s, () => robot(s, victim.id).busyUntil === null && robot(s, victim.id).state !== 'faulted');
+		expect(robot(s, victim.id).battery).toBeGreaterThan(0.5);
+	});
+
 	it('a robot carrying a pod keeps its trip and finishes it after the repair', () => {
 		const s = sim();
 		const carrying = () => rows(s.state.world.robot).find((r) => r.podId !== null && r.plan !== null);

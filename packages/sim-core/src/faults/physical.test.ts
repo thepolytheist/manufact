@@ -3,8 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../index';
 import type { Robot } from '../model';
 import { occupancy } from '../nav/plan';
+import { Reservations } from '../nav/reservations';
 import { get, rows } from '../store';
 import { at } from '../systems/context';
+import { DROPPED_POD, wallOff } from '../systems/planning';
+import { blockedCells } from './physical';
 
 const layout = presetLayout('small');
 
@@ -27,8 +30,14 @@ describe('dropped pod', () => {
 		const carrier = driving() as Robot;
 		const podId = carrier.podId as number;
 		const taskId = carrier.taskId as number;
+		// Plans made before the drop; any other plan is made after it.
+		const before = new Set(rows(s.state.world.robot).flatMap((r) => (r.plan ? [r.plan] : [])));
 		s.enqueue({ type: 'injectFault', fault: 'droppedPod', target: { kind: 'pod', id: podId } });
 		s.step();
+		const crossesAfterDrop = () =>
+			rows(s.state.world.robot).some(
+				(r) => r.plan !== null && !before.has(r.plan) && occupancy(r.plan).some((o) => at(o.cell, cell as { x: number; z: number }))
+			);
 
 		const pod = get(s.state.world.pod, podId);
 		const cell = fault(s)?.cell;
@@ -51,8 +60,10 @@ describe('dropped pod', () => {
 			)
 		);
 		expect(Number.isFinite(lastCrossing)).toBe(true);
+		expect(crossesAfterDrop()).toBe(false);
 		while (fault(s)?.phase !== 'resolved') {
 			s.step();
+			expect(crossesAfterDrop()).toBe(false);
 			if (s.state.clock.tick > lastCrossing) {
 				for (const r of rows(s.state.world.robot)) expect(at(r.cell, cell as { x: number; z: number })).toBe(false);
 			}
@@ -64,6 +75,36 @@ describe('dropped pod', () => {
 		expect(s.events.ofType('TaskCompleted').some((e) => e.refs.some((r) => r.kind === 'task' && r.id === taskId))).toBe(true);
 	});
 
+	it('is never crossed by a plan made after it fell', () => {
+		for (const seed of [1, 2]) {
+			const s = createSim({ layout, seed, settings: { ordersPerHour: 900, podDropsPerHour: 120 } });
+			for (let i = 0; i < 6_000; i++) {
+				const before = new Set(rows(s.state.world.robot).flatMap((r) => (r.plan ? [r.plan] : [])));
+				s.step();
+				const down = blockedCells(s.state);
+				for (const r of rows(s.state.world.robot)) {
+					if (r.plan === null || before.has(r.plan)) continue;
+					for (const o of occupancy(r.plan))
+						expect(
+							down.some((c) => at(c, o.cell)),
+							`robot ${r.id} plans over a fallen pod at tick ${s.state.clock.tick}`
+						).toBe(false);
+				}
+			}
+			expect(s.events.ofType('FaultInjected').length).toBeGreaterThan(0);
+		}
+	}, 60_000);
+
+	it('walls its cell off from the drop, even in a gap before a crossing planned earlier', () => {
+		const res = new Reservations(layout);
+		const cell = { x: 3, z: 1 };
+		// Another robot planned before the drop to cross the cell from tick 150 to 160.
+		res.add(cell, { from: 150, to: 160, robotId: 2 });
+		wallOff(res, [cell], 100);
+		expect(res.safeInterval(cell, 110, 1)).toBeNull();
+		expect(res.conflict(cell, 105, 108, 1)?.robotId).toBe(DROPPED_POD);
+	});
+
 	it('is refused for a pod that is not being driven', () => {
 		const s = createSim({ layout, seed: 5 });
 		s.enqueue({ type: 'injectFault', fault: 'droppedPod', target: { kind: 'pod', id: 1 } });
@@ -72,8 +113,34 @@ describe('dropped pod', () => {
 });
 
 describe('station down', () => {
+	it('moves only what fits on the other put walls; the rest waits, and no trip serves another station', () => {
+		const slots = 3;
+		const s = createSim({ layout, seed: 9, settings: { ordersPerHour: 900, slotsPerStation: slots } });
+		const isOpen = (o: { status: string }) => o.status === 'allocated' || o.status === 'picking';
+		const openAt = (id: number) => rows(s.state.world.order).filter((o) => o.stationId === id && isOpen(o));
+		until(s, () => openAt(1).length === slots && openAt(2).length === slots);
+		const waiting = openAt(1).map((o) => o.id);
+		s.enqueue({ type: 'injectFault', fault: 'stationDown', target: { kind: 'station', id: 1 } });
+		const check = () => {
+			for (const id of [1, 2]) expect(openAt(id).length).toBeLessThanOrEqual(slots);
+			for (const task of rows(s.state.world.task)) {
+				if (task.kind !== 'fetchPod') continue;
+				for (const p of task.picks) if (!p.done) expect(get(s.state.world.order, p.orderId)?.stationId).toBe(task.stationId);
+			}
+		};
+		s.step();
+		// The other wall was full: nothing moved.
+		expect(s.events.ofType('OrderRerouted')).toHaveLength(0);
+		for (const id of waiting) expect(get(s.state.world.order, id)?.stationId).toBe(1);
+		until(s, () => {
+			check();
+			return fault(s)?.phase === 'resolved' && waiting.every((id) => get(s.state.world.order, id)?.status === 'shipped');
+		});
+	}, 60_000);
+
 	it('moves its orders and trips to another station; none are released to it until repaired', () => {
-		const s = createSim({ layout, seed: 9, settings: { ordersPerHour: 600 } });
+		// Room on the other station's put wall for everything that moves.
+		const s = createSim({ layout, seed: 9, settings: { ordersPerHour: 600, slotsPerStation: 20 } });
 		const openAt = (id: number) =>
 			rows(s.state.world.order).filter((o) => o.stationId === id && (o.status === 'allocated' || o.status === 'picking'));
 		until(s, () => openAt(1).length >= 2 && rows(s.state.world.task).some((t) => t.stationId === 1 && t.phase === 'atStation'));

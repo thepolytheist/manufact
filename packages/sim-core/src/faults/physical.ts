@@ -2,16 +2,16 @@
  * Physical faults: a pod dropped on the floor, and a pick station out of service.
  *
  * Dropped pod: a pod falls off the robot driving it and lies on the cell the robot was crossing.
- * The cell is walled off for planning from the moment every plan already crossing it has ended,
- * so robots already on their way through finish safely and nobody plans into it afterwards. The
+ * The cell is walled off for planning from the drop: robots whose plans were made before it and
+ * already cross the cell finish them, and no plan made afterwards enters it. The
  * trip goes back to the pool but nobody is sent for the pod until a technician has carried it
  * home. A pod can only drop while it is being driven somewhere, never onto a cell a robot is
  * resting on or about to rest on.
  *
- * Station down: the station's open orders, their totes and every pod trip bound for it move to
- * the working pick station with the fewest open orders. A robot already being served there drives
- * on to the new station; a pick in progress is abandoned, not applied. With no other station
- * working, orders and trips wait until the repair.
+ * Station down: the station's open orders and their totes move to the working pick stations with
+ * the most free put-wall slots, as far as they have room, and the pod trips bound for it follow
+ * them. A robot already being served there drives on to the new station; a pick in progress is
+ * abandoned, not applied. Orders with nowhere to go, and their trips, wait for the repair.
  */
 import type { Cell } from '@manufact/layouts';
 import type { SimState } from '../index';
@@ -78,28 +78,53 @@ const droppedPod: FaultHandler = {
 	}
 };
 
-/** Moves `station`'s orders and pod trips to the working pick station with the fewest open orders. */
+/**
+ * Moves `station`'s open orders, oldest first, to the working pick stations with the most free
+ * put-wall slots, as far as they have room; the rest wait for the repair. A pod trip bound for it
+ * follows its first moved order. Picks on it for orders going elsewhere, or staying, come off it
+ * and are scheduled again, so a pod never visits a station for another station's order.
+ */
 export function reroute(ctx: SystemContext, station: Station): void {
-	const { world } = ctx.state;
+	const { world, settings } = ctx.state;
 	const others = rows(world.station).filter((s) => s.kind === 'pick' && s.id !== station.id && !stationDown(world, s));
 	if (others.length === 0) return;
 	const isOpen = (status: string) => status === 'allocated' || status === 'picking';
-	const load = (s: Station) => rows(world.order).filter((o) => o.stationId === s.id && isOpen(o.status)).length;
-	const to = others.reduce((best, s) => (load(s) < load(best) ? s : best));
-	const refs = [
-		{ kind: 'station' as const, id: station.id },
-		{ kind: 'station' as const, id: to.id }
-	];
+	const open = new Map(others.map((s) => [s.id, 0]));
+	for (const o of rows(world.order))
+		if (o.stationId !== null && open.has(o.stationId) && isOpen(o.status)) open.set(o.stationId, (open.get(o.stationId) as number) + 1);
+	const free = (s: Station) => settings.slotsPerStation - (open.get(s.id) as number);
+	const moved = new Map<number, number>();
 	for (const order of rows(world.order)) {
 		if (order.stationId !== station.id || !isOpen(order.status)) continue;
+		const to = others.reduce((best, s) => (free(s) > free(best) ? s : best));
+		if (free(to) <= 0) continue;
+		open.set(to.id, (open.get(to.id) as number) + 1);
+		moved.set(order.id, to.id);
 		order.stationId = to.id;
 		const tote = order.toteId === null ? undefined : get(world.tote, order.toteId);
 		if (tote) tote.stationId = to.id;
+		const refs = [
+			{ kind: 'station' as const, id: station.id },
+			{ kind: 'station' as const, id: to.id }
+		];
 		emit(ctx, 'OrderRerouted', [orderRef(order), ...refs], { from: station.id, to: to.id });
 	}
 	for (const task of rows(world.task)) {
 		if (task.kind !== 'fetchPod' || task.stationId !== station.id) continue;
-		task.stationId = to.id;
+		const waiting = task.picks.filter((p) => !p.done);
+		const lead = waiting.find((p) => moved.has(p.orderId));
+		// None of its orders could move: it waits with them for the repair.
+		if (!lead) continue;
+		const to = moved.get(lead.orderId) as number;
+		for (const pick of waiting) {
+			if (moved.get(pick.orderId) === to) continue;
+			// Not for the trip's new station: off the trip, to be scheduled again.
+			task.picks.splice(task.picks.indexOf(pick), 1);
+			const line = get(world.order, pick.orderId)?.lines[pick.line];
+			const alloc = line?.allocs.find((a) => a.scheduled && a.inventoryId === pick.inventoryId && a.qty === pick.qty);
+			if (alloc) alloc.scheduled = false;
+		}
+		task.stationId = to;
 		if (task.phase === 'atStation') {
 			// Being served at the down station: drop the pick in hand and drive on.
 			task.phase = 'toStation';
@@ -108,7 +133,11 @@ export function reroute(ctx: SystemContext, station: Station): void {
 			if (robot && robot.state !== 'faulted') robot.state = 'idle';
 		}
 		const robot = task.robotId === null ? [] : [{ kind: 'robot' as const, id: task.robotId }];
-		emit(ctx, 'TaskRerouted', [taskRef(task), ...robot, ...refs], { from: station.id, to: to.id });
+		const refs = [
+			{ kind: 'station' as const, id: station.id },
+			{ kind: 'station' as const, id: to }
+		];
+		emit(ctx, 'TaskRerouted', [taskRef(task), ...robot, ...refs], { from: station.id, to });
 	}
 }
 

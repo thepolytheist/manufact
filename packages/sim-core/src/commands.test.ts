@@ -252,6 +252,19 @@ describe('runtime settings', () => {
 		expect(sim.state.settings.ordersPerHour).toBe(36_000);
 	});
 
+	it('refuses background fault rates above one per tick', () => {
+		for (const key of ['robotFaultsPerHour', 'podDropsPerHour', 'stationFaultsPerHour'] as const) {
+			expect(() => createSim({ layout, tickMs: 60_000, settings: { ordersPerHour: 0, [key]: 1000 } })).toThrow(
+				new RegExp(`${key}.*at most 60`)
+			);
+			expect(() => createSim({ layout, tickMs: 100, settings: { [key]: 1000 } })).not.toThrow();
+			const sim = createSim({ layout, tickMs: 60_000, settings: { ordersPerHour: 0 } });
+			sim.enqueue({ type: 'updateSettings', settings: { [key]: 61 } });
+			expect(() => sim.step()).toThrow(new RegExp(key));
+			expect(sim.state.commands).toEqual([]);
+		}
+	});
+
 	it('skips the order-rate check without a floor, where no orders are made', () => {
 		expect(() => createSim({ tickMs: 60_000 })).not.toThrow();
 		expect(() => createSim({ layout, tickMs: 60_000 })).toThrow(/ordersPerHour/);

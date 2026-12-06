@@ -31,7 +31,7 @@ export function setStatus(ctx: SystemContext, order: Order, to: OrderStatus, ref
 export const fullyPicked = (order: Order): boolean => order.lines.every((l) => l.picked >= l.qty);
 
 /** A pick gone wrong: units from the wrong bin, or an item whose label doesn't match its SKU. */
-export type SpoiledPick = 'mispick' | 'mislabeledItem';
+export type SpoiledPick = 'mispick' | 'mislabeledItem' | 'wrongQuantity';
 
 /**
  * Makes one pick of a pod trip at its station. `taken` is what physically went into the tote,
@@ -76,7 +76,9 @@ export function applyPick(
 		}
 	}
 	const label = spoiled === 'mislabeledItem' ? `${sku.code}-MISLABEL` : sku.label;
-	const units = Math.min(taken, from.qty);
+	let units = Math.min(taken, from.qty);
+	// One too many with no spare unit to take: one too few instead, so the spoiled pick still shows.
+	if ((spoiled === 'wrongQuantity' || (spoiled === 'mispick' && from === bin)) && units === pick.qty && pick.qty > 0) units -= 1;
 	from.qty -= units;
 	record.qty = Math.max(0, record.qty - pick.qty);
 	record.reserved -= pick.qty;
