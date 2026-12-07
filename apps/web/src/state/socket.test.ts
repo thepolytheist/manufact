@@ -1,6 +1,6 @@
 import { decodeWire, encodeWire } from '@manufact/protocol';
 import { describe, expect, it } from 'vitest';
-import { type SocketLike, SocketWorker, simTarget } from './socket';
+import { availableSidecar, engineSearch, type SocketLike, SocketWorker, simTarget } from './socket';
 
 class FakeSocket implements SocketLike {
 	binaryType = 'blob';
@@ -115,5 +115,22 @@ describe('simTarget', () => {
 				problem: expect.stringMatching(/ws:\/\/ address on this machine/)
 			});
 		expect(simTarget('?sim=nope')).toEqual({ url: null, problem: 'Ignored sim=nope: not an address.' });
+	});
+});
+
+describe('engine choice', () => {
+	it('offers the sidecar in use, or one the desktop app started, if it is on this machine', () => {
+		expect(availableSidecar('', undefined)).toBeNull();
+		expect(availableSidecar('?sim=ws://127.0.0.1:1', undefined)).toBe('ws://127.0.0.1:1');
+		expect(availableSidecar('', { sidecar: 'ws://127.0.0.1:2' })).toBe('ws://127.0.0.1:2');
+		expect(availableSidecar('?sim=ws://127.0.0.1:1', { sidecar: 'ws://127.0.0.1:2' })).toBe('ws://127.0.0.1:1');
+		expect(availableSidecar('', { sidecar: 'ws://evil.example:2' })).toBeNull();
+		expect(availableSidecar('', { sidecar: 3 as unknown as string })).toBeNull();
+	});
+
+	it('switches the address between the sidecar and the worker, keeping the rest', () => {
+		expect(engineSearch('?preset=small&seed=4', 'ws://127.0.0.1:9')).toBe('?preset=small&seed=4&sim=ws%3A%2F%2F127.0.0.1%3A9');
+		expect(engineSearch('?preset=small&sim=ws%3A%2F%2F127.0.0.1%3A9', null)).toBe('?preset=small');
+		expect(engineSearch('?sim=ws%3A%2F%2F127.0.0.1%3A9', null)).toBe('');
 	});
 });

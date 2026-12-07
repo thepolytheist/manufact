@@ -1,0 +1,37 @@
+{
+	"$schema": "https://schema.tauri.app/config/2",
+	"productName": "Manufact",
+	"version": "0.0.0",
+	"identifier": "io.github.thepolytheist.manufact",
+	"build": {
+		"frontendDist": "../../web/dist",
+		"devUrl": "http://localhost:5173",
+		"beforeDevCommand": {
+			"script": "pnpm --filter @manufact/web dev --port 5173 --strictPort",
+			"cwd": "../..",
+			"wait": false
+		}
+	},
+	"app": {
+		"windows": [],
+		"security": {
+			"csp": {
+				"default-src": "'self'",
+				"connect-src": "'self' ipc: http://ipc.localhost ws://127.0.0.1:*",
+				"worker-src": "'self' blob:",
+				"script-src": "'self'",
+				"img-src": "'self' data: blob:",
+				"style-src": "'self' 'unsafe-inline'"
+			}
+		}
+	},
+	"bundle": {
+		"active": true,
+		"targets": "all",
+		"externalBin": ["binaries/manufact-sim"],
+		"icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+		"category": "Business",
+		"shortDescription": "An automated warehouse emulator",
+		"longDescription": "A 3D emulator of a goods-to-person fulfillment center: generate orders, watch robots fulfill them, inspect anything and inject faults."
+	}
+}

@@ -102,3 +102,32 @@ export function simTarget(search: string): { url: string | null; problem: string
 		return { url: null, problem: `Ignored sim=${raw}: the sidecar must be a ws:// address on this machine, like ws://127.0.0.1:8787.` };
 	return { url: `ws://${url.host}`, problem: null };
 }
+
+/** What the desktop app tells the page before it loads (an initialization script sets it). */
+export interface DesktopInfo {
+	/** The bundled sidecar's address, once it is running. */
+	sidecar?: string;
+}
+
+declare global {
+	interface Window {
+		__MANUFACT__?: DesktopInfo;
+	}
+}
+
+/** The sidecar the page could switch to: the one in use, or one the desktop app started. Checked like `?sim=`. */
+export function availableSidecar(search: string, info: DesktopInfo | undefined): string | null {
+	const inUse = simTarget(search).url;
+	if (inUse) return inUse;
+	const offered = info?.sidecar;
+	return typeof offered === 'string' ? simTarget(`?sim=${encodeURIComponent(offered)}`).url : null;
+}
+
+/** The page's address with the engine switched: `sim` set to the sidecar, or cleared for the Web Worker. */
+export function engineSearch(search: string, sidecar: string | null): string {
+	const params = new URLSearchParams(search);
+	if (sidecar) params.set('sim', sidecar);
+	else params.delete('sim');
+	const query = params.toString();
+	return query === '' ? '' : `?${query}`;
+}

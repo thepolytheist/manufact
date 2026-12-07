@@ -1,0 +1,17 @@
+{
+	"name": "@manufact/desktop",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"description": "The desktop app: the web app in a Tauri window, with the sidecar bundled.",
+	"scripts": {
+		"tauri": "tauri",
+		"sidecar:build": "tsx src/build-sidecar.ts",
+		"desktop:dev": "pnpm sidecar:build && tauri dev",
+		"desktop:build": "pnpm --filter @manufact/web build && pnpm sidecar:build && tauri build"
+	},
+	"devDependencies": {
+		"@tauri-apps/cli": "2.13.0",
+		"tsx": "4.23.15"
+	}
+}

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Manufact">
+	<title>Manufact</title>
+	<rect width="1024" height="1024" rx="200" fill="#0f1115"/>
+	<g fill="#3a4150">
+		<rect x="176" y="176" width="200" height="200" rx="24"/>
+		<rect x="412" y="176" width="200" height="200" rx="24"/>
+		<rect x="648" y="176" width="200" height="200" rx="24"/>
+		<rect x="176" y="412" width="200" height="200" rx="24"/>
+		<rect x="648" y="412" width="200" height="200" rx="24"/>
+		<rect x="176" y="648" width="200" height="200" rx="24"/>
+		<rect x="412" y="648" width="200" height="200" rx="24"/>
+		<rect x="648" y="648" width="200" height="200" rx="24"/>
+	</g>
+	<rect x="412" y="412" width="200" height="200" rx="24" fill="#f2a33a"/>
+	<circle cx="512" cy="512" r="44" fill="#0f1115"/>
+</svg>
