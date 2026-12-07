@@ -43,7 +43,8 @@ task: fetch the pallet, carry it to a dock or station, set it down.
    order its booked cases.
 6. `palletize`: stacks each case; a complete order is `staged`.
 7. `docks`: outbound trailers come on a schedule, take staged pallets (`loaded`) and leave;
-   the orders aboard ship then, late if past their cutoff.
+   the orders aboard ship then, late if past their cutoff. A trailer's size is fixed from
+   `trailerPallets` when it docks, so a change to that setting waits for the next trailer.
 
 ## Gotchas
 

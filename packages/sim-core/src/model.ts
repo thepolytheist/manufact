@@ -353,6 +353,11 @@ export interface Trailer {
 	arriveTick: number;
 	/** Outbound: when it is scheduled to leave. */
 	departTick: number | null;
+	/**
+	 * Outbound: the pallets it takes, fixed from `trailerPallets` once it is at its door, so a later
+	 * change applies only to trailers that dock after it. Absent until then, and on inbound trailers.
+	 */
+	capacity?: number;
 }
 
 /**

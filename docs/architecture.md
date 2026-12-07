@@ -212,7 +212,7 @@ Facility type is a `FacilityModule` interface. It provides the layout generator,
   2. Forklifts carry each pallet to a depalletizer, which puts its cases on the conveyor to the case buffer one at a time while the conveyor and buffer have room.
   3. Store orders (cases per SKU) come from the shared order generator. Once the buffer holds an order's cases, the WMS books them and releases it to a free palletizer, where an empty pallet starts. The buffer sends the booked cases down the conveyor.
   4. The palletizer stacks a case every `palletizeCaseMs`; a complete order is `staged`, and a forklift takes its pallet to the outbound trailer with the most room.
-  5. Outbound trailers come on a schedule and leave when full or due; the orders aboard ship then, late if past their cutoff.
+  5. Outbound trailers come on a schedule and leave when full or due; the orders aboard ship then, late if past their cutoff. Each trailer's size is fixed from `trailerPallets` when it docks, so changing the setting affects only trailers that dock afterwards.
 
   Order statuses add `building`, `staged` and `loaded` to the shared lifecycle.
 - **Reuse:** forklifts are robots and pallets are pods, so the planner, reservations, motion, charging, allocation, deadlock recovery, technicians and robot faults are the tote ones. A pallet move is a `movePallet` task: fetch the pallet, carry it to a dock or station, set it down. `stationDown` also takes depalletizers and palletizers. Two faults are new: `conveyorJam` (nothing moves on or off the conveyor until a technician clears it) and `damagedCase` (the next case a palletizer scans is written off, and its line books another).

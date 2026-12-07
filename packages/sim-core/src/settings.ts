@@ -122,7 +122,7 @@ export interface PalletSettings {
 	conveyorCapacity: number;
 	/** Time between an outbound trailer's arrival and its departure, ms. */
 	trailerDepartMs: number;
-	/** Pallets an outbound trailer takes; a full trailer leaves at once. */
+	/** Pallets an outbound trailer takes, fixed when it docks (a change applies to trailers that dock after it); a full trailer leaves at once. */
 	trailerPallets: number;
 	/** Time from one trailer leaving a door to the next backing on, ms. */
 	dockTurnMs: number;

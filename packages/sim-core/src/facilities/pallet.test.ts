@@ -26,6 +26,30 @@ function caseLedger(sim: Sim, initialBuffer: number) {
 	return { held, received };
 }
 
+/**
+ * Steps a pallet run one tick at a time, recording each outbound trailer's capacity and every
+ * outbound departure with the capacity that trailer had. `each` runs before every tick, so a test
+ * can change settings at a chosen moment. A trailer that docks and leaves in one tick took the
+ * setting in force that tick.
+ */
+function departures(sim: Sim, ticks: number, each: (sim: Sim) => void = () => {}) {
+	const capacity = new Map<number, number>();
+	const out: { trailerId: number; orders: number; capacity: number }[] = [];
+	for (let i = 0; i < ticks; i++) {
+		each(sim);
+		const seq = sim.events.toJSON().length;
+		sim.step(1);
+		const setting = sim.state.settings.trailerPallets as number;
+		for (const t of rows(sim.state.world.trailer)) if (t.capacity !== undefined) capacity.set(t.id, t.capacity);
+		for (const e of sim.events.since(seq)) {
+			if (e.type !== 'TrailerDeparted' || e.kind !== 'outbound') continue;
+			const id = e.refs.find((r) => r.kind === 'trailer')?.id as number;
+			out.push({ trailerId: id, orders: e.orders, capacity: capacity.get(id) ?? setting });
+		}
+	}
+	return { capacity, out };
+}
+
 describe('pallet shipping floor', () => {
 	it('names its facility and starts from its own defaults', () => {
 		const sim = pallet();
@@ -341,5 +365,54 @@ describe('pallet shipping floor', () => {
 		expect(sim.state.metrics.ordersShipped).toBeGreaterThan(30);
 		const open = rows(sim.state.world.fault).filter((f) => f.phase !== 'resolved' && sim.state.clock.tick - f.startTick > 9000);
 		expect(open).toEqual([]);
+	}, 60_000);
+	it('keeps a docked trailer at the size it docked with when the limit is raised', () => {
+		const sim = pallet({ trailerPallets: 2 });
+		let raisedAt = -1;
+		const docked = new Set<number>();
+		const { out } = departures(sim, 30_000, (s) => {
+			if (raisedAt >= 0) return;
+			// Raise the limit once a docked trailer has a pallet aboard or on its way.
+			for (const t of rows(s.state.world.trailer)) {
+				if (t.kind !== 'outbound' || t.capacity !== 2) continue;
+				const bound = rows(s.state.world.task).some((k) => k.stationId === t.dockId);
+				if (t.orders.length > 0 || bound) {
+					for (const u of rows(s.state.world.trailer)) if (u.capacity !== undefined) docked.add(u.id);
+					s.enqueue({ type: 'updateSettings', settings: { trailerPallets: 12 } });
+					raisedAt = s.state.clock.tick;
+					return;
+				}
+			}
+		});
+		expect(raisedAt).toBeGreaterThanOrEqual(0);
+		const before = out.filter((d) => docked.has(d.trailerId));
+		expect(before.length).toBeGreaterThan(0);
+		for (const d of before) {
+			expect(d.capacity).toBe(2);
+			expect(d.orders).toBeLessThanOrEqual(2);
+		}
+		// Trailers that dock after the change take the new size.
+		expect(out.some((d) => !docked.has(d.trailerId) && d.capacity === 12)).toBe(true);
+	}, 60_000);
+
+	it("applies a lowered limit to the next trailer, and never ships past a trailer's size", () => {
+		const sim = pallet();
+		let changes = 0;
+		const { out } = departures(sim, 48_000, (s) => {
+			const tick = s.state.clock.tick;
+			if (changes === 0 && tick === 9000) {
+				s.enqueue({ type: 'updateSettings', settings: { trailerPallets: 1 } });
+				changes++;
+			} else if (changes === 1 && tick === 21_000) {
+				s.enqueue({ type: 'updateSettings', settings: { trailerPallets: 4 } });
+				changes++;
+			}
+		});
+		expect(changes).toBe(2);
+		for (const d of out) expect(d.orders).toBeLessThanOrEqual(d.capacity);
+		// A trailer docked before the drop kept its size; later ones took 1, then 4.
+		expect(out.some((d) => d.capacity === 12)).toBe(true);
+		expect(out.some((d) => d.capacity === 1)).toBe(true);
+		expect(out.some((d) => d.capacity === 4)).toBe(true);
 	}, 60_000);
 });
