@@ -47,7 +47,7 @@ replay scrubber with replay files.
   type, and either applies runtime settings now or restarts with the new scenario; it also
   exports and imports scenario files, and, when a sidecar is available (the desktop app
   offers its own), chooses the engine by reloading with `sim` set or cleared, once you confirm (the run restarts).
-  While the sim runs in a sidecar, an error offers the worker instead, with the same scenario. `settingsFields.ts` describes every field (label, unit,
+  When a sidecar run stops on an error, the page offers the worker instead, with the same scenario. `settingsFields.ts` describes every field (label, unit,
   display scale, whether it needs a restart) and works out what a draft changes. `files.ts`
   names, writes and reads the files. `Dashboard` shows headline tiles and five `LineChart`s
   (hand-rolled SVG with a hover readout) over the last hour, four hours or the whole run;

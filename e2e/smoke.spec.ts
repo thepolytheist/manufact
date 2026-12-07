@@ -208,6 +208,8 @@ test('a run exports as a replay that imports back, replays and is verified', asy
 	await expect(
 		page.getByText(/Can't import old\.json: made with engine 0\.0\.1; this is .*; replays only reproduce on the same engine/)
 	).toBeVisible();
+	// The run is still live: no offer to drop it for the worker.
+	await expect(page.getByRole('button', { name: "Use this window's worker instead" })).toHaveCount(0);
 	expect(errors).toEqual([]);
 });
 
