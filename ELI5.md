@@ -100,6 +100,8 @@ details.
 binary frame each: JSON, with every typed array (robot poses, overlay paths) cut out and
 appended as raw bytes, then put back by `decodeWire`. The page wraps the socket in an object
 that looks like a worker to the bridge, so nothing else in the app knows which engine it has.
+First the two greet each other (`hello`, with the engine and protocol versions); a page and a
+sidecar from different builds refuse each other before any run starts.
 
 ## Gotchas
 

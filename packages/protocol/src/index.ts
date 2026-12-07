@@ -33,6 +33,7 @@ import { isReplay, type Replay } from './replay';
 import { isScenario, type Scenario, scenarioFacility } from './scenario';
 
 export type { SimCommand } from '@manufact/sim-core';
+export * from './handshake';
 export * from './presets';
 export * from './replay';
 export * from './scenario';

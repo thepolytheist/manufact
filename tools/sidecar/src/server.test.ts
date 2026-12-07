@@ -1,4 +1,13 @@
-import { decodeWire, encodeWire, isWorkerMessage, presetScenario, type WorkerMessage } from '@manufact/protocol';
+import {
+	decodeWire,
+	encodeWire,
+	type HelloMessage,
+	hello,
+	isHello,
+	isWorkerMessage,
+	presetScenario,
+	type WorkerMessage
+} from '@manufact/protocol';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { originAllowed, type Sidecar, startSidecar } from './server';
@@ -9,13 +18,31 @@ afterEach(async () => {
 	sidecar = null;
 });
 
-/** A page's end of the socket: what it received, and a way to wait for a message. */
-function connect(url: string, origin?: string) {
+/**
+ * A page's end of the socket: what it received, and a way to wait for a message. It answers the
+ * sidecar's greeting with `greeting` (this build's by default), or with nothing when it is null.
+ */
+function connect(url: string, origin?: string, greeting: unknown = hello()) {
 	const socket = new WebSocket(url, origin ? { origin } : {});
 	const received: WorkerMessage[] = [];
+	let greeted: HelloMessage | null = null;
+	// Settles once the page has answered the sidecar's greeting; send nothing before. Never settles for a null greeting.
+	let answered: () => void = () => {};
+	const handshaken = new Promise<void>((resolve) => {
+		answered = resolve;
+	});
 	const waiters: { test: (m: WorkerMessage) => boolean; done: (m: WorkerMessage) => void }[] = [];
 	socket.on('message', (data: Buffer) => {
-		const message = decodeWire(new Uint8Array(data)) as WorkerMessage;
+		const decoded = decodeWire(new Uint8Array(data));
+		if (isHello(decoded)) {
+			greeted = decoded;
+			if (greeting !== null) {
+				socket.send(encodeWire(greeting));
+				answered();
+			}
+			return;
+		}
+		const message = decoded as WorkerMessage;
 		received.push(message);
 		for (const w of [...waiters])
 			if (w.test(message)) {
@@ -38,7 +65,7 @@ function connect(url: string, origin?: string) {
 			});
 		});
 	const send = (run: number, command: unknown) => socket.send(encodeWire({ run, command }));
-	return { socket, received, opened, next, send };
+	return { socket, received, opened, handshaken, next, send, greeting: () => greeted };
 }
 
 describe('sidecar', () => {
@@ -46,10 +73,12 @@ describe('sidecar', () => {
 		sidecar = await startSidecar({ port: 0 });
 		expect(sidecar.url).toMatch(/^ws:\/\/127\.0\.0\.1:\d+$/);
 		const page = connect(sidecar.url, 'http://localhost:5173');
-		await page.opened;
+		await page.handshaken;
 		page.send(1, { type: 'load', scenario: presetScenario('small') });
 		const ready = await page.next('ready');
 		expect(ready.scenario.floor.preset).toBe('small');
+		// The sidecar greeted first, with its build's versions.
+		expect(page.greeting()).toEqual(hello());
 		const frame = await page.next('frame', (f) => f.tick > 5);
 		expect(frame.robots).toBeInstanceOf(Float32Array);
 		expect(frame.robots.length).toBeGreaterThan(0);
@@ -67,11 +96,56 @@ describe('sidecar', () => {
 		page.socket.close();
 	});
 
+	it('refuses a page from another build, or one that does not greet, before running anything', { timeout: 30_000 }, async () => {
+		const log: string[] = [];
+		sidecar = await startSidecar({ port: 0, log: (line) => log.push(line) });
+		for (const [greeting, why] of [
+			[{ ...hello(), engineVersion: '0.0.1' }, /the page runs engine 0\.0\.1/],
+			[{ run: 1, command: { type: 'load', scenario: presetScenario('small') } }, /older build/]
+		] as const) {
+			const page = connect(sidecar.url, undefined, greeting);
+			await page.opened;
+			const closed = new Promise((resolve) => page.socket.once('close', resolve));
+			const error = await page.next('error');
+			expect(error).toEqual({ type: 'error', message: expect.stringMatching(why), fatal: true });
+			await closed;
+			expect(page.received.filter((m) => m.type !== 'error')).toEqual([]);
+		}
+		expect(log).toEqual([expect.stringMatching(/^refused a page: "/), expect.stringMatching(/^refused a page: "/)]);
+	});
+
+	it('refuses a page that sends something unreadable first, or nothing in time, and ignores it after', { timeout: 30_000 }, async () => {
+		const log: string[] = [];
+		sidecar = await startSidecar({ port: 0, helloTimeoutMs: 200, log: (line) => log.push(line) });
+		const refusedFor = async (first: (page: ReturnType<typeof connect>) => void) => {
+			const page = connect(sidecar?.url as string, undefined, null);
+			await page.opened;
+			first(page);
+			const error = await page.next('error');
+			// A greeting and a command sent after the refusal reach nothing.
+			page.socket.send(encodeWire(hello()));
+			page.send(1, { type: 'load', scenario: presetScenario('small') });
+			await new Promise((resolve) => page.socket.once('close', resolve));
+			expect(page.received).toEqual([error]);
+			return error;
+		};
+		expect(await refusedFor((p) => p.socket.send('{"type":"hello"}'))).toEqual({
+			type: 'error',
+			message: expect.stringMatching(/older build/),
+			fatal: true
+		});
+		expect(await refusedFor((p) => p.socket.send(new Uint8Array([1, 2, 3])))).toMatchObject({ fatal: true });
+		expect(await refusedFor(() => {})).toMatchObject({ message: expect.stringMatching(/didn't say which version/), fatal: true });
+		expect(log).toHaveLength(3);
+		// Each refusal is one log line, whatever the page sent.
+		for (const line of log) expect(line).not.toMatch(/\n/);
+	});
+
 	it('gives each page its own run, and stops a run when its page goes', { timeout: 30_000 }, async () => {
 		sidecar = await startSidecar({ port: 0 });
 		const a = connect(sidecar.url);
 		const b = connect(sidecar.url);
-		await Promise.all([a.opened, b.opened]);
+		await Promise.all([a.handshaken, b.handshaken]);
 		a.send(1, { type: 'load', scenario: presetScenario('small') });
 		await a.next('frame', (f) => f.tick > 0);
 		expect(sidecar.connections).toBe(2);
@@ -88,7 +162,7 @@ describe('sidecar', () => {
 	it('answers a message it cannot read with an error, and carries on', { timeout: 30_000 }, async () => {
 		sidecar = await startSidecar({ port: 0 });
 		const page = connect(sidecar.url);
-		await page.opened;
+		await page.handshaken;
 		page.socket.send('{"run":1}');
 		page.socket.send(new Uint8Array([1, 2, 3]));
 		await page.next('error', (e) => /not a wire message/.test(e.message));
@@ -106,7 +180,7 @@ describe('sidecar', () => {
 		sidecar = await startSidecar({ port: 0, maxPayload: 1024, log: (line) => log.push(line) });
 		const bystander = connect(sidecar.url);
 		const offender = connect(sidecar.url);
-		await Promise.all([bystander.opened, offender.opened]);
+		await Promise.all([bystander.handshaken, offender.handshaken]);
 		bystander.send(1, { type: 'load', scenario: presetScenario('small') });
 		const before = await bystander.next('frame', (f) => f.tick > 0);
 		const cut = new Promise<number>((resolve) => offender.socket.once('close', (code: number) => resolve(code)));
