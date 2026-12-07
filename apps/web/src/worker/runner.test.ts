@@ -825,6 +825,35 @@ describe('Runner seeking', () => {
 		expect(notices[0]).toContain(`00:0${Math.floor(first.tick / MINUTE)}:00`);
 	});
 
+	it('stops a replay whose recorded command is refused, and carries on live from there', { timeout: 60_000 }, () => {
+		const replay: Replay = {
+			format: REPLAY_FORMAT,
+			version: REPLAY_VERSION,
+			engine: ENGINE_VERSION,
+			scenario: SCENARIO,
+			// Passes the format check, but there is no fault 999 to resolve at tick 600.
+			commands: [{ tick: 600, seq: 0, command: { type: 'resolveFault', faultId: 999 } }],
+			endTick: 1200,
+			checkpoints: [{ tick: 1200, hash: '0' }]
+		};
+		const t = setup();
+		send(t.runner, { type: 'loadReplay', replay });
+		t.runner.loop();
+		expect(t.of('error')).toEqual([]);
+		expect(t.runner.isReplaying).toBe(true);
+		send(t.runner, { type: 'step', ticks: 900 });
+		const sim = t.runner.current as NonNullable<typeof t.runner.current>;
+		expect(t.of('notice').map((n) => n.message)).toEqual([
+			expect.stringMatching(/^Replay stopped at Day 1 · 00:01:00: its recorded resolveFault was refused \(.+\); this run/)
+		]);
+		expect(t.of('error')).toEqual([]);
+		expect(t.runner.isReplaying).toBe(false);
+		expect(sim.replayRemaining).toBe(0);
+		expect(sim.state.clock.tick).toBeGreaterThanOrEqual(900);
+		// The recording now ends where the replay stopped, and goes on with the live run.
+		expect(t.runner.recorder.log.some((r) => r.command.type === 'resolveFault')).toBe(false);
+	});
+
 	it('carries a mismatch at the end on into a re-export', { timeout: 60_000 }, async () => {
 		const { runner, of, head, headHash } = await recorded();
 		const replay = exported(runner, of);

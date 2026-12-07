@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS, type Picker } from '@manufact/sim-core';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { bridge } from '../state/bridge';
 import { dispatch, useApp } from '../state/store';
-import { downloadText, readFileText, readReplayFile, readScenarioFile, scenarioFile } from './files';
+import { downloadText, readFileText, readReplayFile, readScenarioFile, scenarioFile, startImport } from './files';
 import {
 	changes,
 	FIELDS,
@@ -232,9 +232,9 @@ function FieldRow(props: {
 	);
 }
 
-/** Another run started while an imported file was being read: the newer choice wins. */
+/** Another run, or another import, started while an imported file was being read: the newer choice wins. */
 function staleImport(name: string): string {
-	return `Ignored ${name}: another run started while it was being read.`;
+	return `Ignored ${name}: another run or import started while it was being read.`;
 }
 
 /**
@@ -248,6 +248,7 @@ function ScenarioFiles({ current }: { current: Scenario }) {
 		downloadText(filename, text, 'application/json');
 	};
 	const importFile = async (file: File) => {
+		const newest = startImport();
 		const run = bridge().currentRun;
 		const text = await readFileText(file);
 		if (!text.ok) {
@@ -259,7 +260,7 @@ function ScenarioFiles({ current }: { current: Scenario }) {
 			dispatch({ type: 'error', message: read.message });
 			return;
 		}
-		if (!bridge().loadIfStill(run, { type: 'load', scenario: read.scenario })) {
+		if (!newest() || !bridge().loadIfStill(run, { type: 'load', scenario: read.scenario })) {
 			dispatch({ type: 'error', message: staleImport(file.name) });
 			return;
 		}
@@ -296,6 +297,7 @@ function ScenarioFiles({ current }: { current: Scenario }) {
 function ReplayFiles() {
 	const input = useRef<HTMLInputElement>(null);
 	const importFile = async (file: File) => {
+		const newest = startImport();
 		const run = bridge().currentRun;
 		const text = await readFileText(file);
 		if (!text.ok) {
@@ -307,7 +309,7 @@ function ReplayFiles() {
 			dispatch({ type: 'error', message: read.message });
 			return;
 		}
-		if (!bridge().loadIfStill(run, { type: 'loadReplay', replay: read.replay }))
+		if (!newest() || !bridge().loadIfStill(run, { type: 'loadReplay', replay: read.replay }))
 			dispatch({ type: 'error', message: staleImport(file.name) });
 	};
 	return (

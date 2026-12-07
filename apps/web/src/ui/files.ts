@@ -73,3 +73,14 @@ export function downloadText(filename: string, text: string, type: string): void
 	// Give the download a moment to start before the URL goes.
 	setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+let importsStarted = 0;
+
+/**
+ * Notes that the user picked a file to import, before it is read. The returned check is true while
+ * no later import has started: a newer pick wins over an older file that finishes reading later.
+ */
+export function startImport(): () => boolean {
+	const mine = ++importsStarted;
+	return () => importsStarted === mine;
+}

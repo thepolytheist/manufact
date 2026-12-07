@@ -1,7 +1,7 @@
 import { presetScenario, SCENARIO_PRESETS } from '@manufact/protocol';
 import { ENGINE_VERSION } from '@manufact/sim-core';
 import { describe, expect, it } from 'vitest';
-import { exportFileName, readFileText, readReplayFile, readScenarioFile, scenarioFile, scenarioFileName } from './files';
+import { exportFileName, readFileText, readReplayFile, readScenarioFile, scenarioFile, scenarioFileName, startImport } from './files';
 
 describe('scenario files', () => {
 	it('names the file after the scenario and its seed', () => {
@@ -65,5 +65,17 @@ describe('readFileText', () => {
 		expect(await readFileText({ name: 'a.json', text: async () => '{}' })).toEqual({ ok: true, text: '{}' });
 		const gone = { name: 'gone.json', text: () => Promise.reject(new Error('the file was removed')) };
 		expect(await readFileText(gone)).toEqual({ ok: false, message: "Can't read gone.json: the file was removed" });
+	});
+});
+
+describe('startImport', () => {
+	it('lets the newest pick win, whichever file finishes reading first', () => {
+		const slow = startImport();
+		const quick = startImport();
+		// The second file was picked later: it is the one to load, and the first is dropped when it arrives.
+		expect(quick()).toBe(true);
+		expect(slow()).toBe(false);
+		expect(startImport()()).toBe(true);
+		expect(quick()).toBe(false);
 	});
 });

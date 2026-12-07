@@ -50,7 +50,8 @@ notice says so. At the head the runner goes live, setting the sim clock to match
 **Replay files.** `export {what: 'replay'}` writes the scenario as loaded, the log, the head and
 the checkpoints (plus the head's hash when the sim is there). `loadReplay` plays one from tick
 0 as a replaying run and compares the hash at each checkpoint it reaches: the first mismatch
-posts "Replay diverged at …", and matching them all posts "Replay verified".
+posts "Replay diverged at …", and matching them all posts "Replay verified". A recorded
+command the sim refuses stops the replay there ("Replay stopped at …") and the run goes live.
 
 ## Bridges
 

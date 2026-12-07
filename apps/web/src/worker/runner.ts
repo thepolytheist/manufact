@@ -350,6 +350,29 @@ export class Runner {
 		this.goLive(sim);
 	}
 
+	/** The recorded command due now that the sim hasn't applied, if there is one: it was refused. */
+	private stuckRecord(sim: Sim): CommandRecord | null {
+		if (sim.replayRemaining === 0) return null;
+		const next = this.recorder.log[sim.state.commands.length];
+		return next && next.tick === sim.state.clock.tick ? next : null;
+	}
+
+	/**
+	 * A replayed command the sim refuses (a file whose commands don't fit its own run): the recording
+	 * can't go on, so drop the rest of it and carry on live from here, like a divergence.
+	 */
+	private stopReplay(sim: Sim, record: CommandRecord, error: unknown): void {
+		const { tick, tickMs } = sim.state.clock;
+		sim.endReplay();
+		this.recorder.truncate(tick, sim.state.commands.length);
+		this.verify = null;
+		this.notice(
+			`Replay stopped at ${formatClock(tick, tickMs)}: its recorded ${record.command.type} was refused (${message(error)}); ` +
+				"this run doesn't reproduce the recording. Carrying on live from here."
+		);
+		this.goLive(sim);
+	}
+
 	/** Starts going to `tick` (clamped to the recording); the loop finishes it. */
 	private seek(sim: Sim, tick: number): void {
 		const target = Math.min(Math.max(0, tick), this.recorder.head);
@@ -713,6 +736,12 @@ export class Runner {
 				sim.flush();
 				break;
 			} catch (error) {
+				// A recorded command the sim refuses stays queued and would fail every boundary from here.
+				const stuck = this.stuckRecord(sim);
+				if (stuck) {
+					this.stopReplay(sim, stuck, error);
+					continue;
+				}
 				// Each refusal drops a live command, so this ends; a bound guards against one that doesn't.
 				if (refused >= MAX_REFUSALS) throw error;
 				this.error(`command refused: ${message(error)}`);
