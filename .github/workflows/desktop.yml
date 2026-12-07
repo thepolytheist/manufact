@@ -41,7 +41,7 @@ jobs:
               apps/desktop/src-tauri/target/release/bundle/rpm/*.rpm
               apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
           - name: macOS
-            os: macos-14
+            os: macos-15
             bundles: |
               apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
           - name: Windows

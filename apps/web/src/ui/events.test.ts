@@ -1,7 +1,7 @@
 import { presetLayout } from '@manufact/layouts';
 import { createSim, type EventType, type SimEvent } from '@manufact/sim-core';
 import { describe, expect, it } from 'vitest';
-import { describeEvent, timelineRows } from './timeline';
+import { describeEvent, timelineRows } from './events';
 
 const ev = (type: string, fields: object, refs: SimEvent['refs'] = []) => ({ seq: 1, tick: 10, type, refs, ...fields }) as SimEvent;
 

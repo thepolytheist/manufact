@@ -3,10 +3,10 @@ import { type Cell, type EntityRef, FAULT_CATALOG } from '@manufact/sim-core';
 import type { ReactNode } from 'react';
 import { bridge } from '../state/bridge';
 import { useApp } from '../state/store';
+import { timelineRows } from './events';
 import { FaultControls, ResolveButton } from './FaultControls';
 import { phaseText } from './faults';
 import { formatClock, formatDuration } from './format';
-import { timelineRows } from './timeline';
 
 /** A button that selects another entity. */
 export function EntityLink({ entity, children }: { entity: EntityRef; children?: ReactNode }) {
