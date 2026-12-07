@@ -386,7 +386,10 @@ const palletWms: System = (ctx) => {
 		const room = (dock: Station) => {
 			const trailer = trailerAt(world, dock, ctx.now);
 			if (!trailer) return 0;
-			return cap - trailer.orders.length - rows(world.task).filter((t) => t.stationId === dock.id).length;
+			// Space is taken by what is aboard, what is on its way, and what stands at the door to be loaded
+			// (a pallet set back down there after a drop, whose move is gone).
+			const waiting = rows(world.pod).filter((p) => p.carriedBy === null && at(p.cell, dock.cell)).length;
+			return cap - trailer.orders.length - rows(world.task).filter((t) => t.stationId === dock.id).length - waiting;
 		};
 		const to = stationsOf(world, 'outbound')
 			.filter((d) => room(d) > 0)

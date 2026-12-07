@@ -268,6 +268,36 @@ describe('pallet shipping floor', () => {
 		expect(rows(world.task).length).toBeLessThanOrEqual(tasks);
 	}, 60_000);
 
+	it('counts a pallet standing at an outbound door against its trailer', () => {
+		const sim = pallet({ trailerPallets: 1 });
+		const { world } = sim.state;
+		const standing = () =>
+			rows(world.order).filter((o) => {
+				const pod = o.status === 'staged' && o.palletId != null ? get(world.pod, o.palletId) : undefined;
+				return pod && pod.carriedBy === null;
+			});
+		for (let i = 0; i < 72_000 && standing().length < 2; i++) sim.step();
+		const [a, b] = standing();
+		expect(a && b).toBeTruthy();
+		const now = sim.state.clock.tick;
+		const [dock, ...others] = stationsOf(sim, 'outbound').filter((d) =>
+			rows(world.trailer).some((t) => t.dockId === d.id && t.arriveTick <= now && t.orders.length === 0)
+		);
+		expect(dock).toBeTruthy();
+		// Only this dock's empty trailer has room, and A stands at its door with no move, as after a drop.
+		for (const t of rows(world.trailer)) if (t.kind === 'outbound' && t.dockId !== dock?.id) remove(world.trailer, t.id);
+		expect(others.every((d) => !rows(world.trailer).some((t) => t.dockId === d.id))).toBe(true);
+		for (const o of [a, b]) {
+			const task = rows(world.task).find((t) => t.podId === o?.palletId);
+			if (task) remove(world.task, task.id);
+		}
+		(get(world.pod, a?.palletId as number) as Pod).cell = { ...(dock as Station).cell };
+		sim.step();
+		// A is loaded (and the full trailer leaves with it), and B isn't sent to the trailer A filled.
+		expect(['loaded', 'shipped']).toContain(get(world.order, a?.id as number)?.status);
+		expect(rows(world.task).some((t) => t.podId === b?.palletId && t.stationId === dock?.id)).toBe(false);
+	}, 60_000);
+
 	it('refuses a setting the floor does not use, and records nothing', () => {
 		const tote = createSim({ seed: 42, layout: presetLayout('small') });
 		tote.enqueue({ type: 'updateSettings', settings: { casesPerPallet: 40 } });
