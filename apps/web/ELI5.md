@@ -18,7 +18,7 @@ replay scrubber with replay files.
 
 ## What's inside
 
-- [`worker/`](src/worker/ELI5.md): the simulation side. `runner.ts` is the loop without the
+- `worker/`: a thin Web Worker shell around [`@manufact/runner`](../../packages/runner/ELI5.md), the simulation side. `runner.ts` is the loop without the
   worker: it owns the `Sim`, paces it against wall time, applies commands, and posts messages
   on their own cadences. `recorder.ts` records the run (commands, snapshots, checkpoint
   hashes) so the runner can seek back, branch, export a replay and verify an imported one. `views.ts` turns sim state into the plain views the page shows (orders, stations,

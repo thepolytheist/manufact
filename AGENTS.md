@@ -50,6 +50,7 @@ The app exposes `window.__manufact` test hooks only when the URL has `e2e=1`.
 | ------------------- | ----------------------------------------------------------------------------- |
 | `packages/sim-core` | Deterministic simulation engine. No DOM, no Node APIs.                        |
 | `packages/protocol` | Messages between the UI and the sim worker; the scenario schema and presets.  |
+| `packages/runner`   | The sim's host loop: pacing, recording, seek, replay files, page messages.    |
 | `packages/layouts`  | Facility layout presets and generators.                                       |
 | `apps/web`          | Vite + React + React Three Fiber app (the 3D view and panels).                |
 | `tools/headless`    | Node CLI that runs the sim without a browser (benchmarks, CI).                |

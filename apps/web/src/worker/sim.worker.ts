@@ -1,9 +1,9 @@
 /**
  * The simulation worker: a thin shell around `Runner`. Messages go to the runner, and a timer
- * loop lets it run ticks and post what is due. Everything worth testing lives in runner.ts.
+ * loop lets it run ticks and post what is due. Everything worth testing lives in
+ * `@manufact/runner`, which the sidecar hosts too.
  */
-import { gzipCodec } from './recorder';
-import { Runner } from './runner';
+import { gzipCodec, Runner } from '@manufact/runner';
 
 /** Wall ms between loops. The runner paces ticks itself; this only bounds how stale a frame gets. */
 const LOOP_MS = 8;

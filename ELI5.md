@@ -29,7 +29,7 @@ against the state hashes it recorded.
   The web app and the headless runner both build a run from a scenario the same way. It also
   holds the **replay** file format: a scenario, the commands applied, and hashes to check.
 - `tools/headless` runs the engine in Node for CI and benchmarks.
-- [`apps/web`](apps/web/ELI5.md) is the browser app: the [worker](apps/web/src/worker/ELI5.md)
+- [`apps/web`](apps/web/ELI5.md) is the browser app: the [runner](packages/runner/ELI5.md)
   that runs and records the engine, the 3D scene, and the control, inspector, orders and
   faults panels.
 
