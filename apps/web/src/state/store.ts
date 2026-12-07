@@ -10,6 +10,7 @@ import {
 	ORDER_STATUSES,
 	type OrderView,
 	type OverlayMessage,
+	type PalletDiff,
 	type ReadyMessage,
 	type Scenario,
 	type StationView,
@@ -57,6 +58,8 @@ export interface AppState {
 	faults: ReadonlyMap<number, FaultView>;
 	technicians: readonly TechnicianView[];
 	droppedPods: DiffMessage['droppedPods'];
+	/** A pallet floor's trailers, standing pallets and case buffer, from the latest diff; null on other floors. */
+	pallet: PalletState | null;
 	selection: EntityRef | null;
 	/** The latest view of the selection; null until it arrives. */
 	inspect: InspectMessage | null;
@@ -74,6 +77,8 @@ export interface AppState {
 	/** A sidecar the page could switch to (the one in use, or one the desktop app started), or null. */
 	sidecarAvailable: string | null;
 }
+
+export type PalletState = Pick<PalletDiff, 'trailers' | 'pallets' | 'buffer'>;
 
 /** Errors kept for display. */
 const MAX_ERRORS = 5;
@@ -112,6 +117,7 @@ export function initialState(): AppState {
 		faults: new Map(),
 		technicians: [],
 		droppedPods: [],
+		pallet: null,
 		selection: null,
 		inspect: null,
 		overlays: { paths: false, heat: false },
@@ -143,6 +149,7 @@ export function reduce(state: AppState, message: WorkerMessage): Partial<AppStat
 				faults: new Map(),
 				technicians: [],
 				droppedPods: [],
+				pallet: null,
 				selection: null,
 				inspect: null,
 				overlay: null,
@@ -170,7 +177,8 @@ export function reduce(state: AppState, message: WorkerMessage): Partial<AppStat
 				stations: message.stations,
 				metrics: message.metrics,
 				technicians: message.technicians,
-				droppedPods: message.droppedPods
+				droppedPods: message.droppedPods,
+				pallet: message.facility === 'palletShip' ? { trailers: message.trailers, pallets: message.pallets, buffer: message.buffer } : null
 			};
 			// A full diff (after a seek) replaces what the page holds: orders and faults from the old
 			// position may not exist yet at the new one.
@@ -221,3 +229,7 @@ export const useApp = create<AppState>()(() => initialState());
 export function dispatch(message: WorkerMessage): void {
 	useApp.setState((state) => reduce(state, message));
 }
+
+/** Where pallet `id` stands on the floor now, from the latest diff; undefined if it is carried or gone. */
+export const standingPallet = (id: number): { x: number; z: number } | undefined =>
+	useApp.getState().pallet?.pallets.find((p) => p.id === id)?.cell;

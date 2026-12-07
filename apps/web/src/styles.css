@@ -429,8 +429,28 @@ th {
 	color: #b07cc6;
 }
 
+.chip-building {
+	color: #f0ad4e;
+}
+
+.chip-staged {
+	color: #3d8bfd;
+}
+
+.chip-loaded {
+	color: #b07cc6;
+}
+
 .chip-shipped {
 	color: var(--good);
+}
+
+.tag {
+	display: inline-block;
+	margin: 0 4px 2px 0;
+	padding: 0 4px;
+	border-radius: 3px;
+	background: rgba(255, 255, 255, 0.06);
 }
 
 .chip-exception {

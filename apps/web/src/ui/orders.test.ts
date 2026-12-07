@@ -1,7 +1,7 @@
 import type { OrderView } from '@manufact/protocol';
 import type { OrderStatus } from '@manufact/sim-core';
 import { describe, expect, it } from 'vitest';
-import { filterOrders, rowWindow } from './orders';
+import { activeStatuses, filterOrders, rowWindow } from './orders';
 
 const STATUSES: OrderStatus[] = ['pending', 'allocated', 'picking', 'packing', 'shipped', 'exception'];
 
@@ -67,5 +67,15 @@ describe('rowWindow', () => {
 		expect(rowWindow(900, 300, 30, 0, 5)).toMatchObject({ start: 0, end: 0, totalHeight: 0 });
 		expect(rowWindow(1e9, 300, 30, 10, 5)).toMatchObject({ end: 10 });
 		expect(rowWindow(-50, 300, 30, 10, 0)).toMatchObject({ start: 0 });
+	});
+});
+
+describe('activeStatuses', () => {
+	it('drops a chosen status the floor has no chip for, so it filters nothing', () => {
+		const pallet: OrderStatus[] = ['pending', 'allocated', 'building', 'staged', 'loaded', 'shipped', 'exception'];
+		const active = activeStatuses(new Set<OrderStatus>(['picking']), pallet);
+		expect(active.size).toBe(0);
+		expect(filterOrders(orders(12), active)).toHaveLength(12);
+		expect([...activeStatuses(new Set<OrderStatus>(['picking', 'shipped']), pallet)]).toEqual(['shipped']);
 	});
 });

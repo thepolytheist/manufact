@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=22d9b54 -->
+<!-- eli5:generated commit=151e9dc -->
 # sim-core
 
 The simulation engine: it holds everything that exists in the warehouse and moves it forward
@@ -28,10 +28,10 @@ on from a saved state. Then the only ways in are commands (`enqueue`) and time (
 
 - `index.ts`: `createSim` and `restoreSim` tie the pieces together and define `SimState`, the
   whole run as plain JSON (seed, settings, clock, random streams, world, commands, metrics).
-  A saved state leaves out the floor; `restoreSim` takes it back, and refuses another engine's.
-- `facility.ts`, `facilities/`: a `FacilityModule` is one kind of warehouse (tote goods-to-person is the default and only one so far).
-  It owns its entity tables, the settings it reads, seeding, its systems and their order, and its metrics; the engine itself is shared.
-  `FACILITIES` holds them, `facilityOf` finds a run's. A state names its facility only when it isn't tote, so tote hashes and replays are unchanged.
+  A saved state leaves out the floor; `restoreSim` takes it back, and refuses another engine's or a facility it doesn't know.
+- `facility.ts`, [`facilities/`](src/facilities/ELI5.md): a `FacilityModule` is one kind of warehouse: tote goods-to-person
+  (the default) or pallet shipping. It owns its entity tables, the settings it reads, seeding, its systems and their order,
+  and its metrics; the engine is shared. A state names its facility only when it isn't tote, so tote hashes are unchanged.
 - `clock.ts`: the tick counter, pause and speed. `TickPacer` turns real elapsed time into a
   whole number of ticks without losing any to rounding.
 - `rng.ts`: the seeded random number generator, with named streams such as `'inventory'`.

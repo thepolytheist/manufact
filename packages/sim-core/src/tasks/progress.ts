@@ -5,6 +5,7 @@
  * fetchPod: toPod → lift → toStation → atStation (the station picks) → toHome → lower → done.
  * charge: awaitCharger (parked) → toCharger → charging → done (the charging system ends it).
  * park and yield: toSpot → done.
+ * movePallet (pallet floors): toPod → lift → toStation (a dock or cell station) → lower there → done.
  */
 import type { Cell } from '@manufact/layouts';
 import type { Robot, Task } from '../model';
@@ -46,6 +47,9 @@ function advance(ctx: SystemContext, robot: Robot, task: Task): void {
 			robot.podId = pod.id;
 			pod.carriedBy = robot.id;
 			robot.battery -= settings.drainPerLift;
+			// A pallet belongs where it is going from the moment it leaves the floor, so a dropped one is put
+			// back there, not on the dock or lane it came from, which may already hold the next pallet.
+			if (task.kind === 'movePallet') pod.home = { ...must(world.station, task.stationId as number).cell };
 			emit(ctx, 'PodLifted', [robotRef(robot), { kind: 'pod', id: pod.id }], {});
 			task.phase = 'toStation';
 			robot.state = 'idle';
@@ -55,6 +59,12 @@ function advance(ctx: SystemContext, robot: Robot, task: Task): void {
 		case 'toStation': {
 			const station = must(world.station, task.stationId as number);
 			if (!at(robot.cell, station.cell)) return;
+			if (task.kind === 'movePallet') {
+				// Set the pallet down where it is going; the floor's systems take it from there.
+				task.phase = 'lower';
+				busy(robot.kin.lowerMs, 'lowering');
+				return;
+			}
 			// The station's picker takes over (systems/stations.ts) and sends the pod home when done.
 			task.phase = 'atStation';
 			robot.state = 'atStation';
@@ -73,6 +83,8 @@ function advance(ctx: SystemContext, robot: Robot, task: Task): void {
 			const pod = must(world.pod, task.podId as number);
 			robot.podId = null;
 			pod.carriedBy = null;
+			// A pallet stays where it was set down, and that is now where it belongs.
+			if (task.kind === 'movePallet') pod.home = { ...robot.cell };
 			pod.cell = { ...pod.home };
 			robot.battery -= settings.drainPerLift;
 			emit(ctx, 'PodLowered', [robotRef(robot), { kind: 'pod', id: pod.id }], {});

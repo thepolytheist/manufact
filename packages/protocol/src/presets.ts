@@ -3,7 +3,7 @@
  * scenario, so it can be exported, edited and imported like any other.
  */
 import { hashValue } from '@manufact/sim-core';
-import { effectiveSettings, presetScenario, type Scenario } from './scenario';
+import { effectiveSettings, palletPresetScenario, presetScenario, type Scenario } from './scenario';
 
 export interface ScenarioPreset {
 	/** Stable id, for menus and tests. */
@@ -51,6 +51,29 @@ export const SCENARIO_PRESETS: readonly ScenarioPreset[] = [
 		id: 'peak',
 		scenario: named('Peak demand', presetScenario('small'), { robots: 14, ordersPerHour: 320, expressShare: 0.3 }),
 		description: 'The small floor near its packing capacity: 320 orders an hour, 30 % express, 14 robots.'
+	},
+	{
+		id: 'pallet-small',
+		scenario: named('Pallet cross-dock (small)', palletPresetScenario('small'), {}),
+		description: '24 × 14 cells, 3 inbound and 3 outbound docks, 2 depalletizers, 3 palletizers, 8 forklifts.'
+	},
+	{
+		id: 'pallet-busy',
+		scenario: named('Pallet center (busy)', palletPresetScenario('medium'), {
+			robots: 16,
+			ordersPerHour: 45,
+			inboundTrucksPerHour: 12
+		}),
+		description: '40 × 20 cells, 11 docks, 3 depalletizers, 6 palletizers, 16 forklifts, 45 store orders an hour.'
+	},
+	{
+		id: 'pallet-faults',
+		scenario: named('Pallet faults on', palletPresetScenario('small'), {
+			robotFaultsPerHour: 3,
+			podDropsPerHour: 1,
+			stationFaultsPerHour: 1
+		}),
+		description: 'The small pallet floor with background forklift, pallet-drop and depalletizer or palletizer faults.'
 	}
 ];
 

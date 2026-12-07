@@ -75,6 +75,8 @@ export function cycleCount(ctx: SystemContext, podId: number): void {
 const inventoryDiscrepancy: FaultHandler = {
 	problem(state, target) {
 		const pod = target as Pod;
+		// A pallet floor keeps no inventory records, so there is nothing for its count to drift from.
+		if (!state.world.inventory) return 'this floor keeps no inventory records';
 		const stocked = podRecords(state, pod).some((r) => (binOf(pod, r.face, r.bin)?.qty ?? 0) > 0);
 		return stocked ? null : `pod ${pod.id} has no stocked bin`;
 	},

@@ -1,4 +1,4 @@
-import { presetScenario } from '@manufact/protocol';
+import { palletPresetScenario, presetScenario } from '@manufact/protocol';
 import { describe, expect, it } from 'vitest';
 import { inputPath, parseArgs, parseCommandLog, readScenario, run, scenarioFromFlags } from './cli';
 
@@ -47,6 +47,23 @@ describe('parseArgs', () => {
 		// Naming tote runs the same scenario as leaving it out, so its exported files and hashes stay as they were.
 		expect(scenarioFromFlags(parseArgs(['--facility', 'toteG2P']))).toEqual(scenarioFromFlags(parseArgs([])));
 		expect(() => parseArgs(['--orders-per-hour', '-1'])).toThrow(/--orders-per-hour must be/);
+	});
+
+	it('reads a pallet floor preset, in either flag order', () => {
+		const scenario = scenarioFromFlags(parseArgs(['--preset', 'medium', '--facility', 'palletShip', '--seed', '3']));
+		expect(scenario).toEqual({ ...palletPresetScenario('medium'), seed: 3 });
+		expect(() => parseArgs(['--facility', 'palletShip', '--preset', 'large'])).toThrow(
+			/Unknown preset "large" for this facility; use small, medium/
+		);
+		expect(() => parseArgs(['--preset', 'huge'])).toThrow(/Unknown preset "huge"/);
+	});
+
+	it('runs a pallet floor and counts its own tables and pallet moves', () => {
+		const summary = run(parseArgs(['--facility', 'palletShip', '--ticks', '6000']));
+		expect(Object.keys(summary.entities)).toContain('trailer');
+		expect(Object.keys(summary.entities)).not.toContain('tote');
+		expect(summary.tasksDone).toBeGreaterThan(0);
+		expect(summary.metrics.pallet?.trailersIn).toBeGreaterThan(0);
 	});
 });
 

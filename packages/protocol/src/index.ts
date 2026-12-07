@@ -12,6 +12,7 @@ import {
 	ENTITY_KINDS,
 	type EntityKind,
 	type EntityRef,
+	type FacilityKind,
 	type FaultPhase,
 	type FaultSource,
 	type FaultType,
@@ -19,6 +20,7 @@ import {
 	type MetricSample,
 	type MetricsSummary,
 	type OrderStatus,
+	PALLET_ENTITY_KINDS,
 	type Picker,
 	type RobotState,
 	type SimCommand,
@@ -88,10 +90,13 @@ export function isEnvelope(value: unknown): value is Envelope {
 	return Number.isSafeInteger(v.run) && (v.run as number) >= 0 && isCommand(v.command);
 }
 
+/** Entity kinds any facility has. */
+const REF_KINDS: ReadonlySet<string> = new Set([...ENTITY_KINDS, ...PALLET_ENTITY_KINDS]);
+
 export function isEntityRef(value: unknown): value is EntityRef {
 	if (!isObject(value)) return false;
 	const { kind, id } = value as Record<string, unknown>;
-	return typeof kind === 'string' && (ENTITY_KINDS as readonly string[]).includes(kind) && Number.isInteger(id);
+	return typeof kind === 'string' && REF_KINDS.has(kind) && Number.isInteger(id);
 }
 
 /** Narrow an unknown message (for example from `postMessage`) to a well-formed Command. */
@@ -205,11 +210,36 @@ export interface ToteWorld {
 	pods: { id: number; home: Cell }[];
 }
 
-/** What never moves during a run, sent once with `ready`: the floor, and the fixtures its facility has. */
-export type StaticWorld = ToteWorld;
+/** What never moves during a run on a pallet shipping floor, sent once with `ready`. Pallets come and go, so they travel in diffs. */
+export interface PalletWorld {
+	facility: 'palletShip';
+	layout: Layout;
+	/** Docks, depalletizers, palletizers and the conveyor (which stands for the case buffer too). */
+	stations: { id: number; kind: StationKind; cell: Cell }[];
+	chargers: { id: number; cell: Cell }[];
+}
 
-/** Order statuses in lifecycle order, for counts and filters. */
-export const ORDER_STATUSES: readonly OrderStatus[] = ['pending', 'allocated', 'picking', 'packing', 'shipped', 'exception'];
+/** What never moves during a run, sent once with `ready`: the floor, and the fixtures its facility has. */
+export type StaticWorld = ToteWorld | PalletWorld;
+
+/** Order statuses in lifecycle order, for counts: every facility's. */
+export const ORDER_STATUSES: readonly OrderStatus[] = [
+	'pending',
+	'allocated',
+	'picking',
+	'packing',
+	'building',
+	'staged',
+	'loaded',
+	'shipped',
+	'exception'
+];
+
+/** The order statuses a facility's orders go through, in lifecycle order, for its filters. */
+export const FACILITY_ORDER_STATUSES: Readonly<Record<FacilityKind, readonly OrderStatus[]>> = {
+	toteG2P: ['pending', 'allocated', 'picking', 'packing', 'shipped', 'exception'],
+	palletShip: ['pending', 'allocated', 'building', 'staged', 'loaded', 'shipped', 'exception']
+};
 
 /** A row of the orders table. */
 export interface OrderView {
@@ -355,6 +385,13 @@ export type EntityView =
 			pods: number[];
 	  }
 	| { entity: 'charger'; id: number; cell: Cell; robotId: number | null }
+	| {
+			entity: 'trailer';
+			id: number;
+			trailer: TrailerView;
+			/** Inbound: the pallets on board, in unloading order. */
+			load: { skuId: number; sku: string | null; cases: number }[];
+	  }
 	| { entity: 'fault'; id: number; fault: FaultView };
 
 // ---------------------------------------------------------------------------------------------
@@ -428,8 +465,61 @@ export interface ToteDiff extends DiffCommon {
 	droppedPods: { id: number; cell: Cell }[];
 }
 
+/** A trailer at a dock door or waiting in the yard. */
+export interface TrailerView {
+	id: number;
+	kind: 'inbound' | 'outbound';
+	/** Its dock, or null while it waits in the yard. */
+	dockId: number | null;
+	arriveTick: number;
+	/** Outbound: when it is due to leave. */
+	departTick: number | null;
+	/** Inbound: pallets still on board. Outbound: pallets loaded. */
+	pallets: number;
+	/** Outbound: the orders aboard. */
+	orders: number[];
+}
+
+/** A pallet standing on the floor (at a dock, a depalletizer or a palletizer); carried ones ride on their forklift's frame. */
+export interface PalletView {
+	id: number;
+	cell: Cell;
+	cases: number;
+	/** The SKU of a single-SKU (inbound) pallet; null for a mixed (outbound) one. */
+	skuId: number | null;
+}
+
+/** The case buffer and the conveyor that feeds it. */
+export interface BufferView {
+	/** Cases in the buffer, and how many of them are booked for orders. */
+	cases: number;
+	booked: number;
+	capacity: number;
+	/** Cases on the conveyor, and its capacity. */
+	conveyor: number;
+	conveyorCapacity: number;
+	jammed: boolean;
+}
+
+/** A diff from a pallet shipping floor. */
+export interface PalletDiff extends DiffCommon {
+	facility: 'palletShip';
+	/** Store orders created or changed since the last diff. */
+	orders: OrderView[];
+	orderCounts: Record<OrderStatus, number>;
+	/** Docks and cell stations: `podId` is the pallet at it, `openOrders` the orders it holds, `queued` the forklifts waiting. */
+	stations: StationView[];
+	/** Every trailer (there are few). */
+	trailers: TrailerView[];
+	/** Every pallet standing on the floor. */
+	pallets: PalletView[];
+	buffer: BufferView;
+	/** Pallets dropped by a forklift, and where. */
+	droppedPods: { id: number; cell: Cell }[];
+}
+
 /** What changed since the last diff, sent a few times a second. Its facility says which rows it has. */
-export type DiffMessage = ToteDiff;
+export type DiffMessage = ToteDiff | PalletDiff;
 
 export interface InspectMessage {
 	type: 'inspect';
@@ -546,13 +636,23 @@ function isFacilityDiff(v: Record<string, unknown>): boolean {
 	switch (v.facility) {
 		case 'toteG2P':
 			return Array.isArray(v.orders) && isObject(v.orderCounts) && Array.isArray(v.stations) && Array.isArray(v.droppedPods);
+		case 'palletShip':
+			return (
+				Array.isArray(v.orders) &&
+				isObject(v.orderCounts) &&
+				Array.isArray(v.stations) &&
+				Array.isArray(v.trailers) &&
+				Array.isArray(v.pallets) &&
+				isObject(v.buffer) &&
+				Array.isArray(v.droppedPods)
+			);
 		default:
 			return false;
 	}
 }
 
 /** Entity kinds the inspector can show. */
-export const INSPECTABLE: readonly EntityKind[] = ['robot', 'pod', 'station', 'order', 'charger', 'fault'];
+export const INSPECTABLE: readonly EntityKind[] = ['robot', 'pod', 'station', 'order', 'charger', 'fault', 'trailer'];
 
 function isObject(value: unknown): value is object {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);

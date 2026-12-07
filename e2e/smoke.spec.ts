@@ -78,6 +78,54 @@ test('the app loads, the sim runs, clicking a robot opens its inspector, and a f
 	expect(errors).toEqual([]);
 });
 
+test('a pallet floor runs: its scenarios are grouped, a forklift opens in the inspector and takes a fault', async ({ page }) => {
+	const errors: string[] = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	page.on('console', (m) => {
+		if (m.type() === 'error') errors.push(m.text());
+	});
+	await page.goto('/?e2e=1&facility=palletShip&speed=8');
+	const clock = page.getByTestId('clock');
+	await expect(clock).toBeVisible();
+	const before = (await clock.textContent()) ?? '';
+	await expect(clock).not.toHaveText(before, { timeout: 15_000 });
+	// The pallet presets sit in their own group, and this run is the small cross-dock.
+	const picker = page.getByLabel('Scenario');
+	await expect(picker.locator('optgroup[label="Pallet shipping"] option')).toHaveCount(3);
+	await expect(picker.locator('option:checked')).toHaveText('Pallet cross-dock (small)');
+
+	await page.waitForFunction(() => (window.__manufact?.robotIds().length ?? 0) > 0);
+	await page.getByRole('button', { name: 'Pause' }).click();
+	await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+	const ids = await page.evaluate(() => window.__manufact?.robotIds() ?? []);
+	let opened: number | null = null;
+	// A forklift carrying a pallet may be hidden by it, so the click selects the pallet: try the next one.
+	for (const id of ids) {
+		const pos = await page.evaluate((robot) => window.__manufact?.screenPosOf(robot) ?? null, id);
+		if (!pos) continue;
+		await page.mouse.click(pos.x, pos.y);
+		const heading = page.getByTestId('inspector').locator('h2');
+		if ((await heading.isVisible()) && ((await heading.textContent()) ?? '').toLowerCase() === `robot ${id}`) {
+			opened = id;
+			break;
+		}
+	}
+	expect(opened, 'no forklift could be clicked').not.toBeNull();
+	const inspector = page.getByTestId('inspector');
+	await inspector.getByLabel('Fault to inject').selectOption('robotStall');
+	await inspector.getByRole('button', { name: 'Inject' }).click();
+	await page.getByRole('button', { name: 'Play' }).click();
+	await expect(page.getByTestId('faults-panel').getByRole('button', { name: new RegExp(`Motor stall.*robot ${opened}`, 'i') })).toBeVisible(
+		{
+			timeout: 15_000
+		}
+	);
+	// The orders panel offers the pallet floor's statuses, not the tote floor's.
+	await expect(page.getByRole('button', { name: /^staged/ })).toBeVisible();
+	await expect(page.getByRole('button', { name: /^picking/ })).toHaveCount(0);
+	expect(errors).toEqual([]);
+});
+
 test('a setting applied from the settings panel changes the running scenario and the URL', async ({ page }) => {
 	const errors: string[] = [];
 	page.on('pageerror', (e) => errors.push(e.message));

@@ -62,11 +62,11 @@ export function completeTask(ctx: SystemContext, robot: Robot, task: Task): void
 	emit(ctx, 'TaskCompleted', [taskRef(task), robotRef(robot)], { kind: task.kind, picks: task.picks.length });
 }
 
-/** Drops a robot's task without finishing it: back to the pool if it is real work, gone if it was park or yield. */
+/** Drops a robot's task without finishing it: back to the pool if it is real work (a pod trip, a pallet move), gone if not. */
 export function releaseTask(ctx: SystemContext, robot: Robot, task: Task, reason: string): void {
 	robot.taskId = null;
 	emit(ctx, 'TaskReleased', [taskRef(task), robotRef(robot)], { kind: task.kind, reason });
-	if (task.kind === 'fetchPod') {
+	if (task.kind === 'fetchPod' || task.kind === 'movePallet') {
 		task.status = 'open';
 		task.robotId = null;
 		task.phase = 'toPod';

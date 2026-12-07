@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=ad0c9b8 -->
+<!-- eli5:generated commit=151e9dc -->
 # layouts
 
 Draws the warehouse floor: which grid cells hold pods, where robots may drive, and where the
@@ -11,8 +11,8 @@ stations and chargers are.
   pods and robots when a run starts and whose [nav](../sim-core/src/nav/ELI5.md) code
   plans routes along its lanes, and by `tools/headless`, which picks a preset by name.
   The [web app](../../apps/web/ELI5.md) draws each cell's zone as a coloured floor tile.
-  `packages/protocol`'s scenario holds the generator's options as a custom floor, starting
-  from a preset, and checks them with `toteG2PProblem`.
+  `packages/protocol`'s scenario holds a generator's options as a custom floor, starting
+  from a preset, and checks them with `toteG2PProblem` or `palletShipProblem`.
 - Relies on nothing else in the repo, and uses no randomness: the same options always draw
   the same floor.
 
@@ -24,6 +24,12 @@ stations and chargers are.
   text format for hand-drawn test floors (`parseLayout`) and the validator. `FLOOR_LIMITS`,
   `maxStations`, `maxChargers` and `toteG2PProblem` say which generator options are allowed
   and, if not, why, so the settings panel can explain a bad floor before building it.
+- `pallet.ts`: the pallet shipping floor (`generatePalletShip`, its `small` and `medium`
+  presets and `palletShipProblem`): dock doors along the south wall (inbound west, outbound
+  east), depalletizers and palletizers along the north wall, a highway ring, parking and
+  chargers, and the case buffer in the middle. Its stations use the same U-shaped pockets as
+  pick stations, and the floor is checked by the same `validateLayout`. The pallet-only parts
+  of the layout (`layout.pallet`) are absent from a tote floor.
 
 ## `layout.ts`
 

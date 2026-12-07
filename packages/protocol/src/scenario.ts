@@ -2,29 +2,36 @@
  * Scenarios: everything needed to start a run, as plain JSON. The URL, the settings panel,
  * scenario files and the headless CLI all go through `parseScenario`, so one schema decides
  * what a valid run is. Field ranges come from sim-core (`settingProblem`) and the layout
- * generator (`toteG2PProblem`), so the schema can't drift from what the sim accepts.
+ * generators (`toteG2PProblem`, `palletShipProblem`), so the schema can't drift from what the
+ * sim accepts. What a floor holds, and which settings a scenario may set, depend on its facility.
  */
 import {
 	FLOOR_LIMITS,
+	generatePalletShip,
 	generateToteG2P,
 	LAYOUT_PRESETS,
 	type Layout,
 	type LayoutPreset,
+	PALLET_PRESETS,
+	type PalletPreset,
+	type PalletShipOptions,
+	palletPresetOptions,
+	palletShipProblem,
 	presetOptions,
 	type ToteG2POptions,
 	toteG2PProblem
 } from '@manufact/layouts';
 import {
 	crossSettingProblem,
+	DEFAULT_FACILITY,
 	DEFAULT_SETTINGS,
 	DEFAULT_TICK_MS,
+	FACILITIES,
 	FACILITY_KINDS,
 	type FacilityKind,
 	isValidSpeed,
 	MAX_SPEED,
-	SETTING_KEYS,
 	type SimSettings,
-	seedProblem,
 	settingProblem
 } from '@manufact/sim-core';
 import { z } from 'zod';
@@ -32,10 +39,21 @@ import { z } from 'zod';
 export const SCENARIO_FORMAT = 'manufact-scenario';
 export const SCENARIO_VERSION = 1;
 
-/** The floor: the tote G2P generator's options, and the preset they started from, if any. */
-export interface Floor extends ToteG2POptions {
+/** A tote G2P floor: the generator's options, and the preset they started from, if any. */
+export interface ToteFloor extends ToteG2POptions {
 	preset?: LayoutPreset;
 }
+
+/** A pallet shipping floor: the generator's options, and the preset they started from, if any. */
+export interface PalletFloor extends PalletShipOptions {
+	preset?: PalletPreset;
+}
+
+/** The floor: its facility's generator options. Which one a scenario has follows its `facility`. */
+export type Floor = ToteFloor | PalletFloor;
+
+/** True for a pallet floor's options (it has palletizers; a tote floor never does). */
+export const isPalletFloor = (floor: Floor): floor is PalletFloor => 'palletizers' in floor;
 
 /** What to run. Plain JSON: this is also the scenario file format. */
 export interface Scenario {
@@ -59,7 +77,7 @@ export interface Scenario {
 /** Tick lengths a scenario may use, in ms. */
 export const TICK_MS_RANGE = { min: 10, max: 1000 } as const;
 
-/** Floor fields in the order forms and URLs list them. */
+/** Tote floor fields in the order forms and URLs list them. */
 export const FLOOR_KEYS = [
 	'width',
 	'depth',
@@ -68,7 +86,30 @@ export const FLOOR_KEYS = [
 	'podDensity',
 	'cellSize'
 ] as const satisfies readonly (keyof ToteG2POptions)[];
-export type FloorKey = (typeof FLOOR_KEYS)[number];
+
+/** Pallet floor fields in the order forms and URLs list them. */
+export const PALLET_FLOOR_KEYS = [
+	'width',
+	'depth',
+	'inboundDocks',
+	'outboundDocks',
+	'depalletizers',
+	'palletizers',
+	'chargers',
+	'cellSize'
+] as const satisfies readonly (keyof PalletShipOptions)[];
+
+export type FloorKey = (typeof FLOOR_KEYS)[number] | (typeof PALLET_FLOOR_KEYS)[number];
+
+/** The floor fields of a facility, in the order forms and URLs list them. */
+export function floorKeys(facility: FacilityKind): readonly FloorKey[] {
+	return facility === 'palletShip' ? PALLET_FLOOR_KEYS : FLOOR_KEYS;
+}
+
+/** The floor presets of a facility. */
+export function floorPresets(facility: FacilityKind): readonly string[] {
+	return facility === 'palletShip' ? PALLET_PRESETS : LAYOUT_PRESETS;
+}
 
 /** Why `value` is not valid for floor field `key` on its own, or null. Limits that depend on the width are checked with the whole floor. */
 export function floorFieldProblem(key: FloorKey, value: unknown): string | null {
@@ -100,29 +141,32 @@ const checked = <T>(problem: (value: unknown) => string | null) =>
 		if (p) ctx.addIssue({ code: 'custom', message: p });
 	});
 
-const FloorSchema = z
-	.object({
-		preset: z.enum(LAYOUT_PRESETS as [LayoutPreset, ...LayoutPreset[]]).optional(),
-		...(Object.fromEntries(FLOOR_KEYS.map((k) => [k, checked<number>((v) => floorFieldProblem(k, v))])) as unknown as Record<
-			FloorKey,
-			z.ZodType<number>
-		>)
-	})
-	.strict();
+const floorSchema = (keys: readonly FloorKey[], presets: readonly string[]) =>
+	z
+		.object({
+			preset: z.enum(presets as [string, ...string[]]).optional(),
+			...(Object.fromEntries(keys.map((k) => [k, checked<number>((v) => floorFieldProblem(k, v))])) as Record<string, z.ZodType<number>>)
+		})
+		.strict();
 
-const SettingsSchema = z
-	.object(
-		Object.fromEntries(SETTING_KEYS.map((k) => [k, checked<SimSettings[typeof k]>((v) => settingProblem(k, v)).optional()])) as unknown as {
-			[K in keyof SimSettings]: z.ZodOptional<z.ZodType<SimSettings[K]>>;
-		}
-	)
-	.strict()
-	// A setting is either given or left out; one present as `undefined` would replace its default.
-	.superRefine((settings, ctx) => {
-		for (const [key, value] of Object.entries(settings)) {
-			if (value === undefined) ctx.addIssue({ code: 'custom', path: [key], message: 'must be a value; leave it out for the default' });
-		}
-	});
+const settingsSchema = (keys: readonly (keyof SimSettings)[]) =>
+	z
+		.object(Object.fromEntries(keys.map((k) => [k, checked<unknown>((v) => settingProblem(k, v)).optional()])))
+		.strict()
+		// A setting is either given or left out; one present as `undefined` would replace its default.
+		.superRefine((settings, ctx) => {
+			for (const [key, value] of Object.entries(settings)) {
+				if (value === undefined) ctx.addIssue({ code: 'custom', path: [key], message: 'must be a value; leave it out for the default' });
+			}
+		});
+
+/** Each facility's floor and settings schemas: a scenario may only set the settings its facility reads. */
+const FACILITY_SCHEMAS = Object.fromEntries(
+	FACILITY_KINDS.map((kind) => [
+		kind,
+		{ floor: floorSchema(floorKeys(kind), floorPresets(kind)), settings: settingsSchema(FACILITIES[kind].settingKeys) }
+	])
+) as unknown as Record<FacilityKind, { floor: z.ZodType; settings: z.ZodType }>;
 
 /** The shape of a scenario, field by field. `ScenarioSchema` adds the checks across fields. */
 export const ScenarioShape = z
@@ -135,10 +179,20 @@ export const ScenarioShape = z
 		seed: checked<number>((v) => runFieldProblem('seed', v)),
 		tickMs: checked<number>((v) => runFieldProblem('tickMs', v)),
 		speed: checked<number>((v) => runFieldProblem('speed', v)),
-		floor: FloorSchema,
-		settings: SettingsSchema
+		floor: z.unknown(),
+		settings: z.unknown()
 	})
-	.strict();
+	.strict()
+	// The floor and settings are checked as the scenario's facility's (tote G2P when it names none).
+	.superRefine((scenario, ctx) => {
+		const kind = scenario.facility ?? DEFAULT_FACILITY;
+		if (!Object.hasOwn(FACILITY_SCHEMAS, kind)) return;
+		for (const part of ['floor', 'settings'] as const) {
+			const result = FACILITY_SCHEMAS[kind][part].safeParse(scenario[part]);
+			if (result.success) continue;
+			for (const issue of result.error.issues) ctx.addIssue({ code: 'custom', path: [part, ...issue.path], message: issue.message });
+		}
+	});
 
 /** A problem that spans fields, with the path of the field to blame. */
 export interface ScenarioIssue {
@@ -151,12 +205,13 @@ export interface ScenarioIssue {
  * settings against each other and the tick, and what the floor has room for.
  */
 export function crossProblems(scenario: Scenario): ScenarioIssue[] {
-	const floor = toteG2PProblem(scenario.floor);
+	const kind = scenarioFacility(scenario);
+	const floor = isPalletFloor(scenario.floor) ? palletShipProblem(scenario.floor) : toteG2PProblem(scenario.floor);
 	if (floor) return [{ path: ['floor', floor.key], message: floor.problem }];
 	const settings = effectiveSettings(scenario);
 	const cross = crossSettingProblem(settings, scenario.tickMs);
 	if (cross) return [{ path: ['settings', cross.key], message: cross.problem }];
-	const seed = seedProblem(floorLayout(scenario.floor), settings);
+	const seed = FACILITIES[kind].seedProblem(floorLayout(scenario.floor), settings);
 	if (seed) return [{ path: seed.key ? ['settings', seed.key] : ['floor'], message: seed.problem }];
 	return [];
 }
@@ -211,9 +266,33 @@ export function presetScenario(preset: LayoutPreset): Scenario {
 	};
 }
 
-/** The settings a run of this scenario starts with: the defaults, then the scenario's own. */
-export function effectiveSettings(scenario: Pick<Scenario, 'settings'>): SimSettings {
-	return { ...DEFAULT_SETTINGS, ...scenario.settings };
+/** A pallet floor preset's default scenario: seed 42, the pallet floor's default settings, real time. */
+export function palletPresetScenario(preset: PalletPreset): Scenario {
+	return {
+		format: SCENARIO_FORMAT,
+		version: SCENARIO_VERSION,
+		facility: 'palletShip',
+		seed: 42,
+		tickMs: DEFAULT_TICK_MS,
+		speed: 1,
+		floor: { preset, ...palletPresetOptions(preset) },
+		settings: {}
+	};
+}
+
+/** The default scenario of a facility on one of its floor presets. */
+export function facilityPresetScenario(facility: FacilityKind, preset: string): Scenario {
+	return facility === 'palletShip' ? palletPresetScenario(preset as PalletPreset) : presetScenario(preset as LayoutPreset);
+}
+
+/** The floor options of a facility's preset. */
+export function floorPresetOptions(facility: FacilityKind, preset: string): Floor {
+	return facility === 'palletShip' ? palletPresetOptions(preset as PalletPreset) : presetOptions(preset as LayoutPreset);
+}
+
+/** The settings a run of this scenario starts with: the engine's defaults, its facility's, then the scenario's own. */
+export function effectiveSettings(scenario: Pick<Scenario, 'settings' | 'facility'>): SimSettings {
+	return { ...DEFAULT_SETTINGS, ...FACILITIES[scenarioFacility(scenario)].defaultSettings, ...scenario.settings };
 }
 
 /** Floors generated recently, by their options: layouts are immutable, and callers cache per layout object. */
@@ -222,11 +301,21 @@ const MAX_CACHED_LAYOUTS = 8;
 
 /** The layout a floor generates. The same options give the same (shared, read-only) object while it is cached. */
 export function floorLayout(floor: Floor): Layout {
+	if (isPalletFloor(floor)) {
+		const { width, depth, cellSize, inboundDocks, outboundDocks, depalletizers, palletizers, chargers } = floor;
+		const options = { width, depth, cellSize, inboundDocks, outboundDocks, depalletizers, palletizers, chargers };
+		return cached(JSON.stringify(['palletShip', options]), () => generatePalletShip(options));
+	}
 	const { width, depth, cellSize, podDensity, stations, chargers } = floor;
-	const key = JSON.stringify([width, depth, cellSize, podDensity, stations, chargers]);
+	return cached(JSON.stringify([width, depth, cellSize, podDensity, stations, chargers]), () =>
+		generateToteG2P({ width, depth, cellSize, podDensity, stations, chargers })
+	);
+}
+
+function cached(key: string, make: () => Layout): Layout {
 	let layout = layouts.get(key);
 	if (!layout) {
-		layout = generateToteG2P({ width, depth, cellSize, podDensity, stations, chargers });
+		layout = make();
 		if (layouts.size >= MAX_CACHED_LAYOUTS) layouts.delete(layouts.keys().next().value as string);
 		layouts.set(key, layout);
 	}
@@ -235,7 +324,7 @@ export function floorLayout(floor: Floor): Layout {
 
 /** The kind of warehouse a scenario runs: the one it names, or tote G2P. */
 export function scenarioFacility(scenario: Pick<Scenario, 'facility'>): FacilityKind {
-	return scenario.facility ?? 'toteG2P';
+	return scenario.facility ?? DEFAULT_FACILITY;
 }
 
 /** What `createSim` needs to start this scenario. The runner and the headless CLI both use it, so a scenario runs the same everywhere. */

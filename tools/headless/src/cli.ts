@@ -1,13 +1,22 @@
 import { resolve } from 'node:path';
-import { LAYOUT_PRESETS, type LayoutPreset } from '@manufact/layouts';
-import { type Checkpoint, parseReplay, parseScenario, presetScenario, type Replay, type Scenario, simOptions } from '@manufact/protocol';
+import {
+	type Checkpoint,
+	facilityPresetScenario,
+	floorPresets,
+	parseReplay,
+	parseScenario,
+	type Replay,
+	type Scenario,
+	scenarioFacility,
+	simOptions
+} from '@manufact/protocol';
 import {
 	type CommandRecord,
 	count,
 	createSim,
 	DEFAULT_FACILITY,
 	ENGINE_VERSION,
-	ENTITY_KINDS,
+	FACILITIES,
 	FACILITY_KINDS,
 	type FacilityKind,
 	isSimCommand,
@@ -19,7 +28,8 @@ import {
 export interface Options {
 	/** The kind of facility to run, from `--facility`; tote G2P when left out. */
 	facility?: FacilityKind;
-	preset: LayoutPreset;
+	/** A floor preset of that facility. */
+	preset: string;
 	seed: number;
 	/** How long to run, in ticks. With `--hours`, this is the count at the default 100 ms tick; `run` recounts it for the scenario's tick. */
 	ticks: number;
@@ -41,7 +51,7 @@ export interface Options {
 export interface Summary {
 	engine: string;
 	/** The floor's preset, or 'custom' for a floor of its own. */
-	preset: LayoutPreset | 'custom';
+	preset: string;
 	/** The scenario's name, if it has one. */
 	scenario: string | null;
 	seed: number;
@@ -54,7 +64,7 @@ export interface Summary {
 	replaySupplied: number;
 	replayRemaining: number;
 	events: number;
-	/** Pod trips finished. */
+	/** Pod trips (tote) or pallet moves finished. */
 	tasksDone: number;
 	/** Lowest battery any robot had at any tick, 0 to 1. */
 	minBattery: number;
@@ -76,7 +86,7 @@ export interface Verified {
 	mismatches: { tick: number; expected: string; actual: string }[];
 }
 
-const USAGE = `Usage: pnpm headless [--facility ${FACILITY_KINDS.join('|')}] [--preset ${LAYOUT_PRESETS.join('|')}] [--seed N] [--robots N] [--orders-per-hour N] [--ticks N | --hours H] [--commands log.jsonl]
+const USAGE = `Usage: pnpm headless [--facility ${FACILITY_KINDS.join('|')}] [--preset ${floorPresets('toteG2P').join('|')} (pallet: ${floorPresets('palletShip').join('|')})] [--seed N] [--robots N] [--orders-per-hour N] [--ticks N | --hours H] [--commands log.jsonl]
        pnpm headless --scenario file.json [--ticks N | --hours H] [--commands log.jsonl]
        pnpm headless --replay replay.json [--ticks N | --hours H]`;
 
@@ -135,8 +145,7 @@ export function parseArgs(argv: readonly string[]): Options {
 			if (!(FACILITY_KINDS as readonly string[]).includes(value)) throw new Error(`Unknown facility "${value}".\n${USAGE}`);
 			opts.facility = value as FacilityKind;
 		} else if (flag === '--preset') {
-			if (!(LAYOUT_PRESETS as string[]).includes(value)) throw new Error(`Unknown preset "${value}".\n${USAGE}`);
-			opts.preset = value as LayoutPreset;
+			opts.preset = value;
 		} else if (flag === '--seed') {
 			opts.seed = number(flag, value, Number.isSafeInteger, 'an integer');
 		} else if (flag === '--robots') {
@@ -162,6 +171,10 @@ export function parseArgs(argv: readonly string[]): Options {
 			}
 		}
 	}
+	// Checked once every flag is read: which presets there are depends on the facility.
+	const presets = floorPresets(opts.facility ?? DEFAULT_FACILITY);
+	if (!presets.includes(opts.preset))
+		throw new Error(`Unknown preset "${opts.preset}" for this facility; use ${presets.join(', ')}.\n${USAGE}`);
 	const replayClash = REPLAY_FLAGS.find((f) => seen.has(f));
 	if (opts.replay !== undefined && replayClash)
 		throw new Error(`--replay holds its own scenario and command log; drop ${replayClash}.\n${USAGE}`);
@@ -173,9 +186,9 @@ export function parseArgs(argv: readonly string[]): Options {
 
 /** The scenario the flags describe: the preset floor with the seed and settings given. */
 export function scenarioFromFlags(opts: Options): Scenario {
-	const scenario: Scenario = { ...presetScenario(opts.preset), seed: opts.seed, settings: { ...opts.settings } };
-	// Tote G2P is what a scenario without a facility runs, so it stays unnamed and its files stay as they were.
-	if (opts.facility !== undefined && opts.facility !== DEFAULT_FACILITY) scenario.facility = opts.facility;
+	// Tote G2P is what a scenario without a facility runs, so its scenario names none and its files stay as they were.
+	const base = facilityPresetScenario(opts.facility ?? DEFAULT_FACILITY, opts.preset);
+	const scenario: Scenario = { ...base, seed: opts.seed, settings: { ...opts.settings } };
 	return scenario;
 }
 
@@ -270,12 +283,15 @@ export function run(
 		seed: scenario.seed,
 		ticks: sim.state.clock.tick,
 		simSeconds: sim.elapsedMs() / 1000,
-		entities: Object.fromEntries(ENTITY_KINDS.map((kind) => [kind, count(sim.state.world[kind])])),
+		entities: Object.fromEntries(FACILITIES[scenarioFacility(scenario)].entityKinds.map((kind) => [kind, count(sim.state.world[kind])])),
 		commands: sim.state.commands.length,
 		replaySupplied: replay.length,
 		replayRemaining: sim.replayRemaining,
 		events: sim.events.length,
-		tasksDone: sim.events.ofType('TaskCompleted').filter((e) => e.kind === 'fetchPod').length,
+		// Trips that carried a pod (tote) or a pallet: what the fleet got done.
+		tasksDone: sim.events
+			.ofType('TaskCompleted')
+			.filter((e) => e.kind === (scenarioFacility(scenario) === 'palletShip' ? 'movePallet' : 'fetchPod')).length,
 		minBattery: Math.round(minBattery * 1000) / 1000,
 		depleted: sim.events.ofType('BatteryDepleted').length,
 		metrics: metricsSummary(sim.state),

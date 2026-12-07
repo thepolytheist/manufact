@@ -1,4 +1,4 @@
-import { F, ROBOT_STRIDE, type StaticWorld } from '@manufact/protocol';
+import { F, ROBOT_STRIDE, type ToteWorld } from '@manufact/protocol';
 import { useFrame } from '@react-three/fiber';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { BoxGeometry, type InstancedMesh } from 'three';
@@ -12,7 +12,7 @@ import { selectOnClick } from './pick';
  * it rides on that robot at its lift height. A dropped pod lies on the cell where it fell. Only
  * pods that start or stop riding (or lying) are rewritten.
  */
-export function Pods({ world, bridge }: { world: StaticWorld; bridge: Bridge }) {
+export function Pods({ world, bridge }: { world: ToteWorld; bridge: Bridge }) {
 	const ref = useRef<InstancedMesh>(null);
 	const { layout, pods } = world;
 	const index = useMemo(() => new Map(pods.map((p, i) => [p.id, i])), [pods]);
@@ -72,7 +72,7 @@ export function Pods({ world, bridge }: { world: StaticWorld; bridge: Bridge }) 
 	);
 }
 
-function atHome(mesh: InstancedMesh, world: StaticWorld, i: number): void {
+function atHome(mesh: InstancedMesh, world: ToteWorld, i: number): void {
 	const pod = world.pods[i];
 	if (pod) writeTransform(mesh.instanceMatrix.array, i, worldX(world.layout, pod.home.x), podY(0), worldZ(world.layout, pod.home.z), 0);
 }

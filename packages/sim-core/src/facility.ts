@@ -19,9 +19,9 @@ import type { RuntimeSettings, SimSettings } from './settings';
 import type { SystemContext } from './systems/context';
 
 /** The kinds of facility the engine can run. */
-export type FacilityKind = 'toteG2P';
+export type FacilityKind = 'toteG2P' | 'palletShip';
 
-export const FACILITY_KINDS: readonly FacilityKind[] = ['toteG2P'];
+export const FACILITY_KINDS: readonly FacilityKind[] = ['toteG2P', 'palletShip'];
 
 /** The facility a run is when its state doesn't say. */
 export const DEFAULT_FACILITY: FacilityKind = 'toteG2P';
@@ -37,6 +37,8 @@ export interface FacilityModule {
 	readonly entityKinds: readonly EntityKind[];
 	/** The settings this facility reads, and so the ones a scenario for it may set. */
 	readonly settingKeys: readonly (keyof SimSettings)[];
+	/** Settings this facility starts from in place of the engine's defaults (tote G2P's), before a run's own. */
+	readonly defaultSettings?: Partial<SimSettings>;
 	/** Why this floor and these settings can't be seeded, or null if they can. Checked before anything is created. */
 	seedProblem(layout: Layout, settings: SimSettings): SeedProblem | null;
 	/** Fills a new, empty world from the layout. `stream` gives a named random stream (see `stream`). */

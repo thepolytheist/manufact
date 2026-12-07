@@ -58,6 +58,8 @@ scanned again. The fault resolves when the order ships.
 
 - Stopping robot faults take hold only when the robot is at rest. The last cell of a plan is
   already held with no end, so a robot stopping there can't collide with anyone's existing plan.
+- On a pallet floor `conveyorJam` and `damagedCase` join the catalog; the
+  [facilities guide](../facilities/ELI5.md) says what they do.
 - One fault per robot, pod or station at a time, except item faults, which queue on a station
   and are used up one per pick.
 - Background draws use their own `'faults'` random stream and skip the draw when a rate is 0,

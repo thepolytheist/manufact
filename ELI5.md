@@ -1,8 +1,9 @@
-<!-- eli5:generated commit=b9ea4a9 -->
+<!-- eli5:generated commit=151e9dc -->
 # Manufact
 
 Manufact is a 3D emulator of an automated warehouse: robots carry shelf pods to pick stations
-so orders can be filled, and you can watch, inspect and break things on purpose.
+so orders can be filled (or, on a pallet shipping floor, forklifts move pallets between docks,
+depalletizers and palletizers), and you can watch, inspect and break things on purpose.
 
 ## Where it fits
 
@@ -21,7 +22,8 @@ against the state hashes it recorded. The same app also ships as a desktop progr
   state and is the only place that changes it. Its [nav](packages/sim-core/src/nav/ELI5.md)
   folder plans collision-free routes, and its [order flow](packages/sim-core/src/orders/ELI5.md)
   takes orders from arrival to shipping. Its [faults](packages/sim-core/src/faults/ELI5.md)
-  folder breaks things on request and gets them fixed.
+  folder breaks things on request and gets them fixed, and its [facilities](packages/sim-core/src/facilities/ELI5.md)
+  are the kinds of warehouse it can run.
 - [`packages/layouts`](packages/layouts/ELI5.md) draws the warehouse floor and its one-way
   lanes. sim-core builds the world from it and plans routes along it.
 - `packages/protocol` holds the messages the browser page and the simulation worker

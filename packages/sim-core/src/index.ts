@@ -23,6 +23,18 @@ export * from './clock';
 export * from './commands';
 export * from './events';
 export { FACILITIES, facilityOf } from './facilities';
+export {
+	BUFFER_TARGET,
+	conveyorOf,
+	inboundLoad,
+	jammed,
+	MAX_YARD,
+	PALLET_DEFAULTS,
+	palletAt,
+	palletCases,
+	palletizerOrder,
+	trailerAt
+} from './facilities/pallet';
 export * from './facility';
 export { faultProblem, TECH_SPEED, techCell } from './faults';
 export * from './faults/catalog';
@@ -207,7 +219,7 @@ export function createSim(options: SimOptions = {}): Sim {
 		// Only a facility other than the default is written down, so default states stay as they were.
 		...(kind === DEFAULT_FACILITY ? {} : { facility: kind }),
 		seed,
-		settings: { ...DEFAULT_SETTINGS, ...options.settings },
+		settings: { ...DEFAULT_SETTINGS, ...facility.defaultSettings, ...options.settings },
 		layout: options.layout ? cloneJson(options.layout) : null,
 		clock: createClock(options.tickMs ?? DEFAULT_TICK_MS),
 		rng: {},

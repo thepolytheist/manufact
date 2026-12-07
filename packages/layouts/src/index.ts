@@ -5,6 +5,7 @@
 import { generateToteG2P, type Layout, type ToteG2POptions } from './layout';
 
 export * from './layout';
+export * from './pallet';
 
 export type LayoutPreset = 'small' | 'medium' | 'large';
 

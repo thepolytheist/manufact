@@ -61,6 +61,19 @@ function TaskFields({ task }: { task: TaskView }) {
 
 const HEADINGS = ['north', 'east', 'south', 'west'];
 
+/** Station kinds as people say them; the rest read as they are (pick, pack, ship). */
+const STATION_LABELS: Partial<Record<string, string>> = {
+	exception: 'problem-solve desk',
+	inbound: 'inbound dock',
+	outbound: 'outbound dock',
+	depal: 'depalletizer',
+	pal: 'palletizer',
+	conveyor: 'conveyor and case buffer'
+};
+
+/** Stations faults can be injected into from the inspector: pick stations, and a pallet floor's machines. */
+const FAULTY_STATIONS = new Set(['pick', 'depal', 'pal', 'conveyor']);
+
 /** The fields for one entity view; orders have their own detail component. */
 function Fields({ view, tick, tickMs, order }: { view: EntityView; tick: number; tickMs: number; order: ReactNode }) {
 	switch (view.entity) {
@@ -142,14 +155,18 @@ function Fields({ view, tick, tickMs, order }: { view: EntityView; tick: number;
 				<>
 					<dl>
 						<Field label="Kind">
-							{view.kind === 'exception' ? 'problem-solve desk' : view.kind}
+							{STATION_LABELS[view.kind] ?? view.kind}
 							{view.picker ? ` · ${view.picker} picker` : ''}
 						</Field>
 						{view.down && <Field label="Status">out of service</Field>}
 						<Field label="Cell">{at(view.cell)}</Field>
-						<Field label={view.kind === 'pick' ? 'Open orders' : 'Totes'}>{view.view.openOrders}</Field>
+						{view.kind !== 'conveyor' && (
+							<Field label={view.kind === 'pack' || view.kind === 'ship' || view.kind === 'exception' ? 'Totes' : 'Open orders'}>
+								{view.view.openOrders}
+							</Field>
+						)}
 						{view.view.podId !== null && (
-							<Field label="Working on">
+							<Field label={view.kind === 'pick' ? 'Working on' : 'Pallet'}>
 								<EntityLink entity={{ kind: 'pod', id: view.view.podId }} />
 							</Field>
 						)}
@@ -168,7 +185,8 @@ function Fields({ view, tick, tickMs, order }: { view: EntityView; tick: number;
 							</Field>
 						)}
 					</dl>
-					{view.kind === 'pick' && <FaultControls target={{ kind: 'station', id: view.id }} fields={view} />}
+					{view.kind === 'conveyor' && <BufferFields />}
+					{FAULTY_STATIONS.has(view.kind) && <FaultControls target={{ kind: 'station', id: view.id }} fields={view} />}
 				</>
 			);
 		case 'charger':
@@ -180,9 +198,55 @@ function Fields({ view, tick, tickMs, order }: { view: EntityView; tick: number;
 			);
 		case 'order':
 			return <>{order}</>;
+		case 'trailer': {
+			const t = view.trailer;
+			return (
+				<dl>
+					<Field label="Kind">{t.kind} trailer</Field>
+					<Field label="Dock">
+						{t.dockId === null ? 'waiting in the yard' : <EntityLink entity={{ kind: 'station', id: t.dockId }} />}
+					</Field>
+					<Field label={t.kind === 'inbound' ? 'Pallets on board' : 'Pallets loaded'}>{t.pallets}</Field>
+					{t.departTick !== null && <Field label="Leaves">{formatClock(t.departTick, tickMs).replace('Day 1 · ', '')}</Field>}
+					{view.load.length > 0 && (
+						<Field label="Load">
+							{view.load.map((p, i) => (
+								// biome-ignore lint/suspicious/noArrayIndexKey: pallets on board, by position
+								<span key={i} className="tag">
+									{p.sku ?? `SKU ${p.skuId}`} × {p.cases}
+								</span>
+							))}
+						</Field>
+					)}
+					{t.orders.length > 0 && (
+						<Field label="Orders">
+							{t.orders.map((id) => (
+								<EntityLink key={id} entity={{ kind: 'order', id }} />
+							))}
+						</Field>
+					)}
+				</dl>
+			);
+		}
 		case 'fault':
 			return <FaultFieldsView fault={view.fault} tickMs={tickMs} />;
 	}
+}
+
+/** The case buffer and conveyor, from the latest diff. */
+function BufferFields() {
+	const buffer = useApp((s) => s.pallet?.buffer);
+	if (!buffer) return null;
+	return (
+		<dl>
+			<Field label="Buffer">
+				<meter min={0} max={buffer.capacity} value={buffer.cases} /> {buffer.cases} of {buffer.capacity} cases, {buffer.booked} booked
+			</Field>
+			<Field label="Conveyor">
+				{buffer.conveyor} of {buffer.conveyorCapacity} cases{buffer.jammed ? ' · jammed' : ''}
+			</Field>
+		</dl>
+	);
 }
 
 function FaultFieldsView({ fault, tickMs }: { fault: FaultView; tickMs: number }) {

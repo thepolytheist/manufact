@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=a0f128c -->
+<!-- eli5:generated commit=151e9dc -->
 # packages/runner
 
 The simulation side of the web app: it runs the engine (in the page's Web Worker or in the
@@ -29,7 +29,10 @@ what it needs to draw.
 - `facility.ts`: `facilityViews(kind)`, what the runner sends that depends on the kind of
   warehouse: the static world, robot frames, entity views, the facility's rows in each diff
   (with its own running order counts) and the CSV exports. Tote goods-to-person's are built
-  from `views.ts` and `csv.ts`.
+  from `views.ts` and `csv.ts`; pallet shipping's from `pallet.ts`.
+- `pallet.ts`: what a pallet floor adds: its fixtures, trailers, the pallets standing on the
+  floor, the case buffer, and inspector views of its stations, pallets and trailers. Forklifts,
+  orders, chargers and faults use the shared views, since they are the same entities.
 - `views.ts`: plain views of the sim for the page: orders, stations, faults, technicians,
   dropped pods, one entity in detail, overlays and counts.
 - `csv.ts`: the metrics and orders CSV files.

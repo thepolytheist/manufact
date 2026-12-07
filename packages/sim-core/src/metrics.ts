@@ -49,6 +49,26 @@ export interface MetricSample {
 	faultsResolved: number;
 }
 
+/** Running totals only pallet floors keep (absent on tote floors). */
+export interface PalletMetrics {
+	trailersIn: number;
+	trailersOut: number;
+	/** Inbound pallets taken off trailers, and emptied at depalletizers. */
+	palletsReceived: number;
+	palletsEmptied: number;
+	/** Cases put on the conveyor by depalletizers. */
+	casesDepalletized: number;
+	/** Outbound pallets built, and loaded onto trailers. */
+	palletsBuilt: number;
+	palletsLoaded: number;
+	/** Cases found damaged at a palletizer and written off. */
+	casesWrittenOff: number;
+	/** Forklift pallet moves completed. */
+	palletMoves: number;
+	/** Ticks the conveyor spent jammed. */
+	jammedTicks: number;
+}
+
 export interface Metrics {
 	ordersCreated: number;
 	ordersShipped: number;
@@ -82,6 +102,23 @@ export interface Metrics {
 	minuteCycleMax: number;
 	/** One sample per minute, oldest first; at most `MAX_SERIES`. */
 	series: MetricSample[];
+	/** Pallet floors only. */
+	pallet?: PalletMetrics;
+}
+
+export function createPalletMetrics(): PalletMetrics {
+	return {
+		trailersIn: 0,
+		trailersOut: 0,
+		palletsReceived: 0,
+		palletsEmptied: 0,
+		casesDepalletized: 0,
+		palletsBuilt: 0,
+		palletsLoaded: 0,
+		casesWrittenOff: 0,
+		palletMoves: 0,
+		jammedTicks: 0
+	};
 }
 
 export function createMetrics(pickStationIds: readonly number[]): Metrics {
@@ -124,8 +161,11 @@ function slot(m: Metrics, minute: number): number {
 	return i;
 }
 
-/** Updates the metrics with the tick just run: `events` are the ones it emitted. */
-export function recordMetrics(ctx: SystemContext, events: readonly SimEvent[]): void {
+/**
+ * Updates the metrics with the tick just run: `events` are the ones it emitted. `busy`, when given,
+ * names the stations that worked this tick; by default it is the pick stations with a pod being served.
+ */
+export function recordMetrics(ctx: SystemContext, events: readonly SimEvent[], busy?: ReadonlySet<number>): void {
 	const { state } = ctx;
 	const m = state.metrics;
 	const { world, clock } = state;
@@ -173,9 +213,9 @@ export function recordMetrics(ctx: SystemContext, events: readonly SimEvent[]): 
 	for (const robot of rows(world.robot)) {
 		const task = robot.taskId === null ? undefined : world.task.rows[robot.taskId];
 		if (robot.state === 'faulted') m.robotTicks.faulted++;
-		else if (task?.kind === 'fetchPod') {
+		else if (task?.kind === 'fetchPod' || task?.kind === 'movePallet') {
 			m.robotTicks.working++;
-			if (task.phase === 'atStation' && task.stationId !== null) busyStations.add(task.stationId);
+			if (task.kind === 'fetchPod' && task.phase === 'atStation' && task.stationId !== null) busyStations.add(task.stationId);
 		} else if (task?.kind === 'charge' || robot.state === 'charging') m.robotTicks.charging++;
 		else m.robotTicks.other++;
 	}
@@ -183,7 +223,7 @@ export function recordMetrics(ctx: SystemContext, events: readonly SimEvent[]): 
 		// A station that is down isn't idle: it can't work. It still counts in the total.
 		const station = world.station.rows[Number(id)];
 		const down = station !== undefined && stationDown(world, station);
-		if (!busyStations.has(Number(id)) && !down) m.stationIdleTicks[Number(id)] = (m.stationIdleTicks[Number(id)] as number) + 1;
+		if (!(busy ?? busyStations).has(Number(id)) && !down) m.stationIdleTicks[Number(id)] = (m.stationIdleTicks[Number(id)] as number) + 1;
 	}
 	// The tick ended on or past a minute boundary: sample the totals, then forget old shipped orders.
 	const minute = minuteOf(end, clock.tickMs);
@@ -272,6 +312,8 @@ export interface MetricsSummary {
 	faultMttrMinutes: number | null;
 	/** Faults in effect now (taken effect, not resolved), and resolved so far (cancelled ones not counted). */
 	faults: { active: number; resolved: number };
+	/** A pallet floor's own totals (absent on tote floors). */
+	pallet?: PalletMetrics;
 }
 
 const round = (x: number, places = 2) => Math.round(x * 10 ** places) / 10 ** places;
@@ -338,6 +380,8 @@ export function metricsSummary(state: SimState): MetricsSummary {
 			resolved.length === 0
 				? null
 				: round(resolved.reduce((n, f) => n + toMinutes((f.resolvedTick as number) - f.startTick), 0) / resolved.length, 1),
-		faults: { active, resolved: resolved.length }
+		faults: { active, resolved: resolved.length },
+		// Left out on tote floors, so their summaries are as before.
+		...(m.pallet ? { pallet: { ...m.pallet } } : {})
 	};
 }

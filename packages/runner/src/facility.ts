@@ -7,6 +7,7 @@
 import type { DiffCommon, DiffMessage, EntityView, StaticWorld } from '@manufact/protocol';
 import { type EntityRef, type FacilityKind, get, rows, type SimEvent, type SimState } from '@manufact/sim-core';
 import { metricsCsv, ordersCsv } from './csv';
+import { bufferView, palletEntityView, palletStationViews, palletWorld, standingPallets, trailerViews } from './pallet';
 import {
 	droppedPods,
 	entityView,
@@ -21,7 +22,7 @@ import {
 } from './views';
 
 /** The facility's part of a diff: everything but what every diff carries. */
-export type FacilityDiff = Omit<DiffMessage, keyof DiffCommon>;
+export type FacilityDiff = DiffMessage extends infer D ? (D extends DiffMessage ? Omit<D, keyof DiffCommon> : never) : never;
 
 /** Builds a run's facility rows for each diff, keeping whatever it needs between diffs (running tallies, say). */
 export interface FacilityDiffer {
@@ -48,49 +49,82 @@ export interface FacilityViews {
 /** Orders a full diff carries (the newest), matching what the page keeps. */
 export const FULL_DIFF_ORDERS = 5000;
 
+/**
+ * Orders for each diff, which every facility sends the same way: the orders events touched since
+ * the last diff (every held one, newest kept, after a seek), and running counts per status.
+ */
+function orderRows(state: SimState) {
+	const counts = orderCounts(state);
+	return (now: SimState, events: readonly SimEvent[], full: boolean) => {
+		const ids = full ? fullDiffOrders(now, FULL_DIFF_ORDERS) : touchedOrders(events);
+		const orders = ids.flatMap((id) => {
+			const order = get(now.world.order, id);
+			return order ? [orderView(order)] : [];
+		});
+		// After a seek, count from the state it landed on: the re-run's events may not all be held any more.
+		if (full) Object.assign(counts, orderCounts(now));
+		else tallyOrders(counts, events);
+		return { orders, orderCounts: { ...counts } };
+	};
+}
+
+function rowsCsv(state: SimState): { csv: string; notice: string | null } {
+	let held = 0;
+	for (const order of rows(state.world.order)) if (order.status === 'shipped') held++;
+	const forgotten = state.metrics.ordersShipped - held;
+	const keep = state.settings.keepShippedOrders.toLocaleString('en');
+	return {
+		csv: ordersCsv(state),
+		notice:
+			forgotten > 0
+				? `The orders file covers the newest ${keep} shipped orders; ${forgotten.toLocaleString('en')} earlier ones aren't kept.`
+				: null
+	};
+}
+
 const toteViews: FacilityViews = {
 	staticWorld,
 	robotFrames,
 	entityView,
 	differ(state) {
-		const counts = orderCounts(state);
+		const orders = orderRows(state);
 		return {
-			next(now, events, full) {
-				const ids = full ? fullDiffOrders(now, FULL_DIFF_ORDERS) : touchedOrders(events);
-				const orders = ids.flatMap((id) => {
-					const order = get(now.world.order, id);
-					return order ? [orderView(order)] : [];
-				});
-				// After a seek, count from the state it landed on: the re-run's events may not all be held any more.
-				if (full) Object.assign(counts, orderCounts(now));
-				else tallyOrders(counts, events);
-				return {
-					facility: 'toteG2P',
-					orders,
-					orderCounts: { ...counts },
-					stations: stationViews(now),
-					droppedPods: droppedPods(now)
-				};
-			}
+			next: (now, events, full) => ({
+				facility: 'toteG2P',
+				...orders(now, events, full),
+				stations: stationViews(now),
+				droppedPods: droppedPods(now)
+			})
 		};
 	},
 	metricsCsv: (state) => metricsCsv(state.metrics.series, state.clock.tickMs),
-	rowsCsv(state) {
-		let held = 0;
-		for (const order of rows(state.world.order)) if (order.status === 'shipped') held++;
-		const forgotten = state.metrics.ordersShipped - held;
-		const keep = state.settings.keepShippedOrders.toLocaleString('en');
-		return {
-			csv: ordersCsv(state),
-			notice:
-				forgotten > 0
-					? `The orders file covers the newest ${keep} shipped orders; ${forgotten.toLocaleString('en')} earlier ones aren't kept.`
-					: null
-		};
-	}
+	rowsCsv
 };
 
-const VIEWS: Readonly<Record<FacilityKind, FacilityViews>> = { toteG2P: toteViews };
+const palletViews: FacilityViews = {
+	staticWorld: palletWorld,
+	// Forklifts carry pallets the way robots carry pods, so their frames are the same.
+	robotFrames,
+	entityView: palletEntityView,
+	differ(state) {
+		const orders = orderRows(state);
+		return {
+			next: (now, events, full) => ({
+				facility: 'palletShip',
+				...orders(now, events, full),
+				stations: palletStationViews(now),
+				trailers: trailerViews(now),
+				pallets: standingPallets(now),
+				buffer: bufferView(now),
+				droppedPods: droppedPods(now)
+			})
+		};
+	},
+	metricsCsv: (state) => metricsCsv(state.metrics.series, state.clock.tickMs),
+	rowsCsv
+};
+
+const VIEWS: Readonly<Record<FacilityKind, FacilityViews>> = { toteG2P: toteViews, palletShip: palletViews };
 
 /** The views for a run of `kind`. */
 export function facilityViews(kind: FacilityKind): FacilityViews {

@@ -7,19 +7,24 @@
  * never leaves a blank page. Parameters are checked together, so whatever `scenarioSearch`
  * writes for a valid scenario reads back as the same scenario.
  */
-import { LAYOUT_PRESETS, type LayoutPreset, presetOptions } from '@manufact/layouts';
 import {
 	parseScenario as checkScenario,
-	FLOOR_KEYS,
+	facilityPresetScenario,
 	floorFieldProblem,
+	floorKeys,
+	floorPresetOptions,
+	floorPresets,
 	presetScenario,
 	runFieldProblem,
 	type Scenario,
 	scenarioFacility
 } from '@manufact/protocol';
-import { DEFAULT_FACILITY, FACILITY_KINDS, type FacilityKind, SETTING_KEYS, type SimSettings, settingProblem } from '@manufact/sim-core';
+import { DEFAULT_FACILITY, FACILITIES, FACILITY_KINDS, type FacilityKind, type SimSettings, settingProblem } from '@manufact/sim-core';
 
 export const DEFAULT_SCENARIO: Scenario = presetScenario('small');
+
+/** The floor preset a facility starts from when the URL names none. */
+const DEFAULT_PRESET = 'small';
 
 const RUN_KEYS = ['seed', 'speed', 'tickMs'] as const;
 
@@ -58,18 +63,17 @@ export function parseScenario(search: string): ParsedScenario {
 		else notices.push(`Ignored facility=${named}: use ${FACILITY_KINDS.join(', ')}.`);
 	}
 	const preset = params.get('preset');
-	let base = DEFAULT_SCENARIO;
+	const presets = floorPresets(facility);
+	let base = facilityPresetScenario(facility, DEFAULT_PRESET);
 	if (preset !== null) {
-		if ((LAYOUT_PRESETS as readonly string[]).includes(preset)) base = presetScenario(preset as LayoutPreset);
-		else notices.push(`Ignored preset=${preset}: use ${LAYOUT_PRESETS.join(', ')}.`);
+		if (presets.includes(preset)) base = facilityPresetScenario(facility, preset);
+		else notices.push(`Ignored preset=${preset}: use ${presets.join(', ')}.`);
 	}
-	// Tote is what a scenario without a facility runs, so it stays unnamed.
-	if (facility !== DEFAULT_FACILITY) base = { ...base, facility };
 	const ignore = (name: string, problems: string) => notices.push(`Ignored ${name}=${params.get(name)}: ${problems}.`);
 
 	// Pass 1: each parameter on its own (type and range), without building a floor.
 	const found: Param[] = [];
-	for (const key of FLOOR_KEYS) {
+	for (const key of floorKeys(facility)) {
 		const raw = params.get(key);
 		if (raw === null) continue;
 		const value = numberValue(raw);
@@ -86,7 +90,7 @@ export function parseScenario(search: string): ParsedScenario {
 		const value = numberValue(raw);
 		found.push({ name: key, path: key, problem: runFieldProblem(key, value), apply: (s) => ({ ...s, [key]: value }) });
 	}
-	for (const key of SETTING_KEYS) {
+	for (const key of FACILITIES[facility].settingKeys) {
 		const raw = params.get(key);
 		if (raw === null) continue;
 		const value = settingValue(key, raw);
@@ -129,12 +133,13 @@ export function scenarioSearch(scenario: Scenario): string {
 	const params = new URLSearchParams();
 	const facility = scenarioFacility(scenario);
 	if (facility !== DEFAULT_FACILITY) params.set('facility', facility);
-	const preset = scenario.floor.preset ?? DEFAULT_SCENARIO.floor.preset ?? 'small';
-	if (preset !== DEFAULT_SCENARIO.floor.preset) params.set('preset', preset);
-	const base = presetOptions(preset);
-	for (const key of FLOOR_KEYS) if (scenario.floor[key] !== base[key]) params.set(key, String(scenario.floor[key]));
+	const preset = scenario.floor.preset ?? DEFAULT_PRESET;
+	if (preset !== DEFAULT_PRESET) params.set('preset', preset);
+	const base = floorPresetOptions(facility, preset) as unknown as Record<string, unknown>;
+	const floor = scenario.floor as unknown as Record<string, unknown>;
+	for (const key of floorKeys(facility)) if (floor[key] !== base[key]) params.set(key, String(floor[key]));
 	for (const key of RUN_KEYS) if (scenario[key] !== DEFAULT_SCENARIO[key]) params.set(key, String(scenario[key]));
-	for (const key of SETTING_KEYS) {
+	for (const key of FACILITIES[facility].settingKeys) {
 		const value = scenario.settings[key];
 		if (value !== undefined) params.set(key, Array.isArray(value) ? value.join(',') : String(value));
 	}
