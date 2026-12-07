@@ -34,6 +34,7 @@ export type { SimCommand } from '@manufact/sim-core';
 export * from './presets';
 export * from './replay';
 export * from './scenario';
+export * from './wire';
 
 // ---------------------------------------------------------------------------------------------
 // UI → worker

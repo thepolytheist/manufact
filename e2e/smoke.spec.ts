@@ -1,4 +1,19 @@
-import { expect, test } from '@playwright/test';
+import { test as base, expect } from '@playwright/test';
+
+/**
+ * Every test runs twice: against the page's own Web Worker, and (project `chromium-sidecar`) with
+ * the sim in the sidecar, through `?sim=` on each page the test opens. The UI must not tell them apart.
+ */
+const test = base.extend<{ sim: string | null }>({
+	sim: [null, { option: true }],
+	page: async ({ page, sim }, use) => {
+		if (sim) {
+			const goto = page.goto.bind(page);
+			page.goto = (url, options) => goto(`${url}${url.includes('?') ? '&' : '?'}sim=${encodeURIComponent(sim)}`, options);
+		}
+		await use(page);
+	}
+});
 
 /** The page's test hook (apps/web/src/scene/E2EHook.tsx), on with `?e2e=1`. */
 interface E2EApi {
@@ -12,7 +27,7 @@ declare global {
 	}
 }
 
-test('the app loads, the sim runs, clicking a robot opens its inspector, and a fault can be injected', async ({ page }) => {
+test('the app loads, the sim runs, clicking a robot opens its inspector, and a fault can be injected', async ({ page, sim }) => {
 	const errors: string[] = [];
 	page.on('pageerror', (e) => errors.push(e.message));
 	page.on('console', (m) => {
@@ -24,6 +39,8 @@ test('the app loads, the sim runs, clicking a robot opens its inspector, and a f
 	await expect(clock).toBeVisible();
 	const before = (await clock.textContent()) ?? '';
 	await expect(clock).not.toHaveText(before, { timeout: 15_000 });
+	// The engine tag shows only when the sim runs in the sidecar.
+	await expect(page.getByTestId('engine')).toHaveCount(sim ? 1 : 0);
 
 	await page.waitForFunction(() => (window.__manufact?.robotIds().length ?? 0) > 0);
 	// Hold robots still so a projected position is still right when the click lands.

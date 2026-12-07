@@ -6,6 +6,7 @@
 import { type Command, type Envelope, type ExportKind, isWorkerMessage, type WorkerMessage } from '@manufact/protocol';
 import type { EntityRef } from '@manufact/sim-core';
 import { downloadText, exportFileName } from '../ui/files';
+import { SocketWorker } from './socket';
 import { dispatch, useApp } from './store';
 
 export interface FrameSlot {
@@ -138,9 +139,10 @@ export class Bridge {
 /** The app's one bridge, set when the app starts. */
 let current: Bridge | null = null;
 
-export function startBridge(): Bridge {
+/** Starts the sim: in a Web Worker, or in the sidecar at `sidecar` (a checked ws:// address, see `simTarget`). */
+export function startBridge(sidecar: string | null = null): Bridge {
 	current?.dispose();
-	const worker = new Worker(new URL('../worker/sim.worker.ts', import.meta.url), { type: 'module' });
+	const worker = sidecar ? new SocketWorker(sidecar) : new Worker(new URL('../worker/sim.worker.ts', import.meta.url), { type: 'module' });
 	current = new Bridge(worker);
 	return current;
 }

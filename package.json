@@ -17,6 +17,7 @@
 		"test": "vitest run",
 		"test:watch": "vitest",
 		"headless": "tsx tools/headless/src/main.ts",
+		"sidecar": "tsx tools/sidecar/src/main.ts",
 		"selfcheck": "bash scripts/selfcheck.sh",
 		"eli5:check": "bash scripts/eli5-check.sh --eli5-only .",
 		"verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm eli5:check && pnpm selfcheck",

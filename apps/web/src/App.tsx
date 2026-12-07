@@ -4,6 +4,7 @@ import { CameraRig } from './scene/CameraRig';
 import { CAMERA_FOV } from './scene/framing';
 import { Scene } from './scene/Scene';
 import { type Bridge, startBridge } from './state/bridge';
+import { simTarget } from './state/socket';
 import { useApp } from './state/store';
 import { ControlBar, urlFor } from './ui/ControlBar';
 import { Dashboard } from './ui/Dashboard';
@@ -19,10 +20,12 @@ import { Timeline } from './ui/Timeline';
 export function App() {
 	const [bridge, setBridge] = useState<Bridge | null>(null);
 	useEffect(() => {
-		const b = startBridge();
+		const target = simTarget(window.location.search);
+		const b = startBridge(target.url);
 		setBridge(b);
 		const { scenario, notices } = parseScenario(window.location.search);
-		useApp.setState({ notice: notices.join(' ') || null });
+		if (target.problem) notices.unshift(target.problem);
+		useApp.setState({ notice: notices.join(' ') || null, sidecar: target.url });
 		b.send({ type: 'load', scenario });
 		return () => b.dispose();
 	}, []);
