@@ -1,17 +1,20 @@
-<!-- eli5:generated commit=22d9b54 -->
+<!-- eli5:generated commit=a0f128c -->
 # packages/runner
 
-The simulation side of the web app: it runs the engine (in the page's Web Worker), keeps a recording of
-the run so you can go back in time, and sends the page what it needs to draw.
+The simulation side of the web app: it runs the engine (in the page's Web Worker or in the
+sidecar process), keeps a recording of the run so you can go back in time, and sends the page
+what it needs to draw.
 
 ## Where it fits
 
-- Hosted by [apps/web](../../apps/web/ELI5.md)'s `src/worker/sim.worker.ts`.
+- Hosted by [apps/web](../../apps/web/ELI5.md)'s `src/worker/sim.worker.ts`, and by
+  `tools/sidecar`, which runs one runner per page connected to it over a local WebSocket.
+  The desktop app bundles that sidecar. A host gives it `post`, `now` and a gzip codec.
 - Runs [sim-core](../sim-core/ELI5.md): `createSim` for a new run,
   `restoreSim` to go back to a snapshot, the command log to replay.
 - Speaks only the messages in `packages/protocol`, through the page's `state/bridge.ts`.
 - It is plain TypeScript with no worker APIs, so Vitest drives
-  it in Node with a fake clock and a fake `post`.
+  it in Node with a fake clock and a fake `post`, and Node or Bun can host it.
 
 ## What's inside
 
@@ -26,8 +29,10 @@ the run so you can go back in time, and sends the page what it needs to draw.
 - `views.ts`: plain views of the sim for the page: orders, stations, faults, technicians,
   dropped pods, one entity in detail, overlays and counts.
 - `csv.ts`: the metrics and orders CSV files.
-- `sim.worker.ts` (in `apps/web/src/worker`, not here): the thin shell that wires the runner to
-  `postMessage`, a timer and gzip.
+- `format.ts`: `formatClock`, shared with the page's panels.
+- The hosts, elsewhere: `apps/web/src/worker/sim.worker.ts` wires the runner to `postMessage`,
+  a timer and gzip; `tools/sidecar/src/server.ts` wires it to a socket, encoding each message
+  in the wire format and skipping frames and overlays while the socket is backed up.
 
 **Recording.** After each tick boundary the recorder copies new command records and moves the
 head. It snapshots at tick 0, then once a sim-minute has passed and either 2 s of stepping

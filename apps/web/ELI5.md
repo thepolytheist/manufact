@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=22d9b54 -->
+<!-- eli5:generated commit=a0f128c -->
 # apps/web
 
 The browser app: it runs the simulation in a Web Worker and draws the warehouse in 3D, with
@@ -10,7 +10,7 @@ replay scrubber with replay files.
 
 - Up one level: [project overview](../../ELI5.md).
 - Runs [sim-core](../../packages/sim-core/ELI5.md) inside a Web Worker, so a busy floor
-  never freezes the page. It builds the run from a scenario (`packages/protocol`): a seed,
+  never freezes the page, or, with `?sim=ws://127.0.0.1:8787`, in the sidecar process. It builds the run from a scenario (`packages/protocol`): a seed,
   a [layouts](../../packages/layouts/ELI5.md) floor and settings.
 - Talks to that worker only through the message types in `packages/protocol` (see Bridges).
 - Built by `pnpm build` (Vite) and deployed to GitHub Pages from `main`; `pnpm e2e` loads the
@@ -18,15 +18,11 @@ replay scrubber with replay files.
 
 ## What's inside
 
-- `worker/`: a thin Web Worker shell around [`@manufact/runner`](../../packages/runner/ELI5.md), the simulation side. `runner.ts` is the loop without the
-  worker: it owns the `Sim`, paces it against wall time, applies commands, and posts messages
-  on their own cadences. `recorder.ts` records the run (commands, snapshots, checkpoint
-  hashes) so the runner can seek back, branch, export a replay and verify an imported one. `views.ts` turns sim state into the plain views the page shows (orders, stations,
-  faults, technicians, dropped pods, one entity with its faults, inject menu and timeline, path
-  and heat overlays, counts of orders per status). `csv.ts` builds the metrics and
-  orders CSV files from the sim state. `sim.worker.ts` is the thin shell
-  that wires the runner to `postMessage` and a timer.
-- `state/`: the page side of the channel. `bridge.ts` starts the worker, sends commands and
+- `worker/sim.worker.ts`: the thin Web Worker shell around
+  [`@manufact/runner`](../../packages/runner/ELI5.md), which owns the `Sim`, paces and records
+  it, and builds the views, overlays and CSV files the page shows.
+- `state/`: the page side of the channel. `bridge.ts` starts the worker (or, given a sidecar
+  address, a `SocketWorker` from `socket.ts`, which looks the same to it), sends commands and
   keeps the two newest pose frames; it stamps each command with the run it is for, and saves
   CSV and replay exports as downloads. `store.ts` is a Zustand
   store (orders, counts per status, stations, faults, technicians, dropped pods, metrics and
@@ -49,7 +45,8 @@ replay scrubber with replay files.
   their plain helpers. `SettingsPanel` edits a draft of the scenario, grouped (run, floor,
   fleet, battery, orders, inventory, stations, packing, faults), checks each field as you
   type, and either applies runtime settings now or restarts with the new scenario; it also
-  exports and imports scenario files. `settingsFields.ts` describes every field (label, unit,
+  exports and imports scenario files, and, when a sidecar is available (the desktop app
+  offers its own), chooses the engine by reloading with `sim` set or cleared. `settingsFields.ts` describes every field (label, unit,
   display scale, whether it needs a restart) and works out what a draft changes. `files.ts`
   names, writes and reads the files. `Dashboard` shows headline tiles and five `LineChart`s
   (hand-rolled SVG with a hover readout) over the last hour, four hours or the whole run;
@@ -89,6 +86,10 @@ The worker answers:
 Both sides run `isCommand` / `isWorkerMessage` on what arrives. Robot positions in a frame are
 computed by sim-core's `robotPose` at a fractional tick, so motion between whole ticks is
 smooth.
+
+With a sidecar the same messages travel over a WebSocket in the wire format (`encodeWire`),
+which rebuilds the typed arrays on arrival. A sidecar that can't be reached or goes away shows
+as the same error as a crashed worker.
 
 ## Gotchas
 
