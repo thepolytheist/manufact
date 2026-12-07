@@ -380,6 +380,8 @@ const palletWms: System = (ctx) => {
 		if (order.status !== 'staged' || order.palletId == null) continue;
 		const pallet = get(world.pod, order.palletId);
 		if (!pallet || pallet.carriedBy !== null || moving(pallet.id) || podDown(world, pallet.id)) continue;
+		// A pallet already standing at an outbound door (set back there after a drop) waits to be loaded, not moved.
+		if (stationsOf(world, 'outbound').some((d) => at(d.cell, pallet.cell))) continue;
 		const cap = ps(ctx).trailerPallets;
 		const room = (dock: Station) => {
 			const trailer = trailerAt(world, dock, ctx.now);
@@ -541,8 +543,9 @@ const docks: System = (ctx) => {
 		const trailer = trailerAt(world, dock, now);
 		if (trailer && trailer.arriveTick === now && now > 0)
 			emit(ctx, 'TrailerArrived', [trailerRef(trailer), stationRef(dock)], { kind: 'outbound', pallets: 0 });
-		const pallet = palletAt(world, dock.cell);
-		if (pallet && trailer) {
+		if (!trailer) continue;
+		// Every pallet standing at the door loads now, by id: drops recovered in the same tick can set down more than one.
+		for (const pallet of rows(world.pod).filter((p) => p.carriedBy === null && at(p.cell, dock.cell))) {
 			const order = rows(world.order).find((o) => o.palletId === pallet.id);
 			remove(world.pod, pallet.id);
 			if (order) {
@@ -552,7 +555,6 @@ const docks: System = (ctx) => {
 				emit(ctx, 'PalletLoaded', [orderRef(order), podRef(pallet), trailerRef(trailer), stationRef(dock)], {});
 			}
 		}
-		if (!trailer) continue;
 		const full = trailer.orders.length >= p.trailerPallets;
 		const due = trailer.departTick !== null && trailer.departTick <= now;
 		const expected = hasTask(world, (t) => t.stationId === dock.id);

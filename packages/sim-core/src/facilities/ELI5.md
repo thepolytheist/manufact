@@ -57,3 +57,7 @@ task: fetch the pallet, carry it to a dock or station, set it down.
   catalog, fewer and bigger orders, and forklift speeds and lift times.
 - A pallet's home becomes its destination when it is lifted, so a dropped pallet goes there,
   never back onto a door the next pallet may already hold, and the put-back finishes its move.
+  An outbound door loads every pallet standing on it in one tick, so a pallet set back down
+  there is loaded, not sent off again.
+- `updateSettings` refuses a key the run's facility doesn't list in `settingKeys`, so a tote run
+  never holds pallet settings and a pallet run never holds tote-only ones.

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../index';
 import type { Pod, Station } from '../model';
 import { DEFAULT_PALLET_SETTINGS, PALLET_SETTING_KEYS } from '../settings';
-import { get, rows } from '../store';
+import { get, remove, rows } from '../store';
 import { at } from '../systems/context';
 import { inboundLoad, jammed, palletAt, palletCases } from './pallet';
 
@@ -205,6 +205,82 @@ describe('pallet shipping floor', () => {
 			id: dest.id
 		});
 	}, 60_000);
+
+	it('loads a dropped pallet bound for a trailer once, where it is set back down', () => {
+		const sim = pallet();
+		const { world } = sim.state;
+		const outbound = stationsOf(sim, 'outbound');
+		const toTrailer = () =>
+			rows(world.task).find(
+				(t) =>
+					t.kind === 'movePallet' &&
+					t.robotId !== null &&
+					outbound.some((d) => d.id === t.stationId) &&
+					get(world.pod, t.podId as number)?.carriedBy !== null
+			);
+		for (let i = 0; i < 72_000 && !toTrailer(); i++) sim.step();
+		const move = toTrailer();
+		expect(move).toBeTruthy();
+		const podId = move?.podId as number;
+		const order = rows(world.order).find((o) => o.palletId === podId);
+		expect(order?.status).toBe('staged');
+		sim.enqueue({ type: 'injectFault', fault: 'droppedPod', target: { kind: 'pod', id: podId } });
+		const loaded = () => sim.events.ofType('PalletLoaded').filter((e) => e.refs.some((r) => r.kind === 'pod' && r.id === podId));
+		for (let i = 0; i < 18_000 && loaded().length === 0; i++) {
+			sim.step();
+			// No task is left pointing at a pallet that is gone.
+			for (const t of rows(world.task)) if (t.kind === 'movePallet') expect(get(world.pod, t.podId as number)).toBeTruthy();
+		}
+		expect(loaded()).toHaveLength(1);
+		expect(get(world.pod, podId)).toBeUndefined();
+		expect(rows(world.task).some((t) => t.podId === podId)).toBe(false);
+		expect(loaded()[0]?.refs).toContainEqual({ kind: 'station', id: move?.stationId });
+		sim.step(1200);
+		expect(loaded()).toHaveLength(1);
+	}, 60_000);
+
+	it('loads every pallet standing at an outbound door in the same tick', () => {
+		const sim = pallet();
+		const { world } = sim.state;
+		const standing = () =>
+			rows(world.order).filter((o) => {
+				const pod = o.status === 'staged' && o.palletId != null ? get(world.pod, o.palletId) : undefined;
+				return pod && pod.carriedBy === null;
+			});
+		for (let i = 0; i < 72_000 && standing().length < 2; i++) sim.step();
+		const [a, b] = standing();
+		expect(a && b).toBeTruthy();
+		const dock = stationsOf(sim, 'outbound').find((d) =>
+			rows(world.trailer).some((t) => t.dockId === d.id && t.arriveTick <= sim.state.clock.tick)
+		);
+		expect(dock).toBeTruthy();
+		for (const o of [a, b]) {
+			const pod = get(world.pod, o?.palletId as number) as Pod;
+			const task = rows(world.task).find((t) => t.podId === pod.id);
+			if (task) remove(world.task, task.id);
+			pod.cell = { ...(dock as Station).cell };
+		}
+		const tasks = rows(world.task).length;
+		sim.step();
+		expect([get(world.order, a?.id as number)?.status, get(world.order, b?.id as number)?.status]).toEqual(['loaded', 'loaded']);
+		expect(get(world.pod, a?.palletId as number)).toBeUndefined();
+		expect(get(world.pod, b?.palletId as number)).toBeUndefined();
+		expect(rows(world.task).length).toBeLessThanOrEqual(tasks);
+	}, 60_000);
+
+	it('refuses a setting the floor does not use, and records nothing', () => {
+		const tote = createSim({ seed: 42, layout: presetLayout('small') });
+		tote.enqueue({ type: 'updateSettings', settings: { casesPerPallet: 40 } });
+		expect(() => tote.step()).toThrow(/casesPerPallet is not a setting for Tote goods-to-person/);
+		expect('casesPerPallet' in tote.state.settings).toBe(false);
+		expect(tote.state.commands).toHaveLength(0);
+		const sim = pallet();
+		sim.enqueue({ type: 'updateSettings', settings: { casesPerPallet: 40 } });
+		sim.step();
+		expect(sim.state.settings.casesPerPallet).toBe(40);
+		sim.enqueue({ type: 'updateSettings', settings: { slotsPerStation: 4 } });
+		expect(() => sim.step()).toThrow(/slotsPerStation is not a setting for Pallet shipping/);
+	});
 
 	it('pauses a depalletizer that is down, and refuses faults that do not fit', () => {
 		const sim = pallet();

@@ -37,13 +37,18 @@ export function applyCommand(state: SimState, events: EventLog, command: SimComm
 			clock.speed = command.speed;
 			break;
 		case 'updateSettings': {
+			// Each facility has its own settings: a key the run's facility doesn't use is refused, so it never enters the state.
+			const facility = facilityOf(state);
+			for (const key of Object.keys(command.settings))
+				if (!(facility.settingKeys as readonly string[]).includes(key))
+					throw new RangeError(`${key} is not a setting for ${facility.name}`);
 			// Check the merged result first (e.g. chargeTarget above chargeThreshold), so a bad change records nothing.
 			const next = { ...state.settings, ...cloneJson(command.settings) };
 			validateSettings(next, state.layout ? clock.tickMs : undefined);
 			Object.assign(state.settings, next);
 			const kin = kinematicsFrom(state.settings);
 			for (const robot of rows(world.robot)) robot.kin = { ...kin };
-			facilityOf(state).onSettings?.(state, command.settings);
+			facility.onSettings?.(state, command.settings);
 			break;
 		}
 		case 'injectFault': {
