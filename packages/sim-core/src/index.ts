@@ -58,7 +58,7 @@ export * from './tasks/allocator';
 export * from './tasks/spots';
 
 /** Version of the simulation engine, recorded in scenarios and replays. */
-export const ENGINE_VERSION = '0.7.0';
+export const ENGINE_VERSION = '0.8.0';
 
 /** Everything that defines a run at a given tick. Plain JSON: clone it, post it, save it. */
 export interface SimState {
