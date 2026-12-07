@@ -1,4 +1,5 @@
 import { matchingPreset, SCENARIO_PRESETS, type Scenario, scenarioPreset } from '@manufact/protocol';
+import { presetGroups } from '../facilities/presets';
 import { bridge } from '../state/bridge';
 import { simTarget } from '../state/socket';
 import { type CameraMode, useApp } from '../state/store';
@@ -169,10 +170,14 @@ export function ControlBar() {
 				Scenario{' '}
 				<select value={matched?.id ?? ''} onChange={(e) => loadPreset(e.target.value)}>
 					{!matched && <option value="">{scenario.name ? `${scenario.name} (changed)` : 'Custom'}</option>}
-					{SCENARIO_PRESETS.map((p) => (
-						<option key={p.id} value={p.id} title={p.description}>
-							{p.scenario.name}
-						</option>
+					{presetGroups(SCENARIO_PRESETS).map((g) => (
+						<optgroup key={g.kind} label={g.label}>
+							{g.presets.map((p) => (
+								<option key={p.id} value={p.id} title={p.description}>
+									{p.scenario.name}
+								</option>
+							))}
+						</optgroup>
 					))}
 				</select>
 			</label>

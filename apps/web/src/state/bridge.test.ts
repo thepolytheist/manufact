@@ -125,7 +125,7 @@ describe('Bridge', () => {
 			engineVersion: '0',
 			scenario: presetScenario('small'),
 			tickMs: 100,
-			world: { layout: { width: 1, depth: 1, cellSize: 1, cells: [], ways: [] }, stations: [], chargers: [], pods: [] }
+			world: { facility: 'toteG2P', layout: { width: 1, depth: 1, cellSize: 1, cells: [], ways: [] }, stations: [], chargers: [], pods: [] }
 		});
 		expect(useApp.getState().selection).toBeNull();
 		expect(sent).toEqual([{ run: 0, command: { type: 'select', ref: null } }]);
