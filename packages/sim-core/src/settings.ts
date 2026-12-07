@@ -92,6 +92,11 @@ export interface RuntimeSettings {
 	cycleCountMs: number;
 	/** How long the problem-solve desk takes per tote (sorting out a failed one, or merging a re-pick), ms. */
 	problemSolveMs: number;
+	/**
+	 * Shipped orders the sim keeps: past this, the oldest are forgotten at each sim-minute, so long
+	 * runs stay bounded. Running totals (metrics) still count every order.
+	 */
+	keepShippedOrders: number;
 }
 
 export interface SimSettings extends RuntimeSettings {
@@ -155,7 +160,8 @@ export const DEFAULT_SETTINGS: SimSettings = {
 	stationFaultsPerHour: 0,
 	mislabelRate: 0,
 	cycleCountMs: 60_000,
-	problemSolveMs: 90_000
+	problemSolveMs: 90_000,
+	keepShippedOrders: 20_000
 };
 
 /** Numeric settings checked by their own rule rather than a range. */
@@ -203,11 +209,17 @@ export const RUNTIME_RANGES: Record<NumericRuntime, { min: number; max: number; 
 	stationFaultsPerHour: { min: 0, max: 1000, minInclusive: true },
 	mislabelRate: { min: 0, max: 1, minInclusive: true },
 	cycleCountMs: { min: 0, max: 3_600_000, minInclusive: true },
-	problemSolveMs: { min: 0, max: 3_600_000, minInclusive: true }
+	problemSolveMs: { min: 0, max: 3_600_000, minInclusive: true },
+	keepShippedOrders: { min: 100, max: 1_000_000, minInclusive: true }
 };
 
 /** Numeric runtime settings that must be whole numbers. */
-const INTEGER_SETTINGS: ReadonlySet<string> = new Set<NumericRuntime>(['maxLinesPerOrder', 'slotsPerStation', 'maxGraspRetries']);
+const INTEGER_SETTINGS: ReadonlySet<string> = new Set<NumericRuntime>([
+	'maxLinesPerOrder',
+	'slotsPerStation',
+	'maxGraspRetries',
+	'keepShippedOrders'
+]);
 
 /** Allocator names `allocator` may take. The allocators themselves live in tasks/allocator.ts. */
 export const ALLOCATOR_NAMES: readonly string[] = ['greedy'];

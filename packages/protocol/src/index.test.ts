@@ -3,6 +3,7 @@ import {
 	encodeRobots,
 	isCommand,
 	isEntityRef,
+	isEnvelope,
 	isScenario,
 	isWorkerMessage,
 	presetScenario,
@@ -17,6 +18,19 @@ import {
 
 const SCENARIO: Scenario = { ...presetScenario('small'), settings: { robots: 12 } };
 
+describe('isEnvelope', () => {
+	it('takes a well-formed command stamped with a run number, and nothing else', () => {
+		expect(isEnvelope({ run: 0, command: { type: 'pause' } })).toBe(true);
+		expect(isEnvelope({ run: 3, command: { type: 'load', scenario: SCENARIO } })).toBe(true);
+		expect(isEnvelope({ type: 'pause' })).toBe(false);
+		expect(isEnvelope({ run: -1, command: { type: 'pause' } })).toBe(false);
+		expect(isEnvelope({ run: 1.5, command: { type: 'pause' } })).toBe(false);
+		expect(isEnvelope({ run: '1', command: { type: 'pause' } })).toBe(false);
+		expect(isEnvelope({ run: 1, command: { type: 'explode' } })).toBe(false);
+		expect(isEnvelope(null)).toBe(false);
+	});
+});
+
 describe('isCommand', () => {
 	it('accepts well-formed commands', () => {
 		expect(isCommand({ type: 'pause' })).toBe(true);
@@ -29,6 +43,9 @@ describe('isCommand', () => {
 		expect(isCommand({ type: 'overlays', paths: true, heat: false })).toBe(true);
 		expect(isCommand({ type: 'export', what: 'metrics' })).toBe(true);
 		expect(isCommand({ type: 'export', what: 'robots' })).toBe(false);
+		expect(isCommand({ type: 'seek', tick: 1200 })).toBe(true);
+		expect(isCommand({ type: 'seek', tick: -1 })).toBe(false);
+		expect(isCommand({ type: 'seek', tick: 1.5 })).toBe(false);
 	});
 
 	it('rejects malformed messages', () => {
@@ -89,7 +106,17 @@ describe('isWorkerMessage', () => {
 		const metrics = {};
 		const messages = [
 			{ type: 'ready', engineVersion: '0', scenario: SCENARIO, tickMs: 100, world: {} },
-			{ type: 'frame', tick: 1, paused: false, speed: 1, actualSpeed: 1, robots: new Float32Array(ROBOT_STRIDE) },
+			{
+				type: 'frame',
+				tick: 1,
+				paused: false,
+				speed: 1,
+				actualSpeed: 1,
+				head: 1,
+				replaying: false,
+				seekTarget: null,
+				robots: new Float32Array(ROBOT_STRIDE)
+			},
 			{
 				type: 'diff',
 				tick: 1,
@@ -103,7 +130,7 @@ describe('isWorkerMessage', () => {
 				droppedPods: []
 			},
 			{ type: 'scenario', scenario: SCENARIO },
-			{ type: 'export', what: 'orders', csv: 'id\r\n' },
+			{ type: 'export', what: 'orders', text: 'id\r\n' },
 			{ type: 'inspect', ref: { kind: 'robot', id: 1 }, view: null, timeline: [] },
 			{ type: 'overlay', paths: null, heat: new Uint16Array(4), horizonTicks: 300 },
 			{ type: 'error', message: 'boom' }
@@ -115,18 +142,34 @@ describe('isWorkerMessage', () => {
 		expect(isWorkerMessage({ type: 'nope' })).toBe(false);
 		expect(isWorkerMessage({ type: 'frame', tick: 1, robots: new Float32Array(3) })).toBe(false);
 		expect(isWorkerMessage({ type: 'frame', tick: 1, robots: [1, 2] })).toBe(false);
-		const frame = { type: 'frame', tick: 1, paused: false, speed: 1, actualSpeed: 1, robots: new Float32Array(ROBOT_STRIDE) };
+		const frame = {
+			type: 'frame',
+			tick: 1,
+			paused: false,
+			speed: 1,
+			actualSpeed: 1,
+			head: 1,
+			replaying: false,
+			seekTarget: null,
+			robots: new Float32Array(ROBOT_STRIDE)
+		};
 		expect(isWorkerMessage({ ...frame, paused: undefined })).toBe(false);
 		expect(isWorkerMessage({ ...frame, speed: '1' })).toBe(false);
 		expect(isWorkerMessage({ ...frame, actualSpeed: undefined })).toBe(false);
+		expect(isWorkerMessage({ ...frame, head: 1.5 })).toBe(false);
+		expect(isWorkerMessage({ ...frame, replaying: 'no' })).toBe(false);
+		expect(isWorkerMessage({ ...frame, seekTarget: 40 })).toBe(true);
+		expect(isWorkerMessage({ ...frame, seekTarget: -0.5 })).toBe(false);
 		expect(isWorkerMessage({ type: 'overlay', paths: [], heat: null })).toBe(false);
 		expect(isWorkerMessage({ type: 'error' })).toBe(false);
 		expect(isWorkerMessage({ type: 'error', message: 'x', fatal: 'yes' })).toBe(false);
 		expect(isWorkerMessage({ type: 'error', message: 'x', fatal: true })).toBe(true);
+		expect(isWorkerMessage({ type: 'notice', message: 'branched' })).toBe(true);
+		expect(isWorkerMessage({ type: 'notice' })).toBe(false);
 		expect(isWorkerMessage({ type: 'inspect', ref: null, timeline: [] })).toBe(false);
 		// A diff from before faults existed is missing its fault lists.
 		expect(isWorkerMessage({ type: 'diff', tick: 1, orders: [], stations: [], metrics: {} })).toBe(false);
-		expect(isWorkerMessage({ type: 'export', what: 'everything', csv: '' })).toBe(false);
+		expect(isWorkerMessage({ type: 'export', what: 'everything', text: '' })).toBe(false);
 		expect(isWorkerMessage({ type: 'scenario', scenario: { ...SCENARIO, seed: 0.5 } })).toBe(false);
 		expect(
 			isWorkerMessage({ type: 'diff', tick: 1, orders: [], stations: [], metrics: {}, faults: [], technicians: {}, droppedPods: [] })

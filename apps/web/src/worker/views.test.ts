@@ -1,11 +1,12 @@
 import { cellIndex, presetLayout } from '@manufact/layouts';
 import { readRobot, robotCount } from '@manufact/protocol';
-import { createSim, rows, type Sim, type Tote } from '@manufact/sim-core';
+import { createSim, get, insert, type Order, rows, type Sim, type Tote } from '@manufact/sim-core';
 import { describe, expect, it } from 'vitest';
 import {
 	droppedPods,
 	entityView,
 	faultFields,
+	fullDiffOrders,
 	orderView,
 	pathSegments,
 	recentTimeline,
@@ -78,6 +79,31 @@ describe('orders', () => {
 		expect(ids).toEqual([...new Set(ids)].sort((a, b) => a - b));
 		expect(ids.length).toBe(rows(SIM.state.world.order).length);
 		expect(touchedOrders([])).toEqual([]);
+	});
+});
+
+describe('fullDiffOrders', () => {
+	/** A state holding `open` orders not yet shipped and `shipped` shipped ones, in the order given. */
+	function withOrders(plan: ('open' | 'shipped')[]) {
+		const state = structuredClone(createSim({ seed: 1 }).state);
+		const template = rows(SIM.state.world.order)[0] as Order;
+		for (const kind of plan) insert(state.world.order, { ...template, status: kind === 'open' ? 'picking' : 'shipped' });
+		return state;
+	}
+
+	it('keeps every open order, and the newest shipped ones that fit', () => {
+		const busy = withOrders([...Array<'open'>(60).fill('open'), ...Array<'shipped'>(10).fill('shipped')]);
+		expect(fullDiffOrders(busy, 50)).toEqual(
+			rows(busy.world.order)
+				.filter((o) => o.status !== 'shipped')
+				.map((o) => o.id)
+		);
+		const quiet = withOrders([...Array<'shipped'>(60).fill('shipped'), ...Array<'open'>(10).fill('open')]);
+		const ids = fullDiffOrders(quiet, 50);
+		expect(ids).toHaveLength(50);
+		// The 40 newest shipped (ids 21–60), then the 10 open ones.
+		expect(ids[0]).toBe(21);
+		expect(ids.filter((id) => get(quiet.world.order, id)?.status !== 'shipped')).toHaveLength(10);
 	});
 });
 

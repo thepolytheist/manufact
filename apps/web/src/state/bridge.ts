@@ -3,9 +3,9 @@
  * store, and keeps the last two pose frames for the 3D view to interpolate between. Frames stay
  * out of React: the scene reads `frames` every animation frame.
  */
-import { type Command, type ExportKind, isWorkerMessage, type WorkerMessage } from '@manufact/protocol';
+import { type Command, type Envelope, type ExportKind, isWorkerMessage, type WorkerMessage } from '@manufact/protocol';
 import type { EntityRef } from '@manufact/sim-core';
-import { csvFileName, downloadText } from '../ui/files';
+import { downloadText, exportFileName } from '../ui/files';
 import { dispatch, useApp } from './store';
 
 export interface FrameSlot {
@@ -32,6 +32,8 @@ export class Bridge {
 	/** The two newest frames; the scene draws between them. */
 	readonly frames: { prev: FrameSlot | null; curr: FrameSlot | null } = { prev: null, curr: null };
 	private lastClock = Number.NEGATIVE_INFINITY;
+	/** The run commands are meant for: each load starts the next one. */
+	private run = 0;
 
 	constructor(
 		private readonly worker: WorkerLike,
@@ -51,8 +53,29 @@ export class Bridge {
 		worker.onmessageerror = () => dispatch({ type: 'error', message: 'a message from the simulation worker could not be read' });
 	}
 
+	/**
+	 * Sends a command stamped with the run it is meant for. A load starts a new run, so anything sent
+	 * for the old one and still in flight is dropped by the worker instead of landing in the new run.
+	 */
 	send(command: Command): void {
-		this.worker.postMessage(command);
+		if (command.type === 'load' || command.type === 'loadReplay') this.run++;
+		const envelope: Envelope = { run: this.run, command };
+		this.worker.postMessage(envelope);
+	}
+
+	/** The run commands go to now. An import notes it before it waits for a file; see `loadIfStill`. */
+	get currentRun(): number {
+		return this.run;
+	}
+
+	/**
+	 * Sends a load, unless another load went out since `run` was noted: a file that took long to read
+	 * mustn't replace a run the user started after picking it. Returns whether it was sent.
+	 */
+	loadIfStill(run: number, command: Extract<Command, { type: 'load' | 'loadReplay' }>): boolean {
+		if (this.run !== run) return false;
+		this.send(command);
+		return true;
 	}
 
 	select(ref: EntityRef | null): void {
@@ -61,8 +84,8 @@ export class Bridge {
 		this.send({ type: 'select', ref });
 	}
 
-	/** Asks the worker for a CSV of the run; it arrives as an `export` message and is saved as a file. */
-	exportCsv(what: ExportKind): void {
+	/** Asks the worker for a file of the run (a CSV or a replay); it arrives as an `export` message and is saved. */
+	exportFile(what: ExportKind): void {
 		this.send({ type: 'export', what });
 	}
 
@@ -82,14 +105,20 @@ export class Bridge {
 			this.frames.prev = this.frames.curr;
 			this.frames.curr = { robots: message.robots, tick: message.tick, at };
 			const clock = useApp.getState().clock;
-			// Throttle clock renders, but never sit on a pause or speed change.
-			if (at - this.lastClock < CLOCK_EVERY_MS && clock.paused === message.paused && clock.speed === message.speed) return;
+			// Throttle clock renders, but never sit on a pause, speed or replay change.
+			const same =
+				clock.paused === message.paused &&
+				clock.speed === message.speed &&
+				clock.replaying === message.replaying &&
+				clock.seekTarget === message.seekTarget;
+			if (at - this.lastClock < CLOCK_EVERY_MS && same) return;
 			this.lastClock = at;
 		}
 		if (message.type === 'export') {
 			const { scenario } = useApp.getState();
-			const name = scenario ? csvFileName(scenario, message.what) : `manufact-${message.what}.csv`;
-			this.save(name, message.csv, 'text/csv;charset=utf-8');
+			const replay = message.what === 'replay';
+			const name = scenario ? exportFileName(scenario, message.what) : `manufact-${message.what}.${replay ? 'json' : 'csv'}`;
+			this.save(name, message.text, replay ? 'application/json' : 'text/csv;charset=utf-8');
 		}
 		if (message.type === 'ready') {
 			this.frames.prev = null;

@@ -127,3 +127,69 @@ test('the metrics dashboard charts the run and exports it as CSV', async ({ page
 	expect(text.split('\r\n').length).toBeGreaterThan(2);
 	expect(errors).toEqual([]);
 });
+
+test('the replay scrubber goes back in the run, and Live returns to the head', async ({ page }) => {
+	const errors: string[] = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	await page.goto('/?e2e=1&speed=50');
+	const clock = page.getByTestId('clock');
+	// At 50× the run passes three sim-minutes in about 3.6 s. Past two minutes, so a seek to two
+	// minutes lands behind the head, however the pause falls.
+	await expect(clock).toHaveText(/00:0[3-9]:\d\d$/, { timeout: 15_000 });
+	await page.getByRole('button', { name: 'Pause' }).click();
+	// Read the head once the pause has landed, or it is still moving.
+	await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+	const scrubber = page.getByTestId('scrubber');
+	const head = Number(await scrubber.getAttribute('max'));
+	expect(head).toBeGreaterThan(1200);
+	// Home goes to the start, then the arrow key a sim-minute on.
+	await scrubber.focus();
+	await page.keyboard.press('Home');
+	await expect(clock).toHaveText(/00:00:00$/);
+	await page.keyboard.press('ArrowRight');
+	await expect(clock).toHaveText(/00:01:00$/);
+	// Keys pressed before a seek lands move on from its target, not from where the run was.
+	await page.keyboard.press('Home');
+	await page.keyboard.press('ArrowRight');
+	await page.keyboard.press('ArrowRight');
+	await expect(clock).toHaveText(/00:02:00$/);
+	await expect(page.getByText('Replay · a change here branches the run')).toBeVisible();
+	// The recording keeps its length while replaying.
+	expect(Number(await scrubber.getAttribute('max'))).toBe(head);
+	await page.getByRole('button', { name: 'Live ⏭' }).click();
+	// The banner hides while seeking too: wait for the seek to land, then check the clock reached the head.
+	await expect(page.getByText(/^Seeking to /)).toBeHidden();
+	await expect(page.getByText('Replay · a change here branches the run')).toBeHidden();
+	const seconds = Math.floor(head / 10);
+	const hms = [seconds / 3600, (seconds / 60) % 60, seconds % 60].map((n) => String(Math.floor(n)).padStart(2, '0')).join(':');
+	await expect(clock).toHaveText(new RegExp(`${hms}$`));
+	expect(Number(await scrubber.inputValue())).toBe(head);
+	expect(errors).toEqual([]);
+});
+
+test('a run exports as a replay that imports back, replays and is verified', async ({ page }) => {
+	const errors: string[] = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	await page.goto('/?e2e=1&speed=50');
+	const clock = page.getByTestId('clock');
+	await expect(clock).toHaveText(/00:0[1-9]:\d\d$/, { timeout: 15_000 });
+	await page.getByRole('button', { name: 'Settings' }).click();
+	const panel = page.getByTestId('settings');
+	const [download] = await Promise.all([page.waitForEvent('download'), panel.getByRole('button', { name: 'Export replay' }).click()]);
+	expect(download.suggestedFilename()).toBe('manufact-small-seed42-replay.json');
+	const file = await download.path();
+
+	// Importing it starts the recorded run again from the start, replaying, and checks it as it goes.
+	await panel.getByTestId('import-replay').setInputFiles(file);
+	await expect(page.getByText('Replay · a change here branches the run')).toBeVisible();
+	await expect(page.getByText(/Replay verified: all \d+ checkpoints match the recording\./)).toBeVisible({ timeout: 20_000 });
+	await expect(page.getByText(/diverged/)).toHaveCount(0);
+
+	// A replay from another engine is refused, and the run carries on.
+	const other = JSON.stringify({ format: 'manufact-replay', engine: '0.0.1' });
+	await panel.getByTestId('import-replay').setInputFiles({ name: 'old.json', mimeType: 'application/json', buffer: Buffer.from(other) });
+	await expect(
+		page.getByText(/Can't import old\.json: made with engine 0\.0\.1; this is .*; replays only reproduce on the same engine/)
+	).toBeVisible();
+	expect(errors).toEqual([]);
+});

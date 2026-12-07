@@ -28,6 +28,12 @@ export interface ClockView {
 	paused: boolean;
 	speed: number;
 	actualSpeed: number;
+	/** The furthest tick recorded on this branch; the scrubber's end. */
+	head: number;
+	/** Behind the head, replaying the recording (a change here branches the run). */
+	replaying: boolean;
+	/** Where a seek in progress is heading, or null. */
+	seekTarget: number | null;
 }
 
 export interface AppState {
@@ -69,8 +75,8 @@ export interface AppState {
 const MAX_ERRORS = 5;
 /**
  * Orders the page keeps. Past this, the oldest shipped orders are dropped, so a long run doesn't
- * grow the page without bound; open orders are always kept. The worker still has every order,
- * and the orders CSV exports them all.
+ * grow the page without bound; open orders are always kept. The worker keeps more (see the
+ * `keepShippedOrders` setting), and the orders CSV exports what it keeps.
  */
 export const MAX_ORDERS = 5000;
 
@@ -93,7 +99,7 @@ export function initialState(): AppState {
 		scenario: null,
 		settingsOpen: false,
 		metricsOpen: false,
-		clock: { tick: 0, paused: false, speed: 1, actualSpeed: 0 },
+		clock: { tick: 0, paused: false, speed: 1, actualSpeed: 0, head: 0, replaying: false, seekTarget: null },
 		orders: new Map(),
 		counts: zeroCounts(),
 		series: [],
@@ -122,7 +128,7 @@ export function reduce(state: AppState, message: WorkerMessage): Partial<AppStat
 			return {
 				ready: message,
 				scenario: message.scenario,
-				clock: { tick: 0, paused: false, speed: message.scenario.speed, actualSpeed: 0 },
+				clock: { tick: 0, paused: false, speed: message.scenario.speed, actualSpeed: 0, head: 0, replaying: false, seekTarget: null },
 				orders: new Map(),
 				counts: zeroCounts(),
 				series: [],
@@ -142,7 +148,17 @@ export function reduce(state: AppState, message: WorkerMessage): Partial<AppStat
 		case 'scenario':
 			return { scenario: message.scenario };
 		case 'frame':
-			return { clock: { tick: message.tick, paused: message.paused, speed: message.speed, actualSpeed: message.actualSpeed } };
+			return {
+				clock: {
+					tick: message.tick,
+					paused: message.paused,
+					speed: message.speed,
+					actualSpeed: message.actualSpeed,
+					head: message.head,
+					replaying: message.replaying,
+					seekTarget: message.seekTarget
+				}
+			};
 		case 'diff': {
 			const update: Partial<AppState> = {
 				stations: message.stations,
@@ -150,21 +166,28 @@ export function reduce(state: AppState, message: WorkerMessage): Partial<AppStat
 				technicians: message.technicians,
 				droppedPods: message.droppedPods
 			};
-			if (message.faults.length > 0) {
-				const faults = new Map(state.faults);
+			// A full diff (after a seek) replaces what the page holds: orders and faults from the old
+			// position may not exist yet at the new one.
+			const full = message.full === true;
+			if (full || message.faults.length > 0) {
+				const faults = new Map(full ? [] : state.faults);
 				for (const f of message.faults) faults.set(f.id, f);
 				update.faults = faults;
 			}
-			if (message.orders.length > 0) {
-				const orders = new Map(state.orders);
+			if (full || message.orders.length > 0) {
+				const orders = new Map(full ? [] : state.orders);
 				for (const order of message.orders) orders.set(order.id, order);
 				capOrders(orders);
 				update.orders = orders;
 			}
 			update.counts = message.orderCounts;
-			if (message.samples.length > 0) {
-				const series = [...state.series, ...message.samples];
+			if (full || message.samples.length > 0) {
+				const series = [...(full ? [] : state.series), ...message.samples];
 				update.series = series.length > MAX_SERIES ? series.slice(-MAX_SERIES) : series;
+			}
+			if (full) {
+				// What is selected may not exist at the new position; its next view says so.
+				update.inspect = null;
 			}
 			return update;
 		}
@@ -174,6 +197,8 @@ export function reduce(state: AppState, message: WorkerMessage): Partial<AppStat
 		case 'export':
 			// The bridge saves the file; nothing to keep.
 			return {};
+		case 'notice':
+			return { notice: message.message };
 		case 'overlay':
 			return { overlay: message.paths === null && message.heat === null ? null : message };
 		case 'error':

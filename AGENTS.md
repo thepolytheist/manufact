@@ -26,9 +26,14 @@ pnpm build            # production build of apps/web
 pnpm headless --preset small --hours 1 --seed 42   # run the sim without a browser
 pnpm headless --preset large --robots 200 --orders-per-hour 1000 --hours 0.5   # the large-floor benchmark
 pnpm headless --scenario my-scenario.json --hours 1   # run a scenario file exported from the app
+pnpm headless --replay my-replay.json                # play a replay file from the app; exits 1 if its hashes don't match
 pnpm verify           # everything CI runs: typecheck, lint, test, build, ELI5 check, agent-ready grade
 pnpm e2e              # build, then the Playwright smoke test in Chromium (CI runs it as its own job)
 ```
+
+Relative paths given to `pnpm headless` are taken from the directory you ran pnpm in. A replay run
+cut short with `--ticks` or `--hours` still exits 0; check `verified.complete` in its summary for a
+full verification.
 
 Run a single package's tests with `pnpm vitest run packages/sim-core`.
 

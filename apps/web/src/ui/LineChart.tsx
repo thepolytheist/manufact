@@ -39,9 +39,9 @@ const M = { top: 6, right: 8, bottom: 18, left: 34 };
 export function LineChart(props: Props) {
 	const { title, unit, series, band, xDomain, format, tickMs, width, height } = props;
 	const [hover, setHover] = useState<number | null>(null);
-	// One set of indexes for every line and the band, so they stay paired at the same x: chosen by
-	// the band's top when there is one, else by the first line.
-	const keep = downsampleIndexes(band?.upper ?? series[0]?.points ?? []);
+	// One set of indexes for every line and the band, so they stay paired at the same x, holding
+	// each one's own peaks.
+	const keep = downsampleIndexes([...series.map((s) => s.points), ...(band ? [band.upper] : [])]);
 	const thin = (points: readonly Point[]) => keep.flatMap((i) => (points[i] ? [points[i] as Point] : []));
 	const lines = series.map((s) => ({ ...s, all: s.points, points: thin(s.points) }));
 	const upper = band ? thin(band.upper) : null;
@@ -52,7 +52,8 @@ export function LineChart(props: Props) {
 	const xTicks = niceTicks(xDomain[0], xDomain[1], 4).filter((t) => t >= xDomain[0]);
 	const yTicks = niceTicks(y0, y1, 3).filter((t) => !props.integer || Number.isInteger(t));
 	const empty = series.every((s) => s.points.every((p) => p[1] === null));
-	const base = lines[0]?.points ?? [];
+	// Hover snaps to the nearest minute of the full data, so points the thinning left out can be read too.
+	const base = series[0]?.points ?? [];
 	const at = hover === null ? -1 : nearest(base, hover);
 	const hx = at < 0 ? null : (base[at] as Point)[0];
 

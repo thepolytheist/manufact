@@ -91,7 +91,45 @@ describe('EventLog', () => {
 		const copy = EventLog.fromJSON(JSON.parse(JSON.stringify(log)));
 		expect(copy.toJSON()).toEqual(log.toJSON());
 		expect(copy.timeline(robot)).toEqual(log.timeline(robot));
-		expect(() => EventLog.fromJSON([{ ...log.toJSON()[1]! }])).toThrow();
+		// A log may start past seq 0 (older events forgotten), but it must have no gaps.
+		const tail = EventLog.fromJSON(log.toJSON().slice(1));
+		expect(tail.firstSeq).toBe(1);
+		expect(tail.length).toBe(log.length);
+		expect(() => EventLog.fromJSON([log.toJSON()[0]!, log.toJSON()[2]!])).toThrow(/contiguous/);
+	});
+
+	it('keeps only the newest events when asked, with absolute seqs', () => {
+		const log = new EventLog({ retain: 100 });
+		for (let i = 0; i < 1000; i++) log.emit(i, 'OrderCreated', [{ kind: 'order', id: i % 10 }], { lines: 1, priority: 0 });
+		expect(log.length).toBe(1000);
+		expect(log.length - log.firstSeq).toBeLessThanOrEqual(125);
+		expect(log.length - log.firstSeq).toBeGreaterThanOrEqual(100);
+		const held = log.since(0);
+		expect(held[0]?.seq).toBe(log.firstSeq);
+		expect(held.at(-1)?.seq).toBe(999);
+		expect(log.since(990).map((e) => e.seq)).toEqual([990, 991, 992, 993, 994, 995, 996, 997, 998, 999]);
+		// Timelines answer from what is held: order 3 appears every tenth event.
+		const timeline = log.timeline({ kind: 'order', id: 3 });
+		expect(timeline.every((e) => e.seq >= log.firstSeq && e.seq % 10 === 3)).toBe(true);
+		expect(timeline.at(-1)?.seq).toBe(993);
+		expect(log.timeline({ kind: 'order', id: 3 }, 2).map((e) => e.seq)).toEqual([983, 993]);
+		expect(() => new EventLog({ retain: 0 })).toThrow(RangeError);
+	});
+
+	it('takes only a whole number of events to keep', () => {
+		expect(() => new EventLog({ retain: 1.5 })).toThrow(RangeError);
+		expect(() => new EventLog({ retain: Number.NaN })).toThrow(RangeError);
+		expect(new EventLog({ retain: 1 }).length).toBe(0);
+		expect(new EventLog({ retain: Number.POSITIVE_INFINITY }).length).toBe(0);
+	});
+
+	it('loads a contiguous history longer than it keeps', () => {
+		const source = new EventLog();
+		for (let i = 0; i < 127; i++) source.emit(i, 'OrderCreated', [{ kind: 'order', id: i }], { lines: 1, priority: 0 });
+		const log = EventLog.fromJSON(source.toJSON(), { retain: 100 });
+		expect(log.length).toBe(127);
+		expect(log.since(0).at(-1)?.seq).toBe(126);
+		expect(log.length - log.firstSeq).toBeLessThanOrEqual(125);
 	});
 });
 

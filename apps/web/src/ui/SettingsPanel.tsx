@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS, type Picker } from '@manufact/sim-core';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { bridge } from '../state/bridge';
 import { dispatch, useApp } from '../state/store';
-import { downloadText, readScenarioFile, scenarioFile } from './files';
+import { downloadText, readFileText, readReplayFile, readScenarioFile, scenarioFile, startImport } from './files';
 import {
 	changes,
 	FIELDS,
@@ -102,6 +102,7 @@ function SettingsForm({ current }: { current: Scenario }) {
 					</button>
 				</div>
 				<ScenarioFiles current={current} />
+				<ReplayFiles />
 			</div>
 			{diff.restart.length > 0 && (
 				<p className="muted" data-testid="needs-restart">
@@ -231,6 +232,11 @@ function FieldRow(props: {
 	);
 }
 
+/** Another run, or another import, started while an imported file was being read: the newer choice wins. */
+function staleImport(name: string): string {
+	return `Ignored ${name}: another run or import started while it was being read.`;
+}
+
 /**
  * Export the running scenario as a file, or import one and restart with it. The export holds the
  * settings as they stand now, so its run starts with any changes applied along the way.
@@ -242,13 +248,23 @@ function ScenarioFiles({ current }: { current: Scenario }) {
 		downloadText(filename, text, 'application/json');
 	};
 	const importFile = async (file: File) => {
-		const read = readScenarioFile(await file.text(), file.name);
+		const newest = startImport();
+		const run = bridge().currentRun;
+		const text = await readFileText(file);
+		if (!text.ok) {
+			dispatch({ type: 'error', message: text.message });
+			return;
+		}
+		const read = readScenarioFile(text.text, file.name);
 		if (!read.ok) {
 			dispatch({ type: 'error', message: read.message });
 			return;
 		}
+		if (!newest() || !bridge().loadIfStill(run, { type: 'load', scenario: read.scenario })) {
+			dispatch({ type: 'error', message: staleImport(file.name) });
+			return;
+		}
 		useApp.setState({ notice: read.notice });
-		bridge().send({ type: 'load', scenario: read.scenario });
 	};
 	return (
 		<div className="settings-actions">
@@ -264,6 +280,56 @@ function ScenarioFiles({ current }: { current: Scenario }) {
 				accept=".json,application/json"
 				hidden
 				data-testid="import-scenario"
+				onChange={(e) => {
+					const file = e.target.files?.[0];
+					e.target.value = '';
+					if (file) void importFile(file);
+				}}
+			/>
+		</div>
+	);
+}
+
+/**
+ * Export the run recorded so far as a replay file, or import one and play it from its start. A
+ * replay reproduces the run tick for tick; its checkpoints are verified as it plays.
+ */
+function ReplayFiles() {
+	const input = useRef<HTMLInputElement>(null);
+	const importFile = async (file: File) => {
+		const newest = startImport();
+		const run = bridge().currentRun;
+		const text = await readFileText(file);
+		if (!text.ok) {
+			dispatch({ type: 'error', message: text.message });
+			return;
+		}
+		const read = readReplayFile(text.text, file.name);
+		if (!read.ok) {
+			dispatch({ type: 'error', message: read.message });
+			return;
+		}
+		if (!newest() || !bridge().loadIfStill(run, { type: 'loadReplay', replay: read.replay }))
+			dispatch({ type: 'error', message: staleImport(file.name) });
+	};
+	return (
+		<div className="settings-actions">
+			<button
+				type="button"
+				onClick={() => bridge().exportFile('replay')}
+				title="Save the run so far, every change included, to play back exactly"
+			>
+				Export replay
+			</button>
+			<button type="button" onClick={() => input.current?.click()} title="Load a replay file and play it from its start">
+				Import replay…
+			</button>
+			<input
+				ref={input}
+				type="file"
+				accept=".json,application/json"
+				hidden
+				data-testid="import-replay"
 				onChange={(e) => {
 					const file = e.target.files?.[0];
 					e.target.value = '';

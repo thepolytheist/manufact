@@ -59,10 +59,10 @@ export function Dashboard() {
 						</button>
 					))}
 				</fieldset>
-				<button type="button" onClick={() => bridge().exportCsv('metrics')} title="Every minute's totals and rates, as CSV">
+				<button type="button" onClick={() => bridge().exportFile('metrics')} title="Every minute's totals and rates, as CSV">
 					Metrics CSV
 				</button>
-				<button type="button" onClick={() => bridge().exportCsv('orders')} title="Every order in the run, as CSV">
+				<button type="button" onClick={() => bridge().exportFile('orders')} title="Every order in the run, as CSV">
 					Orders CSV
 				</button>
 				<button type="button" aria-label="Close" onClick={() => useApp.setState({ metricsOpen: false })}>

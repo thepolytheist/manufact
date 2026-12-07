@@ -21,6 +21,9 @@ const frame = (tick: number, paused = false) => ({
 	paused,
 	speed: 1,
 	actualSpeed: 1,
+	head: 0,
+	replaying: false,
+	seekTarget: null,
 	robots: new Float32Array(ROBOT_STRIDE)
 });
 
@@ -62,10 +65,38 @@ describe('Bridge', () => {
 		bridge.select({ kind: 'pod', id: 3 });
 		bridge.setOverlays({ paths: true, heat: false });
 		expect(sent).toEqual([
-			{ type: 'select', ref: { kind: 'pod', id: 3 } },
-			{ type: 'overlays', paths: true, heat: false }
+			{ run: 0, command: { type: 'select', ref: { kind: 'pod', id: 3 } } },
+			{ run: 0, command: { type: 'overlays', paths: true, heat: false } }
 		]);
 		expect(useApp.getState()).toMatchObject({ selection: { kind: 'pod', id: 3 }, overlays: { paths: true, heat: false } });
+	});
+
+	it('stamps every command with its run, and each load starts the next run', () => {
+		const { worker, sent } = fakeWorker();
+		const bridge = new Bridge(worker);
+		bridge.send({ type: 'load', scenario: presetScenario('small') });
+		bridge.send({ type: 'pause' });
+		bridge.send({ type: 'load', scenario: presetScenario('medium') });
+		bridge.send({ type: 'resume' });
+		expect((sent as { run: number; command: { type: string } }[]).map((e) => [e.run, e.command.type])).toEqual([
+			[1, 'load'],
+			[1, 'pause'],
+			[2, 'load'],
+			[2, 'resume']
+		]);
+	});
+
+	it("drops an import's load when another load went out while its file was being read", () => {
+		const { worker, sent } = fakeWorker();
+		const bridge = new Bridge(worker);
+		const slow = bridge.currentRun;
+		// While the slow file is read, the user picks another scenario, and a second import starts.
+		bridge.send({ type: 'load', scenario: presetScenario('medium') });
+		const quick = bridge.currentRun;
+		expect(bridge.loadIfStill(quick, { type: 'load', scenario: presetScenario('large') })).toBe(true);
+		expect(bridge.loadIfStill(slow, { type: 'load', scenario: presetScenario('small') })).toBe(false);
+		expect((sent as { run: number; command: { type: string } }[]).map((e) => e.run)).toEqual([1, 2]);
+		expect(bridge.currentRun).toBe(2);
 	});
 
 	it('reports a malformed message instead of applying it', () => {
@@ -97,7 +128,7 @@ describe('Bridge', () => {
 			world: { layout: { width: 1, depth: 1, cellSize: 1, cells: [], ways: [] }, stations: [], chargers: [], pods: [] }
 		});
 		expect(useApp.getState().selection).toBeNull();
-		expect(sent).toEqual([{ type: 'select', ref: null }]);
+		expect(sent).toEqual([{ run: 0, command: { type: 'select', ref: null } }]);
 	});
 
 	it('saves an exported CSV under a name from the running scenario', () => {
@@ -109,7 +140,25 @@ describe('Bridge', () => {
 			(...file) => saved.push(file)
 		);
 		useApp.setState({ scenario: { ...presetScenario('small'), seed: 9 } });
-		emit({ type: 'export', what: 'orders', csv: 'order_id\r\n' });
+		emit({ type: 'export', what: 'orders', text: 'order_id\r\n' });
 		expect(saved).toEqual([['manufact-small-seed9-orders.csv', 'order_id\r\n', 'text/csv;charset=utf-8']]);
+	});
+
+	it('saves an exported replay as JSON, and starts a new run for an imported one', () => {
+		const { worker, sent, emit } = fakeWorker();
+		const saved: [string, string, string][] = [];
+		const bridge = new Bridge(
+			worker,
+			() => 0,
+			(...file) => saved.push(file)
+		);
+		useApp.setState({ scenario: { ...presetScenario('small'), seed: 9 } });
+		emit({ type: 'export', what: 'replay', text: '{}\n' });
+		expect(saved).toEqual([['manufact-small-seed9-replay.json', '{}\n', 'application/json']]);
+		bridge.send({ type: 'pause' });
+		bridge.send({ type: 'loadReplay', replay: {} as never });
+		bridge.send({ type: 'pause' });
+		const runs = (sent as { run: number }[]).map((e) => e.run).slice(-3);
+		expect(runs).toEqual([runs[0], (runs[0] as number) + 1, (runs[0] as number) + 1]);
 	});
 });

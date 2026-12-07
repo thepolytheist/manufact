@@ -165,3 +165,30 @@ describe('metrics series', () => {
 		expect(series.at(-1)?.minute).toBe(1);
 	});
 });
+
+describe('forgetting shipped orders', () => {
+	it('keeps only the newest shipped orders, and still counts every one', { timeout: 60_000 }, () => {
+		const sim = createSim({ seed: 4, layout: presetLayout('small'), settings: { ordersPerHour: 600, keepShippedOrders: 100 } });
+		let most = 0;
+		for (let minute = 0; minute < 60; minute++) {
+			sim.step(600);
+			most = Math.max(most, rows(sim.state.world.order).filter((o) => o.status === 'shipped').length);
+		}
+		const shippedEvents = sim.events.ofType('OrderShipped');
+		expect(shippedEvents.length).toBeGreaterThan(110);
+		expect(most).toBeLessThanOrEqual(100 + 30);
+		const held = rows(sim.state.world.order);
+		const keptShipped = held.filter((o) => o.status === 'shipped');
+		// After the last minute boundary, at most the limit are left.
+		expect(keptShipped.length).toBeLessThanOrEqual(100);
+		// The forgotten ones are the oldest: every one shipped no later than any kept order.
+		const kept = new Set(held.map((o) => o.id));
+		const forgotten = shippedEvents.filter((e) => !kept.has(e.refs[0]?.id as number));
+		expect(forgotten.length).toBeGreaterThan(0);
+		const keptEvents = shippedEvents.filter((e) => kept.has(e.refs[0]?.id as number));
+		expect(Math.max(...forgotten.map((e) => e.seq))).toBeLessThan(Math.min(...keptEvents.map((e) => e.seq)));
+		// Open orders are never forgotten, and the totals still count every shipped order.
+		expect(held.length).toBe(sim.state.metrics.ordersCreated - forgotten.length);
+		expect(sim.state.metrics.ordersShipped).toBe(shippedEvents.length);
+	});
+});

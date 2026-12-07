@@ -1,9 +1,10 @@
-<!-- eli5:generated commit=ad0c9b8 -->
+<!-- eli5:generated commit=22d9b54 -->
 # apps/web
 
 The browser app: it runs the simulation in a Web Worker and draws the warehouse in 3D, with
 controls for the clock, panels to inspect anything you click, an orders table, a faults panel,
-overlays, a settings panel with scenario files, and a metrics dashboard with CSV export.
+overlays, a settings panel with scenario files, a metrics dashboard with CSV export, and a
+replay scrubber with replay files.
 
 ## Where it fits
 
@@ -17,15 +18,17 @@ overlays, a settings panel with scenario files, and a metrics dashboard with CSV
 
 ## What's inside
 
-- `worker/`: the simulation side. `runner.ts` is the loop without the worker: it owns the
-  `Sim`, paces it against wall time, applies commands, and posts messages on their own
-  cadences. `views.ts` turns sim state into the plain views the page shows (orders, stations,
+- [`worker/`](src/worker/ELI5.md): the simulation side. `runner.ts` is the loop without the
+  worker: it owns the `Sim`, paces it against wall time, applies commands, and posts messages
+  on their own cadences. `recorder.ts` records the run (commands, snapshots, checkpoint
+  hashes) so the runner can seek back, branch, export a replay and verify an imported one. `views.ts` turns sim state into the plain views the page shows (orders, stations,
   faults, technicians, dropped pods, one entity with its faults, inject menu and timeline, path
   and heat overlays, counts of orders per status). `csv.ts` builds the metrics and
   orders CSV files from the sim state. `sim.worker.ts` is the thin shell
   that wires the runner to `postMessage` and a timer.
 - `state/`: the page side of the channel. `bridge.ts` starts the worker, sends commands and
-  keeps the two newest pose frames; it saves CSV exports as downloads. `store.ts` is a Zustand
+  keeps the two newest pose frames; it stamps each command with the run it is for, and saves
+  CSV and replay exports as downloads. `store.ts` is a Zustand
   store (orders, counts per status, stations, faults, technicians, dropped pods, metrics and
   their per-minute samples, the current scenario, the selection and its inspector view,
   overlays, which panels are open); `reduce` turns each worker message into store changes.
@@ -51,25 +54,33 @@ overlays, a settings panel with scenario files, and a metrics dashboard with CSV
   names, writes and reads the files. `Dashboard` shows headline tiles and five `LineChart`s
   (hand-rolled SVG with a hover readout) over the last hour, four hours or the whole run;
   `charts.ts` holds their pure maths (scales, ticks, paths, downsampling, rates per hour).
-  `scenario.ts` reads and writes the scenario in the URL.
+  `scenario.ts` reads and writes the scenario in the URL. `Timeline` is the replay scrubber
+  under the control bar (`scrub.ts` moves it by keyboard), with a Replay tag and a Live button
+  while behind the head; the settings panel also exports and imports replay files.
 
 ## Bridges
 
 **Page ↔ worker (`packages/protocol`):** the page sends `Command`s: sim commands (pause,
 resume, speed, settings, inject and resolve faults), which the sim records so replays repeat them, and runner commands
-(`load`, `step`, `select`, `overlays`, `export`), which only steer the loop. The worker answers:
+(`load`, `loadReplay`, `step`, `seek`, `select`, `overlays`, `export`), which only steer the
+loop. Each goes in an `Envelope` with its run number; the worker drops one for an older run.
+The worker answers:
 
 - `ready` after each load: the layout, the scenario and the fixed entities.
 - `scenario` when an applied settings or speed change alters the run's current scenario, so
   the settings panel, the URL and an export match what is running.
-- `frame` about 30 times a second: the clock plus one `Float32Array` with `ROBOT_STRIDE`
+- `frame` about 30 times a second: the clock (with the recording's head, whether it is
+  replaying, and any seek under way) plus one `Float32Array` with `ROBOT_STRIDE`
   numbers per robot (id, x, z, heading, lift, state code, battery, carried pod). It is sent as
   a transferable buffer, and the scene reads it straight into instance matrices.
 - `diff` about 4 times a second: orders changed since the last one (found from new events),
   every open fault and those just resolved, station views (a pack station or the problem-solve
   desk counts the totes it holds), technicians, dropped pods, the metrics summary, order
-  counts per status and the per-minute metric samples added since the last diff.
-- `export` in answer to an `export` command: the metrics or orders CSV as text.
+  counts per status and the per-minute metric samples added since the last diff. After a seek
+  one diff is `full`: the store replaces its orders, faults and samples instead of merging.
+- `export` in answer to an `export` command: the metrics or orders CSV, or the replay JSON.
+- `notice` for things to tell the user that aren't errors: a branch, a replay verified or
+  diverged, an orders file missing forgotten orders.
 - `inspect` about 4 times a second while something is selected, and `overlay` about twice a
   second while an overlay is on. The worker computes these only when they are wanted.
 - `error` when the sim throws: the loop stops until the next load, and the page shows it.
@@ -93,10 +104,12 @@ smooth.
   plus any floor field or setting by its name. Only values that differ from the preset are
   written. Bad values fall back to defaults with a notice.
 - An exported scenario holds the settings as they are now, so a run whose settings changed
-  midway exports as one that starts with the new values. Replaying a run with its timing is M7.
-- Both CSVs come from the worker's sim state, not the store, so the orders file is complete
-  even past the store's 5,000-order cap. The metrics file keeps the sim's last 7 days of
-  per-minute samples.
+  midway exports as one that starts with the new values. A replay file keeps the timing.
+- Both CSVs come from the worker's sim state, not the store, so the orders file goes past the
+  store's 5,000-order cap, up to the newest 20,000 shipped orders the sim keeps (a notice says
+  how many earlier ones are gone). The metrics file keeps the last 7 days of samples.
+- Scrubbed back, play, pause and speed only replay the recording. Any other change branches
+  the run there and throws the recorded future away, with a notice.
 - Carriers leave every 30 minutes by default, so shipping and the hourly rate come in steps;
   the cycle-time chart skips 10-minute buckets that shipped nothing. `e2e=1` adds `window.__manufact` hooks for
   the Playwright test and nothing else.

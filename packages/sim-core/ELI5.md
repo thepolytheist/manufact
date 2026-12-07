@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=ad0c9b8 -->
+<!-- eli5:generated commit=22d9b54 -->
 # sim-core
 
 The simulation engine: it holds everything that exists in the warehouse and moves it forward
@@ -20,15 +20,15 @@ in fixed time steps, the same way every time for the same inputs.
   and by the [web app](../../apps/web/ELI5.md), whose Web Worker runs it and reads the state
   to build what the page shows.
 
-A run is `createSim({ seed, layout, settings })`. From then on, the only ways in are commands
-(`enqueue`) and time (`step` or `advance`). The ways out are the state, its hash and the
-event log.
+A run is `createSim({ seed, layout, settings })`, or `restoreSim(state, { layout })` to carry
+on from a saved state. Then the only ways in are commands (`enqueue`) and time (`step` or
+`advance`). The ways out are the state, its hash and the event log.
 
 ## What's inside
 
-- `index.ts`: `createSim` ties the pieces together and defines `SimState`, the whole run as
-  plain JSON (seed, settings, clock, random-stream positions, world, applied commands,
-  metrics).
+- `index.ts`: `createSim` and `restoreSim` tie the pieces together and define `SimState`, the
+  whole run as plain JSON (seed, settings, clock, random streams, world, commands, metrics).
+  A saved state leaves out the floor; `restoreSim` takes it back, and refuses another engine's.
 - `clock.ts`: the tick counter, pause and speed. `TickPacer` turns real elapsed time into a
   whole number of ticks without losing any to rounding.
 - `rng.ts`: the seeded random number generator, with named streams such as `'inventory'`.
@@ -50,10 +50,11 @@ event log.
   motion, charging energy, packing, the problem-solve desk and shipping, restocking and cycle
   counts, then metrics. Each turns the state
   at tick `now` into the state at `now + 1`.
-- `orders/` and `faults/`: see their guides above.
+- `nav/`, `orders/` and `faults/`: see their guides above.
 - `metrics.ts`: running totals for throughput, cycle time, utilization, station idle time,
   pod reuse and units shipped, written off and lost, plus fault counts and MTTR, and `metricsSummary`, which turns them into readable figures.
-  Each sim minute it appends a sample of running totals to `metrics.series` (at most a week).
+  Each sim minute it appends a sample of running totals to `metrics.series` (at most a week)
+  and forgets shipped orders past the newest `keepShippedOrders`; the totals still count them.
 - `tasks/`: tasks (fetch a pod, charge, park, yield) and their phases, the `TaskAllocator`
   strategy (greedy nearest idle robot by default) and the parking spots: storage cells that
   are no pod's home and that an empty robot can reach and leave.
@@ -61,12 +62,12 @@ event log.
 - `robots/pose.ts`: `robotPose` says where a robot is at a fractional tick (part-way along
   a run, part-way through a turn, a pod half raised), so the 3D view moves smoothly between
   ticks. It only reads the state.
-- `nav/`: see its guide above.
 - `commands.ts` and `intake.ts`: what a command can be, how one is checked, and how it is
   applied and recorded.
-- `events.ts`: the append-only event log, with per-entity timelines and subscribers.
-- `hash.ts`: a hash of the state that ignores object key order.
-- `json.ts`: copy and deep-freeze helpers, so stored commands and events belong to the sim.
+- `events.ts`: the append-only event log, with timelines and subscribers. With `retainEvents`
+  it keeps only the newest (seqs stay absolute); metrics still see every event, so no hash moves.
+- `hash.ts`: a hash of the state that ignores key order. `json.ts`: copy and deep-freeze
+  helpers, so stored commands and events belong to the sim.
 
 ## Bridges
 
@@ -74,12 +75,12 @@ event log.
 validates a command, keeps its own copy and holds it until the next tick boundary. There,
 `intake.ts` applies it and appends `{ tick, seq, command }` to `state.commands` before
 emitting `CommandApplied` and any events the command caused, so a subscriber always sees a log
-that explains the state. Passing that
-list back with the run's original options, as `createSim({ seed, tickMs, layout, settings,
-replay })`, re-applies each command at its recorded tick, which is how a run is reproduced. End a replay with `flush()`: it applies commands recorded at the
-last tick (a closing pause, say) without running another tick. `replayRemaining` says how
-much of the log the run has not applied yet. A record the sim refuses (a settings change that
-fails validation) stays unapplied, so a replay that hit one never reads as complete.
+that explains the state. Passing that list back with the run's original options, as
+`createSim({ seed, tickMs, layout, settings, replay })`, re-applies each command at its recorded tick, which is how a run is reproduced;
+`restoreSim` takes the rest of a log from a saved state's tick, which is how the web app seeks.
+End a replay with `flush()`: it applies commands recorded at the last tick (a closing pause,
+say) without another tick. `replayRemaining` says how much of the log is left, `endReplay()`
+drops it (a branch), and a refused record stays unapplied, so that replay never reads as complete.
 
 **Sim → observers (events):** systems call `events.emit`, and subscribers see each event as
 it happens. The web worker reads the log with `events.since(seq)` to find which orders changed
@@ -106,8 +107,7 @@ next tick boundary.
   (`MAX_TICKS_PER_ADVANCE`). A frame past that bound loses the rest of its time instead of
   carrying it, like a game skipping the time a background tab was away.
 - During a replay the log already holds every command. A subscriber that enqueues in
-  reaction to events would add them a second time, so don't. Making replay the only source
-  of commands is M7 work (#47).
+  reaction to events would add them a second time, so don't.
 - Robot work comes from orders: the WMS turns booked stock into `fetchPod` trips. Restocking
   empty bins is a placeholder until inbound arrives in M9.
 - Metrics live in the state, so they are part of the hash: a change to what is counted changes

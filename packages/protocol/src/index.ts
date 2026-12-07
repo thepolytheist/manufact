@@ -27,10 +27,12 @@ import {
 	type TaskKind,
 	type TaskPhase
 } from '@manufact/sim-core';
+import { isReplay, type Replay } from './replay';
 import { isScenario, type Scenario } from './scenario';
 
 export type { SimCommand } from '@manufact/sim-core';
 export * from './presets';
+export * from './replay';
 export * from './scenario';
 
 // ---------------------------------------------------------------------------------------------
@@ -45,21 +47,45 @@ export type RunnerCommand =
 	| { type: 'step'; ticks: number }
 	/** Throw the current run away and start this one. */
 	| { type: 'load'; scenario: Scenario }
+	/** Throw the current run away and play this recorded one from its start, checking its hashes on the way. */
+	| { type: 'loadReplay'; replay: Replay }
 	/** Stream this entity's view, or stop. */
 	| { type: 'select'; ref: EntityRef | null }
 	/** Which overlays to compute. */
 	| { type: 'overlays'; paths: boolean; heat: boolean }
-	/** Build a CSV file of the run: the metrics per minute, or every order. Answered with an `export` message. */
-	| { type: 'export'; what: ExportKind };
+	/** Build a file of the run: a CSV of the metrics per minute or of every order, or a replay. Answered with an `export` message. */
+	| { type: 'export'; what: ExportKind }
+	/**
+	 * Go to this tick of the recorded run (clamped to 0 … the head): the worker restores the nearest
+	 * snapshot before it and re-runs the recorded commands up to it. Play, pause and speed carry over.
+	 */
+	| { type: 'seek'; tick: number };
 
-/** What an export holds. */
-export type ExportKind = 'metrics' | 'orders';
-export const EXPORT_KINDS: readonly ExportKind[] = ['metrics', 'orders'];
+/** What an export holds: a CSV of the metrics or the orders, or the run as a replay file (JSON). */
+export type ExportKind = 'metrics' | 'orders' | 'replay';
+export const EXPORT_KINDS: readonly ExportKind[] = ['metrics', 'orders', 'replay'];
 
 /** UI → worker commands. Sim commands are applied by the sim at the next tick boundary. */
 export type Command = SimCommand | RunnerCommand;
 
 export type CommandType = Command['type'];
+
+/**
+ * How the page sends every command: stamped with the run it was meant for. Each `load` starts a new
+ * run number; the worker drops a command stamped with any other run, since that run is gone (a click
+ * made just before a floor change, say). The stamp stays outside the command, so it never reaches the
+ * sim's command log.
+ */
+export interface Envelope {
+	run: number;
+	command: Command;
+}
+
+export function isEnvelope(value: unknown): value is Envelope {
+	if (!isObject(value)) return false;
+	const v = value as Record<string, unknown>;
+	return Number.isSafeInteger(v.run) && (v.run as number) >= 0 && isCommand(v.command);
+}
 
 export function isEntityRef(value: unknown): value is EntityRef {
 	if (!isObject(value)) return false;
@@ -76,12 +102,16 @@ export function isCommand(value: unknown): value is Command {
 			return Number.isSafeInteger(v.ticks) && (v.ticks as number) >= 0;
 		case 'load':
 			return isScenario(v.scenario);
+		case 'loadReplay':
+			return isReplay(v.replay);
 		case 'select':
 			return v.ref === null || isEntityRef(v.ref);
 		case 'overlays':
 			return typeof v.paths === 'boolean' && typeof v.heat === 'boolean';
 		case 'export':
 			return (EXPORT_KINDS as readonly unknown[]).includes(v.what);
+		case 'seek':
+			return Number.isSafeInteger(v.tick) && (v.tick as number) >= 0;
 		default:
 			return isSimCommand(value);
 	}
@@ -350,12 +380,26 @@ export interface FrameMessage {
 	/** The speed asked for, and the speed reached over the last second (lower when the sim can't keep up). */
 	speed: number;
 	actualSpeed: number;
+	/** The furthest tick recorded on this branch of the run. */
+	head: number;
+	/**
+	 * Behind the head, replaying the recorded run: play, pause and speed don't change the recording,
+	 * and any other change branches the run there.
+	 */
+	replaying: boolean;
+	/** The tick a seek in progress is heading for, or null. */
+	seekTarget: number | null;
 	robots: Float32Array;
 }
 
 export interface DiffMessage {
 	type: 'diff';
 	tick: number;
+	/**
+	 * A complete picture rather than changes, after a seek: `orders` holds the newest orders in the
+	 * run, `samples` the whole series and `faults` every fault, and they replace what the page has.
+	 */
+	full?: boolean;
 	/** Orders created or changed since the last diff. */
 	orders: OrderView[];
 	/** Every order in the run, by status (the page may keep fewer than all of them). */
@@ -390,11 +434,17 @@ export interface OverlayMessage {
 	horizonTicks: number;
 }
 
-/** A CSV file the page asked for. */
+/** A file the page asked for: CSV text, or a replay's JSON. */
 export interface ExportMessage {
 	type: 'export';
 	what: ExportKind;
-	csv: string;
+	text: string;
+}
+
+/** Something the page should tell the user that isn't an error (a branch, an export's limits). */
+export interface NoticeMessage {
+	type: 'notice';
+	message: string;
 }
 
 export interface ErrorMessage {
@@ -412,9 +462,20 @@ export type WorkerMessage =
 	| InspectMessage
 	| OverlayMessage
 	| ExportMessage
+	| NoticeMessage
 	| ErrorMessage;
 
-const WORKER_TYPES = new Set<WorkerMessage['type']>(['ready', 'scenario', 'frame', 'diff', 'inspect', 'overlay', 'export', 'error']);
+const WORKER_TYPES = new Set<WorkerMessage['type']>([
+	'ready',
+	'scenario',
+	'frame',
+	'diff',
+	'inspect',
+	'overlay',
+	'export',
+	'notice',
+	'error'
+]);
 
 /** Narrow a message from the worker. Checks the envelope and the fields the UI indexes into. */
 export function isWorkerMessage(value: unknown): value is WorkerMessage {
@@ -433,7 +494,10 @@ export function isWorkerMessage(value: unknown): value is WorkerMessage {
 				typeof v.tick === 'number' &&
 				typeof v.paused === 'boolean' &&
 				Number.isFinite(v.speed) &&
-				Number.isFinite(v.actualSpeed)
+				Number.isFinite(v.actualSpeed) &&
+				Number.isSafeInteger(v.head) &&
+				typeof v.replaying === 'boolean' &&
+				(v.seekTarget === null || Number.isSafeInteger(v.seekTarget))
 			);
 		case 'diff':
 			return (
@@ -444,14 +508,17 @@ export function isWorkerMessage(value: unknown): value is WorkerMessage {
 				isObject(v.metrics) &&
 				Array.isArray(v.faults) &&
 				Array.isArray(v.technicians) &&
-				Array.isArray(v.droppedPods)
+				Array.isArray(v.droppedPods) &&
+				(v.full === undefined || typeof v.full === 'boolean')
 			);
 		case 'inspect':
 			return isEntityRef(v.ref) && Array.isArray(v.timeline);
 		case 'overlay':
 			return (v.paths === null || v.paths instanceof Float32Array) && (v.heat === null || v.heat instanceof Uint16Array);
 		case 'export':
-			return (EXPORT_KINDS as readonly unknown[]).includes(v.what) && typeof v.csv === 'string';
+			return (EXPORT_KINDS as readonly unknown[]).includes(v.what) && typeof v.text === 'string';
+		case 'notice':
+			return typeof v.message === 'string';
 		case 'error':
 			return typeof v.message === 'string' && (v.fatal === undefined || typeof v.fatal === 'boolean');
 	}
