@@ -1,0 +1,22 @@
+{
+	"extends": "../../tsconfig.base.json",
+	"compilerOptions": {
+		"outDir": "dist",
+		"rootDir": "src",
+		"tsBuildInfoFile": "dist/.tsbuildinfo",
+		"lib": ["ES2023", "DOM"],
+		"types": []
+	},
+	"include": ["src"],
+	"references": [
+		{
+			"path": "../layouts"
+		},
+		{
+			"path": "../sim-core"
+		},
+		{
+			"path": "../protocol"
+		}
+	]
+}

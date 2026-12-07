@@ -1,7 +1,8 @@
 /**
  * The worker's loop, without the worker: it owns the Sim, paces it against wall time, applies
  * commands from the UI, and posts frames, diffs, inspector views and overlays on their own
- * cadences. `sim.worker.ts` wires it to `postMessage`; tests drive it with a fake clock.
+ * cadences. Its hosts are the page's Web Worker (`apps/web/src/worker/sim.worker.ts`) and the
+ * sidecar (`tools/sidecar`); tests drive it with a fake clock.
  *
  * Pacing: each `loop()` adds the wall time since the last one, times the speed, to the ticks
  * owed, then runs ticks one at a time until it is caught up or has used its time budget. Past
@@ -54,8 +55,8 @@ import {
 	type SimCommand,
 	type SimState
 } from '@manufact/sim-core';
-import { formatClock } from '../ui/format';
 import { metricsCsv, ordersCsv } from './csv';
+import { formatClock } from './format';
 import { type Codec, Recorder, type RecorderOptions, type SnapshotInfo } from './recorder';
 import {
 	droppedPods,
@@ -77,7 +78,7 @@ import {
 } from './views';
 
 export interface RunnerHost {
-	post(message: WorkerMessage, transfer?: Transferable[]): void;
+	post(message: WorkerMessage, transfer?: ArrayBuffer[]): void;
 	/** Wall clock in ms (performance.now in the worker). */
 	now(): number;
 	/** Compresses snapshots (gzip in the worker). Plain UTF-8 when left out. */
@@ -676,7 +677,7 @@ export class Runner {
 				seekTarget: this.seeking?.target ?? null,
 				robots
 			},
-			[robots.buffer]
+			[robots.buffer as ArrayBuffer]
 		);
 	}
 

@@ -1,5 +1,6 @@
 import { matchingPreset, SCENARIO_PRESETS, type Scenario, scenarioPreset } from '@manufact/protocol';
 import { bridge } from '../state/bridge';
+import { simTarget } from '../state/socket';
 import { type CameraMode, useApp } from '../state/store';
 import { formatClock, formatSpeed, lagging } from './format';
 import { scenarioSearch } from './scenario';
@@ -28,7 +29,11 @@ export function loadPreset(id: string): void {
 /** The page URL for a scenario, keeping the test hook if it is on. */
 export function urlFor(scenario: Scenario): string {
 	const params = new URLSearchParams(scenarioSearch(scenario));
-	if (new URLSearchParams(window.location.search).get('e2e') === '1') params.set('e2e', '1');
+	const here = new URLSearchParams(window.location.search);
+	if (here.get('e2e') === '1') params.set('e2e', '1');
+	// The engine stays as chosen: a reload keeps running in the sidecar.
+	const sim = simTarget(window.location.search).url;
+	if (sim) params.set('sim', sim);
 	const query = params.toString();
 	return `${window.location.pathname}${query === '' ? '' : `?${query}`}`;
 }
@@ -42,6 +47,7 @@ export function ControlBar() {
 	const camera = useApp((s) => s.camera);
 	const selection = useApp((s) => s.selection);
 	const overlays = useApp((s) => s.overlays);
+	const sidecar = useApp((s) => s.sidecar);
 	const stopped = useApp((s) => s.stopped);
 	const scenario = useApp((s) => s.scenario);
 	const settingsOpen = useApp((s) => s.settingsOpen);
@@ -102,6 +108,11 @@ export function ControlBar() {
 			<span className="clock" data-testid="clock">
 				{formatClock(clock.tick, tickMs)}
 			</span>
+			{sidecar && (
+				<span className="engine" data-testid="engine" title={`The simulation runs in the sidecar at ${sidecar}`}>
+					sidecar
+				</span>
+			)}
 			{!clock.paused && lagging(clock.speed, clock.actualSpeed) && clock.actualSpeed > 0 && (
 				<span className="lag" title="The floor is too busy to run at the speed asked for">
 					running at {formatSpeed(clock.actualSpeed)}

@@ -1,0 +1,16 @@
+{
+	"name": "@manufact/runner",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"description": "Runs the simulation for a UI: pacing, recording, seek, replay files and the messages the page draws from. Hosted by the page's Web Worker and by the sidecar.",
+	"exports": {
+		".": "./src/index.ts",
+		"./format": "./src/format.ts"
+	},
+	"dependencies": {
+		"@manufact/layouts": "workspace:*",
+		"@manufact/protocol": "workspace:*",
+		"@manufact/sim-core": "workspace:*"
+	}
+}

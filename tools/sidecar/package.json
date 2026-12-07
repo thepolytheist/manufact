@@ -1,0 +1,22 @@
+{
+	"name": "@manufact/sidecar",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"description": "Runs the simulation outside the browser and serves the page over a local WebSocket.",
+	"exports": {
+		".": "./src/server.ts"
+	},
+	"scripts": {
+		"start": "tsx src/main.ts"
+	},
+	"dependencies": {
+		"@manufact/protocol": "workspace:*",
+		"@manufact/runner": "workspace:*",
+		"ws": "8.23.1"
+	},
+	"devDependencies": {
+		"@types/ws": "8.18.2",
+		"tsx": "4.23.15"
+	}
+}

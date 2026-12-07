@@ -6,6 +6,7 @@
 import { type Command, type Envelope, type ExportKind, isWorkerMessage, type WorkerMessage } from '@manufact/protocol';
 import type { EntityRef } from '@manufact/sim-core';
 import { downloadText, exportFileName } from '../ui/files';
+import { SocketWorker } from './socket';
 import { dispatch, useApp } from './store';
 
 export interface FrameSlot {
@@ -34,6 +35,8 @@ export class Bridge {
 	private lastClock = Number.NEGATIVE_INFINITY;
 	/** The run commands are meant for: each load starts the next one. */
 	private run = 0;
+	/** Exports asked for and not yet saved, by kind: only these become downloads. */
+	private readonly pendingExports = new Map<ExportKind, number>();
 
 	constructor(
 		private readonly worker: WorkerLike,
@@ -86,6 +89,7 @@ export class Bridge {
 
 	/** Asks the worker for a file of the run (a CSV or a replay); it arrives as an `export` message and is saved. */
 	exportFile(what: ExportKind): void {
+		this.pendingExports.set(what, (this.pendingExports.get(what) ?? 0) + 1);
 		this.send({ type: 'export', what });
 	}
 
@@ -115,6 +119,11 @@ export class Bridge {
 			this.lastClock = at;
 		}
 		if (message.type === 'export') {
+			// A file is saved only in answer to the user's request: whatever is on the other end of a
+			// sidecar socket can't start a download by itself.
+			const pending = this.pendingExports.get(message.what) ?? 0;
+			if (pending === 0) return;
+			this.pendingExports.set(message.what, pending - 1);
 			const { scenario } = useApp.getState();
 			const replay = message.what === 'replay';
 			const name = scenario ? exportFileName(scenario, message.what) : `manufact-${message.what}.${replay ? 'json' : 'csv'}`;
@@ -138,9 +147,10 @@ export class Bridge {
 /** The app's one bridge, set when the app starts. */
 let current: Bridge | null = null;
 
-export function startBridge(): Bridge {
+/** Starts the sim: in a Web Worker, or in the sidecar at `sidecar` (a checked ws:// address, see `simTarget`). */
+export function startBridge(sidecar: string | null = null): Bridge {
 	current?.dispose();
-	const worker = new Worker(new URL('../worker/sim.worker.ts', import.meta.url), { type: 'module' });
+	const worker = sidecar ? new SocketWorker(sidecar) : new Worker(new URL('../worker/sim.worker.ts', import.meta.url), { type: 'module' });
 	current = new Bridge(worker);
 	return current;
 }

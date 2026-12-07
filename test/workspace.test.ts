@@ -1,4 +1,5 @@
 // Keeps the workspace wiring honest: every package is type-checked, tested and named consistently.
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -32,5 +33,24 @@ describe.each(workspaces)('%s', (ws) => {
 
 	it('has at least one test', () => {
 		expect(hasTest(join(ROOT, ws, 'src'))).toBe(true);
+	});
+});
+
+describe('module names', () => {
+	// Windows and macOS file systems ignore case by default: there `./ui/Timeline` could load
+	// `timeline.ts` instead of `Timeline.tsx`, and the desktop build breaks on those platforms only.
+	it('never differ only by case or extension within a folder', () => {
+		const files = execFileSync('git', ['ls-files', '*.ts', '*.tsx', '*.js', '*.mjs'], { cwd: ROOT, encoding: 'utf8' })
+			.split('\n')
+			.filter((f) => f !== '' && !f.endsWith('.d.ts'));
+		const seen = new Map<string, string>();
+		const clashes: string[] = [];
+		for (const file of files) {
+			const key = file.replace(/\.(test\.)?[cm]?[jt]sx?$/, '$1').toLowerCase();
+			const other = seen.get(key);
+			if (other !== undefined) clashes.push(`${other} and ${file}`);
+			else seen.set(key, file);
+		}
+		expect(clashes).toEqual([]);
 	});
 });

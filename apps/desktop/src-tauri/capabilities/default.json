@@ -1,0 +1,7 @@
+{
+	"$schema": "../gen/schemas/desktop-schema.json",
+	"identifier": "default",
+	"description": "The main window gets nothing beyond the app's own smoke-test command (registered only in smoke mode): no shell, file system or other plugin access.",
+	"windows": ["main"],
+	"permissions": []
+}

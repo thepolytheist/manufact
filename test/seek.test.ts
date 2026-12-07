@@ -1,7 +1,7 @@
 /**
  * Seeking must land on exactly the state a straight run reaches: restore the nearest snapshot at
  * or before the target, replay the rest of the command log up to it, and apply what is due there.
- * This is what the worker does when the replay scrubber moves (apps/web/src/worker/runner.ts).
+ * This is what the worker does when the replay scrubber moves (packages/runner/src/runner.ts).
  */
 import { presetScenario, simOptions } from '@manufact/protocol';
 import { type CommandRecord, createSim, restoreSim, type SimState } from '@manufact/sim-core';

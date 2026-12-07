@@ -3,6 +3,10 @@
 Milestones and issues for Manufact, tracked on GitHub as milestones and issues #1–#56.
 `scripts/create_backlog.py` created them; don't rerun it on this repository, because it would make duplicates. Architecture: [architecture.md](architecture.md).
 
+**Status:** M0–M8 are built and merged; M9 is future work. The checkboxes below are each issue's original
+acceptance criteria, left as written; the closed issues and the "As built" sections of the architecture doc
+record what was delivered.
+
 ## M0: Foundation & agent readiness
 
 Monorepo scaffold, tooling, CI, agent instructions; agent-ready grade A gate.

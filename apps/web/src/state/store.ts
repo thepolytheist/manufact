@@ -69,6 +69,10 @@ export interface AppState {
 	stopped: boolean;
 	/** A one-off message, such as a URL parameter that was ignored. */
 	notice: string | null;
+	/** The sidecar the sim runs in (a ws:// address), or null for the page's own Web Worker. */
+	sidecar: string | null;
+	/** A sidecar the page could switch to (the one in use, or one the desktop app started), or null. */
+	sidecarAvailable: string | null;
 }
 
 /** Errors kept for display. */
@@ -115,7 +119,9 @@ export function initialState(): AppState {
 		camera: 'orbit',
 		errors: [],
 		stopped: false,
-		notice: null
+		notice: null,
+		sidecar: null,
+		sidecarAvailable: null
 	};
 }
 

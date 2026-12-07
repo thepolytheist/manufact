@@ -2,6 +2,7 @@ import { parseScenario, type Scenario } from '@manufact/protocol';
 import { DEFAULT_SETTINGS, type Picker } from '@manufact/sim-core';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { bridge } from '../state/bridge';
+import { engineSearch } from '../state/socket';
 import { dispatch, useApp } from '../state/store';
 import { downloadText, readFileText, readReplayFile, readScenarioFile, scenarioFile, startImport } from './files';
 import {
@@ -103,6 +104,7 @@ function SettingsForm({ current }: { current: Scenario }) {
 				</div>
 				<ScenarioFiles current={current} />
 				<ReplayFiles />
+				<Engine />
 			</div>
 			{diff.restart.length > 0 && (
 				<p className="muted" data-testid="needs-restart">
@@ -337,5 +339,30 @@ function ReplayFiles() {
 				}}
 			/>
 		</div>
+	);
+}
+
+/**
+ * Where the simulation runs, when a sidecar is on offer: in this window's Web Worker, or in the
+ * sidecar process. Switching reloads the page with the same scenario on the other engine.
+ */
+function Engine() {
+	const available = useApp((s) => s.sidecarAvailable);
+	const inUse = useApp((s) => s.sidecar);
+	if (!available) return null;
+	return (
+		<label className="engine-choice" title="The sidecar runs the same simulation in its own process, outside the page">
+			Simulation runs in
+			<select
+				value={inUse ? 'sidecar' : 'worker'}
+				onChange={(e) => {
+					const search = engineSearch(window.location.search, e.target.value === 'sidecar' ? available : null);
+					window.location.assign(`${window.location.pathname}${search}`);
+				}}
+			>
+				<option value="worker">this window (worker)</option>
+				<option value="sidecar">the native sidecar</option>
+			</select>
+		</label>
 	);
 }

@@ -11,10 +11,19 @@
 			"path": "packages/layouts"
 		},
 		{
+			"path": "packages/runner"
+		},
+		{
 			"path": "apps/web"
 		},
 		{
+			"path": "apps/desktop"
+		},
+		{
 			"path": "tools/headless"
+		},
+		{
+			"path": "tools/sidecar"
 		},
 		{
 			"path": "test"

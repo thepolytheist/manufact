@@ -2,13 +2,8 @@
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-/** Sim time as `Day d · hh:mm:ss`, from day 1. */
-export function formatClock(tick: number, tickMs: number): string {
-	const total = Math.floor((Math.floor(tick) * tickMs) / 1000);
-	const day = Math.floor(total / 86_400) + 1;
-	const s = total % 86_400;
-	return `Day ${day} · ${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
-}
+/** Sim time as `Day d · hh:mm:ss`, from day 1; shared with the runner's notices. */
+export { formatClock } from '@manufact/runner/format';
 
 /** A speed multiplier: `0.5×`, `2×`, `37×`. */
 export function formatSpeed(speed: number): string {

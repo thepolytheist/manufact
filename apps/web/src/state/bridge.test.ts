@@ -134,14 +134,33 @@ describe('Bridge', () => {
 	it('saves an exported CSV under a name from the running scenario', () => {
 		const { worker, emit } = fakeWorker();
 		const saved: [string, string, string][] = [];
-		new Bridge(
+		const bridge = new Bridge(
 			worker,
 			() => 0,
 			(...file) => saved.push(file)
 		);
 		useApp.setState({ scenario: { ...presetScenario('small'), seed: 9 } });
+		bridge.exportFile('orders');
 		emit({ type: 'export', what: 'orders', text: 'order_id\r\n' });
 		expect(saved).toEqual([['manufact-small-seed9-orders.csv', 'order_id\r\n', 'text/csv;charset=utf-8']]);
+	});
+
+	it('saves only exports it asked for, once each', () => {
+		const { worker, emit } = fakeWorker();
+		const saved: string[] = [];
+		const bridge = new Bridge(
+			worker,
+			() => 0,
+			(name) => saved.push(name)
+		);
+		useApp.setState({ scenario: { ...presetScenario('small'), seed: 9 } });
+		emit({ type: 'export', what: 'replay', text: '{}' });
+		expect(saved).toEqual([]);
+		bridge.exportFile('metrics');
+		emit({ type: 'export', what: 'orders', text: 'x' });
+		emit({ type: 'export', what: 'metrics', text: 'x' });
+		emit({ type: 'export', what: 'metrics', text: 'x' });
+		expect(saved).toEqual(['manufact-small-seed9-metrics.csv']);
 	});
 
 	it('saves an exported replay as JSON, and starts a new run for an imported one', () => {
@@ -153,6 +172,7 @@ describe('Bridge', () => {
 			(...file) => saved.push(file)
 		);
 		useApp.setState({ scenario: { ...presetScenario('small'), seed: 9 } });
+		bridge.exportFile('replay');
 		emit({ type: 'export', what: 'replay', text: '{}\n' });
 		expect(saved).toEqual([['manufact-small-seed9-replay.json', '{}\n', 'application/json']]);
 		bridge.send({ type: 'pause' });
