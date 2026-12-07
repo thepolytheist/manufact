@@ -1,7 +1,17 @@
 import { presetLayout } from '@manufact/layouts';
-import { createSim, parkingSpots } from '@manufact/sim-core';
+import { createSim, DEFAULT_SETTINGS, PALLET_DEFAULTS, parkingSpots } from '@manufact/sim-core';
 import { describe, expect, it } from 'vitest';
-import { floorLayout, parseScenario, presetScenario, type Scenario, simOptions } from './scenario';
+import { SCENARIO_PRESETS, scenarioPreset } from './presets';
+import {
+	effectiveSettings,
+	floorLayout,
+	palletPresetScenario,
+	parseScenario,
+	presetScenario,
+	type Scenario,
+	scenarioFacility,
+	simOptions
+} from './scenario';
 
 const base = presetScenario('small');
 const problems = (value: unknown): string[] => {
@@ -110,5 +120,53 @@ describe('simOptions', () => {
 	it('generates each floor once while it is in use', () => {
 		expect(floorLayout(base.floor)).toBe(floorLayout({ ...base.floor }));
 		expect(floorLayout(base.floor)).not.toBe(floorLayout({ ...base.floor, width: 30 }));
+	});
+});
+
+describe('pallet scenarios', () => {
+	const pallet = palletPresetScenario('small');
+	const palletProblems = (patch: Partial<Scenario>) => problems({ ...pallet, ...patch });
+
+	it('accepts each pallet preset floor, and runs it on a pallet floor', () => {
+		for (const preset of ['small', 'medium'] as const) {
+			const scenario = palletPresetScenario(preset);
+			expect(parseScenario(JSON.stringify(scenario))).toEqual({ ok: true, scenario });
+			const options = simOptions(scenario);
+			expect(options.facility).toBe('palletShip');
+			expect(options.layout.pallet).toBeDefined();
+		}
+	});
+
+	it('checks the floor as a pallet floor', () => {
+		expect(palletProblems({ floor: { ...pallet.floor, stations: 2 } as Scenario['floor'] })).toEqual([
+			expect.stringMatching(/^floor: Unrecognized key/)
+		]);
+		expect(palletProblems({ floor: { ...pallet.floor, palletizers: 0 } })).toEqual(['floor.palletizers: must be at least 1']);
+		expect(palletProblems({ floor: { ...pallet.floor, depalletizers: 6, palletizers: 6 } })).toEqual([
+			'floor.palletizers: depalletizers and palletizers together must be at most 10 for width 24'
+		]);
+		// A tote floor under a pallet facility is refused, and the other way round.
+		expect(problems({ ...base, facility: 'palletShip' })).not.toEqual([]);
+		expect(problems({ ...pallet, facility: undefined })).not.toEqual([]);
+	});
+
+	it('takes only the settings a pallet floor reads', () => {
+		expect(palletProblems({ settings: { inboundTrucksPerHour: 3, robots: 6 } })).toEqual([]);
+		expect(palletProblems({ settings: { packers: 2 } })).toEqual([expect.stringMatching(/^settings: Unrecognized key.*packers/)]);
+		expect(palletProblems({ settings: { casesPerPallet: 0 } })).toEqual(['settings.casesPerPallet: must be a whole number in [1, 500]']);
+		// Pallet settings are not tote settings.
+		expect(problems(withSettings({ casesPerPallet: 30 }))).toEqual([expect.stringMatching(/^settings: Unrecognized key/)]);
+	});
+
+	it('starts from the pallet floor defaults, and checks what the floor has room for', () => {
+		expect(effectiveSettings(pallet)).toMatchObject(PALLET_DEFAULTS);
+		expect(effectiveSettings(base)).toEqual(DEFAULT_SETTINGS);
+		expect(palletProblems({ settings: { robots: 500 } })).toEqual([expect.stringMatching(/^settings\.robots: layout has room for/)]);
+	});
+
+	it('names the facility of each built-in pallet scenario', () => {
+		const pallets = SCENARIO_PRESETS.filter((p) => scenarioFacility(p.scenario) === 'palletShip').map((p) => p.id);
+		expect(pallets).toEqual(['pallet-small', 'pallet-busy', 'pallet-faults']);
+		for (const id of pallets) expect(parseScenario(scenarioPreset(id)?.scenario).ok).toBe(true);
 	});
 });

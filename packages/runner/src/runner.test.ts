@@ -80,7 +80,7 @@ describe('Runner', () => {
 		expect(ready?.scenario).toEqual(SCENARIO);
 		expect(ready?.world.layout.width).toBe(gridSize('small').width);
 		expect(ready?.world.stations.length).toBeGreaterThan(0);
-		expect(ready?.world.pods.length).toBeGreaterThan(0);
+		expect(ready?.world.facility === 'toteG2P' && ready.world.pods.length).toBeGreaterThan(0);
 		const frame = of('frame')[0];
 		expect(frame && robotCount(frame.robots)).toBe(6);
 		expect(of('diff')).toHaveLength(1);

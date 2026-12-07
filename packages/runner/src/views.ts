@@ -13,10 +13,10 @@ import {
 	ORDER_STATUSES,
 	type OrderView,
 	type RobotFrame,
-	type StaticWorld,
 	type StationView,
 	type TaskView,
-	type TechnicianView
+	type TechnicianView,
+	type ToteWorld
 } from '@manufact/protocol';
 import {
 	type EntityRef,
@@ -53,7 +53,7 @@ export function robotFrames(state: SimState, tick: number): Float32Array {
 	return encodeRobots(frames);
 }
 
-export function staticWorld(state: SimState): StaticWorld {
+export function staticWorld(state: SimState): ToteWorld {
 	if (!state.layout) throw new Error('the sim has no floor');
 	const { world } = state;
 	return {

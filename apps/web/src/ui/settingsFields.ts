@@ -4,10 +4,19 @@
  * panel uses: reading and writing a field of a scenario, and working out what an edit changes.
  */
 import { FLOOR_LIMITS, maxStations } from '@manufact/layouts';
-import { type FloorKey, floorFieldProblem, runFieldProblem, type Scenario } from '@manufact/protocol';
+import {
+	effectiveSettings,
+	type FloorKey,
+	floorFieldProblem,
+	floorKeys,
+	runFieldProblem,
+	type Scenario,
+	scenarioFacility
+} from '@manufact/protocol';
 import {
 	ALLOCATOR_NAMES,
-	DEFAULT_SETTINGS,
+	FACILITIES,
+	type FacilityKind,
 	isStartSetting,
 	type Picker,
 	type RuntimeSettings,
@@ -24,6 +33,7 @@ export const GROUPS = [
 	'Inventory',
 	'Stations and picking',
 	'Packing and shipping',
+	'Docks and pallets',
 	'Faults'
 ] as const;
 export type Group = (typeof GROUPS)[number];
@@ -85,6 +95,10 @@ export const FIELDS: readonly Field[] = [
 	floor('stations', 'Pick stations', { step: 1 }),
 	floor('chargers', 'Chargers', { step: 1 }),
 	floor('podDensity', 'Pod density', { ...PCT, step: 5, help: 'Share of storage cells that hold a pod.' }),
+	floor('inboundDocks', 'Inbound docks', { step: 1 }),
+	floor('outboundDocks', 'Outbound docks', { step: 1 }),
+	floor('depalletizers', 'Depalletizers', { step: 1 }),
+	floor('palletizers', 'Palletizers', { step: 1 }),
 	floor('cellSize', 'Cell size', { unit: 'm', step: 0.1 }),
 	set('robots', 'Fleet and robots', 'Robots', { step: 1 }),
 	set('maxSpeed', 'Fleet and robots', 'Top speed', { unit: 'm/s', step: 0.1 }),
@@ -128,6 +142,17 @@ export const FIELDS: readonly Field[] = [
 	set('packers', 'Packing and shipping', 'Pack stations', { step: 1 }),
 	set('packScanMs', 'Packing and shipping', 'Pack and scan', { ...MS_S, step: 1 }),
 	set('shipIntervalMs', 'Packing and shipping', 'Carrier every', { ...MS_MIN, step: 5 }),
+	set('inboundTrucksPerHour', 'Docks and pallets', 'Inbound trucks', { unit: '/h', step: 1 }),
+	set('palletsPerTruck', 'Docks and pallets', 'Pallets per truck', { step: 1 }),
+	set('casesPerPallet', 'Docks and pallets', 'Cases per pallet', { step: 1 }),
+	set('depalCaseMs', 'Docks and pallets', 'Depalletize a case', { ...MS_S, step: 0.5 }),
+	set('retrieveCaseMs', 'Docks and pallets', 'Buffer retrieval', { ...MS_S, step: 0.5 }),
+	set('palletizeCaseMs', 'Docks and pallets', 'Palletize a case', { ...MS_S, step: 0.5 }),
+	set('bufferCapacity', 'Docks and pallets', 'Buffer capacity', { unit: 'cases', step: 100 }),
+	set('conveyorCapacity', 'Docks and pallets', 'Conveyor capacity', { unit: 'cases', step: 10 }),
+	set('trailerDepartMs', 'Docks and pallets', 'Trailer leaves every', { ...MS_MIN, step: 5 }),
+	set('trailerPallets', 'Docks and pallets', 'Pallets per trailer', { step: 1 }),
+	set('dockTurnMs', 'Docks and pallets', 'Dock turnaround', { ...MS_MIN, step: 1 }),
 	set('technicians', 'Faults', 'Technicians', { step: 1 }),
 	set('faultDetectMs', 'Faults', 'Detection delay', { ...MS_S, step: 1 }),
 	set('robotFaultsPerHour', 'Faults', 'Robot faults', { unit: '/h', step: 1 }),
@@ -140,6 +165,16 @@ export const FIELDS: readonly Field[] = [
 
 export const fieldId = (ref: FieldRef): string => `${ref.at}.${ref.key}`;
 
+/** The fields a facility's scenarios have: the run, its floor fields, and the settings it reads. */
+export function fieldsFor(facility: FacilityKind): readonly Field[] {
+	const floor = new Set<string>(floorKeys(facility));
+	const settings = new Set<string>(FACILITIES[facility].settingKeys);
+	return FIELDS.filter((f) => f.ref.at === 'run' || (f.ref.at === 'floor' ? floor.has(f.ref.key) : settings.has(f.ref.key)));
+}
+
+/** The settings a scenario starts from before its own: the engine's defaults, then its facility's. */
+const defaultsOf = (scenario: Scenario): SimSettings => effectiveSettings({ ...scenario, settings: {} });
+
 /** Changing this field needs a restart: the floor, the seed, the tick and the start-only settings. */
 export function needsRestart(ref: FieldRef): boolean {
 	if (ref.at === 'run') return ref.key !== 'speed';
@@ -150,8 +185,8 @@ export function needsRestart(ref: FieldRef): boolean {
 /** The field's value in a scenario; for a setting the scenario leaves out, the default. */
 export function readField(scenario: Scenario, ref: FieldRef): unknown {
 	if (ref.at === 'run') return scenario[ref.key];
-	if (ref.at === 'floor') return scenario.floor[ref.key];
-	return scenario.settings[ref.key] ?? DEFAULT_SETTINGS[ref.key];
+	if (ref.at === 'floor') return (scenario.floor as unknown as Record<string, unknown>)[ref.key];
+	return scenario.settings[ref.key] ?? defaultsOf(scenario)[ref.key];
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -161,7 +196,7 @@ export function writeField(scenario: Scenario, ref: FieldRef, value: unknown): S
 	if (ref.at === 'run') return { ...scenario, [ref.key]: value };
 	if (ref.at === 'floor') return { ...scenario, floor: { ...scenario.floor, [ref.key]: value } };
 	const settings: Record<string, unknown> = { ...scenario.settings };
-	if (same(value, DEFAULT_SETTINGS[ref.key])) delete settings[ref.key];
+	if (same(value, defaultsOf(scenario)[ref.key])) delete settings[ref.key];
 	else settings[ref.key] = value;
 	return { ...scenario, settings: settings as Partial<SimSettings> };
 }
@@ -197,7 +232,7 @@ export interface Changes {
 /** What the draft changes compared with the scenario running now. */
 export function changes(current: Scenario, draft: Scenario): Changes {
 	const out: Changes = { settings: {}, speed: null, restart: [], any: false };
-	for (const field of FIELDS) {
+	for (const field of fieldsFor(scenarioFacility(draft))) {
 		const after = readField(draft, field.ref);
 		if (same(readField(current, field.ref), after)) continue;
 		out.any = true;

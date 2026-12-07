@@ -90,6 +90,18 @@ export function describeEvent(event: SimEvent, subject: EntityRef | null = null)
 			return with_(`Re-pick of ${event.units} merged, back to packing`);
 		case 'BinRestocked':
 			return `Bin restocked with ${event.qty}${event.recounted ? ', recounted' : ''}`;
+		case 'TrailerArrived':
+			return with_(event.kind === 'inbound' ? `Inbound trailer docked, ${event.pallets} pallets` : 'Outbound trailer docked');
+		case 'TrailerDeparted':
+			return with_(event.kind === 'inbound' ? 'Inbound trailer left, empty' : `Outbound trailer left, ${event.orders} orders aboard`);
+		case 'PalletEmptied':
+			return with_(`Pallet depalletized: ${event.cases} cases onto the conveyor`);
+		case 'PalletBuilt':
+			return with_(`Pallet built: ${event.cases} cases`);
+		case 'PalletLoaded':
+			return with_('Pallet loaded onto the trailer');
+		case 'CaseDamaged':
+			return with_(`Damaged case of SKU ${event.skuId} written off`);
 	}
 }
 

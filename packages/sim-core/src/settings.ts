@@ -99,7 +99,74 @@ export interface RuntimeSettings {
 	keepShippedOrders: number;
 }
 
-export interface SimSettings extends RuntimeSettings {
+/**
+ * Settings only pallet floors read (see facilities/pallet.ts). All may change mid-run. A tote run's
+ * settings leave them out, so its state is the same as before pallet floors existed.
+ */
+export interface PalletSettings {
+	/** Inbound trucks per hour, on average; a truck only comes when the buffer needs stock and a door can take it. */
+	inboundTrucksPerHour: number;
+	/** Most pallets one inbound truck brings. */
+	palletsPerTruck: number;
+	/** Cases on one inbound (single-SKU) pallet. */
+	casesPerPallet: number;
+	/** Time for a depalletizer to take one case off a pallet onto the conveyor, ms. */
+	depalCaseMs: number;
+	/** Time for the buffer to send one case of an order down the conveyor, ms (per palletizer). */
+	retrieveCaseMs: number;
+	/** Time for a palletizer to stack one case, ms. */
+	palletizeCaseMs: number;
+	/** Cases the buffer holds; depalletizers wait while it is full. */
+	bufferCapacity: number;
+	/** Cases the conveyor carries at once; past that, nothing more goes on. */
+	conveyorCapacity: number;
+	/** Time between an outbound trailer's arrival and its departure, ms. */
+	trailerDepartMs: number;
+	/** Pallets an outbound trailer takes; a full trailer leaves at once. */
+	trailerPallets: number;
+	/** Time from one trailer leaving a door to the next backing on, ms. */
+	dockTurnMs: number;
+}
+
+export const DEFAULT_PALLET_SETTINGS: PalletSettings = {
+	inboundTrucksPerHour: 6,
+	palletsPerTruck: 8,
+	casesPerPallet: 30,
+	depalCaseMs: 3000,
+	retrieveCaseMs: 2500,
+	palletizeCaseMs: 4000,
+	bufferCapacity: 4000,
+	conveyorCapacity: 120,
+	trailerDepartMs: 1_800_000,
+	trailerPallets: 12,
+	dockTurnMs: 300_000
+};
+
+export const PALLET_SETTING_KEYS = Object.keys(DEFAULT_PALLET_SETTINGS) as (keyof PalletSettings)[];
+
+/** Allowed range of each pallet setting, all inclusive; `whole` ones must be whole numbers. */
+export const PALLET_RANGES: Record<keyof PalletSettings, { min: number; max: number; whole: boolean }> = {
+	inboundTrucksPerHour: { min: 0, max: 1000, whole: false },
+	palletsPerTruck: { min: 1, max: 60, whole: true },
+	casesPerPallet: { min: 1, max: 500, whole: true },
+	depalCaseMs: { min: 0, max: 600_000, whole: false },
+	retrieveCaseMs: { min: 0, max: 600_000, whole: false },
+	palletizeCaseMs: { min: 0, max: 600_000, whole: false },
+	bufferCapacity: { min: 1, max: 1_000_000, whole: true },
+	conveyorCapacity: { min: 1, max: 10_000, whole: true },
+	trailerDepartMs: { min: 60_000, max: 86_400_000, whole: false },
+	trailerPallets: { min: 1, max: 60, whole: true },
+	dockTurnMs: { min: 0, max: 86_400_000, whole: false }
+};
+
+const isPalletKey = (key: string): key is keyof PalletSettings => Object.hasOwn(PALLET_RANGES, key);
+
+/** The pallet settings of `s`, with defaults for any it leaves out. */
+export function palletSettings(s: SimSettings): PalletSettings {
+	return { ...DEFAULT_PALLET_SETTINGS, ...Object.fromEntries(PALLET_SETTING_KEYS.flatMap((k) => (s[k] === undefined ? [] : [[k, s[k]]]))) };
+}
+
+export interface SimSettings extends RuntimeSettings, Partial<PalletSettings> {
 	/** Robots in the fleet. They start on chargers, then on highway cells. */
 	robots: number;
 	/** Distinct SKUs in the catalog. */
@@ -237,6 +304,11 @@ export function runtimeSettingProblem(key: string, value: unknown): string | nul
 	if (key === 'allocator')
 		return typeof value === 'string' && ALLOCATOR_NAMES.includes(value) ? null : `must be one of ${ALLOCATOR_NAMES.join(', ')}`;
 	if (key === 'skuSkew') return isSkew(value) ? null : `must be a multiple of 0.5 in [0, ${MAX_SKU_SKEW}]`;
+	if (isPalletKey(key)) {
+		const { min, max, whole } = PALLET_RANGES[key];
+		const ok = typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max && (!whole || Number.isInteger(value));
+		return ok ? null : `must be a ${whole ? 'whole number' : 'number'} in [${min}, ${max}]`;
+	}
 	if (!Object.hasOwn(RUNTIME_RANGES, key)) return 'is not a runtime setting';
 	const { min, max, minInclusive } = RUNTIME_RANGES[key as NumericRuntime];
 	const whole = INTEGER_SETTINGS.has(key);
@@ -293,9 +365,10 @@ export function crossSettingProblem(s: SimSettings, tickMs?: number): { key: key
 	}
 	if (tickMs !== undefined) {
 		// Each of these is one chance per tick, so it can't happen more than once a tick.
-		for (const key of ['ordersPerHour', 'robotFaultsPerHour', 'podDropsPerHour', 'stationFaultsPerHour'] as const) {
-			if (s[key] * tickMs > 3_600_000) {
-				return { key, problem: `${s[key]} is more than one per ${tickMs} ms tick; at most ${Math.floor(3_600_000 / tickMs)}` };
+		for (const key of ['ordersPerHour', 'robotFaultsPerHour', 'podDropsPerHour', 'stationFaultsPerHour', 'inboundTrucksPerHour'] as const) {
+			const rate = s[key] ?? 0;
+			if (rate * tickMs > 3_600_000) {
+				return { key, problem: `${rate} is more than one per ${tickMs} ms tick; at most ${Math.floor(3_600_000 / tickMs)}` };
 			}
 		}
 	}
@@ -308,7 +381,8 @@ export function crossSettingProblem(s: SimSettings, tickMs?: number): { key: key
  * it has a floor; without one, no orders are generated.
  */
 export function validateSettings(s: SimSettings, tickMs?: number): void {
-	for (const key of SETTING_KEYS) {
+	// Pallet settings are checked only when present: a tote run's settings leave them out.
+	for (const key of [...SETTING_KEYS, ...PALLET_SETTING_KEYS.filter((k) => s[k] !== undefined)]) {
 		const problem = settingProblem(key, s[key]);
 		if (problem) throw new RangeError(`${key} ${problem}, got ${JSON.stringify(s[key])}`);
 	}

@@ -7,7 +7,8 @@ import { FACILITY_KINDS, type FacilityKind } from '@manufact/sim-core';
 
 /** What each facility is called in the page. */
 export const FACILITY_LABELS: Record<FacilityKind, string> = {
-	toteG2P: 'Tote goods-to-person'
+	toteG2P: 'Tote goods-to-person',
+	palletShip: 'Pallet shipping'
 };
 
 export interface PresetGroup {

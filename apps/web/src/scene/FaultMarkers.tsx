@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import { CylinderGeometry, type InstancedMesh, RingGeometry } from 'three';
 import type { Bridge } from '../state/bridge';
-import { useApp } from '../state/store';
+import { standingPallet, useApp } from '../state/store';
 import { panelFaults } from '../ui/faults';
 import { blendFactor, blendRobot, findRobot, floorSphere, worldX, worldZ, writeTransform } from './layout3d';
 
@@ -36,7 +36,8 @@ export function FaultMarkers({ world, bridge }: { world: StaticWorld; bridge: Br
 		[geometries]
 	);
 	const active = useMemo(() => panelFaults(faults, 0).active, [faults]);
-	const homes = useMemo(() => new Map(world.pods.map((p) => [p.id, p.home])), [world]);
+	// Where a pod rests when nothing carries it: a tote pod's home; a pallet wherever it stands now.
+	const homes = useMemo(() => new Map(world.facility === 'toteG2P' ? world.pods.map((p) => [p.id, p.home]) : []), [world]);
 	const stations = useMemo(() => new Map(world.stations.map((s) => [s.id, s.cell])), [world]);
 	const lying = useMemo(() => new Map(dropped.map((p) => [p.id, p.cell])), [dropped]);
 
@@ -60,7 +61,7 @@ export function FaultMarkers({ world, bridge }: { world: StaticWorld; bridge: Br
 				if (down) return down;
 				if (curr)
 					for (let i = 0; i * ROBOT_STRIDE < curr.robots.length; i++) if (curr.robots[i * ROBOT_STRIDE + F.pod] === id) return robotAt(i);
-				return homes.get(id);
+				return homes.get(id) ?? standingPallet(id);
 			}
 			return undefined;
 		};

@@ -100,7 +100,12 @@ export interface InventoryRecord {
 	emptySince: number | null;
 }
 
-export type OrderStatus = 'pending' | 'allocated' | 'picking' | 'packing' | 'shipped' | 'exception';
+/**
+ * Where an order is. Tote orders go pending → allocated → picking → packing → shipped (or
+ * exception). Pallet orders go pending → allocated → building (cases being stacked) → staged (the
+ * pallet is built) → loaded (on a trailer) → shipped when the trailer leaves.
+ */
+export type OrderStatus = 'pending' | 'allocated' | 'picking' | 'packing' | 'shipped' | 'exception' | 'building' | 'staged' | 'loaded';
 
 /** Units of a line booked against one inventory record. */
 export interface Allocation {
@@ -117,6 +122,10 @@ export interface OrderLine {
 	picked: number;
 	/** Where its units are booked; empty until the order is released. */
 	allocs: Allocation[];
+	/** Pallet orders: cases booked in the buffer and not sent to the palletizer yet. */
+	booked?: number;
+	/** Pallet orders: cases sent down the conveyor to the palletizer and not stacked yet. */
+	sent?: number;
 }
 
 export interface Order {
@@ -136,6 +145,12 @@ export interface Order {
 	shippedTick: number | null;
 	/** Times it went back for a re-pick after failing its pack scan. */
 	repicks: number;
+	/** Pallet orders: the pallet being built for it (a pod), once it is released. */
+	palletId?: number | null;
+	/** Pallet orders: the trailer it was loaded onto. */
+	trailerId?: number | null;
+	/** Pallet orders being built: when the buffer may send its next case. */
+	nextCaseTick?: number | null;
 }
 
 export interface ToteItem {
@@ -163,7 +178,12 @@ export interface Tote {
 	dueTick: number | null;
 }
 
-export type StationKind = 'pick' | 'pack' | 'ship' | 'exception';
+/**
+ * Tote floors have pick, pack, ship and exception stations. Pallet floors have inbound and
+ * outbound dock doors, depalletizers and palletizers, and one `conveyor` station standing for the
+ * conveyor and case buffer (a jam takes it out).
+ */
+export type StationKind = 'pick' | 'pack' | 'ship' | 'exception' | 'inbound' | 'outbound' | 'depal' | 'pal' | 'conveyor';
 
 /** Who picks at a station. Configurable per station. */
 export type Picker = 'human' | 'arm';
@@ -180,6 +200,8 @@ export interface Station {
 	exit: Cell[];
 	/** The fault that has it out of service (down, or an arm that can't grasp), if any. */
 	faultId: number | null;
+	/** Pallet cell stations: when the case being worked (depalletized or stacked) is done; null when idle. */
+	dueTick?: number | null;
 }
 
 export interface Charger {
@@ -201,7 +223,9 @@ export type FaultType =
 	| 'mispick'
 	| 'wrongQuantity'
 	| 'mislabeledItem'
-	| 'inventoryDiscrepancy';
+	| 'inventoryDiscrepancy'
+	| 'conveyorJam'
+	| 'damagedCase';
 
 /**
  * Where a fault is in its life: waiting for its tick, in effect, noticed by the system, being
@@ -259,7 +283,9 @@ export type TaskKind =
 	/** Move out of another robot's way. */
 	| 'yield'
 	/** Reserved: rescue is done by technicians (see Technician), not robots. */
-	| 'rescue';
+	| 'rescue'
+	/** Pallet floors: carry a pallet (a pod) from where it stands to a station or dock, and set it down there. */
+	| 'movePallet';
 
 export type TaskPhase =
 	| 'toPod'
@@ -309,6 +335,47 @@ export interface Task {
 	createdTick: number;
 }
 
+/**
+ * A trailer at a pallet floor's dock door, or waiting in the yard for one (`dockId` null).
+ * Inbound trailers bring single-SKU pallets; outbound ones take built pallets away.
+ */
+export interface Trailer {
+	id: number;
+	kind: 'inbound' | 'outbound';
+	dockId: number | null;
+	/** Inbound: the pallets still on board, unloaded in order. */
+	pallets: { skuId: number; cases: number }[];
+	/** Outbound: the orders whose pallets are loaded. */
+	orders: number[];
+	/** When it reached (or reaches) its dock. */
+	arriveTick: number;
+	/** Outbound: when it is scheduled to leave. */
+	departTick: number | null;
+}
+
+/**
+ * A case on the conveyor: from a depalletizer to the buffer, or from the buffer to a palletizer
+ * (`from`/`to` are station ids; null is the buffer). It arrives at `dueTick`; one that has reached
+ * its palletizer waits there (`dueTick` null) to be stacked.
+ */
+export interface Case {
+	id: number;
+	skuId: number;
+	orderId: number | null;
+	from: number | null;
+	to: number | null;
+	departTick: number;
+	dueTick: number | null;
+}
+
+/** Cases of one SKU in the case buffer, and how many of them are booked for orders. */
+export interface BufferStock {
+	id: number;
+	skuId: number;
+	qty: number;
+	reserved: number;
+}
+
 /** Each entity kind and its type. Adding a kind here adds a table to the world. */
 export interface EntityTypes {
 	robot: Robot;
@@ -322,6 +389,10 @@ export interface EntityTypes {
 	fault: Fault;
 	task: Task;
 	technician: Technician;
+	/** Pallet floors only. */
+	trailer: Trailer;
+	case: Case;
+	buffer: BufferStock;
 }
 
 export type EntityKind = keyof EntityTypes;
@@ -338,6 +409,22 @@ export const ENTITY_KINDS: readonly EntityKind[] = [
 	'fault',
 	'task',
 	'technician'
+];
+
+/** The tables of a pallet floor: tote's, without inventory and totes, plus trailers, cases and the buffer. */
+export const PALLET_ENTITY_KINDS: readonly EntityKind[] = [
+	'robot',
+	'pod',
+	'sku',
+	'order',
+	'station',
+	'charger',
+	'fault',
+	'task',
+	'technician',
+	'trailer',
+	'case',
+	'buffer'
 ];
 
 /** A typed pointer to an entity, used by events and faults. */

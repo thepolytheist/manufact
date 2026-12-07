@@ -1,5 +1,5 @@
 import { presetLayout } from '@manufact/layouts';
-import { presetScenario } from '@manufact/protocol';
+import { palletPresetScenario, presetScenario } from '@manufact/protocol';
 import { parkingSpots } from '@manufact/sim-core';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SCENARIO, parseScenario, scenarioSearch } from './scenario';
@@ -57,9 +57,24 @@ describe('parseScenario', () => {
 		expect(parseScenario('?facility=toteG2P&robots=6')).toEqual(parseScenario('?robots=6'));
 		expect(parseScenario('?facility=toteG2P').scenario.facility).toBeUndefined();
 		const { scenario, notices } = parseScenario('?facility=moonBase&robots=6');
-		expect(notices).toEqual(['Ignored facility=moonBase: use toteG2P.']);
+		expect(notices).toEqual(['Ignored facility=moonBase: use toteG2P, palletShip.']);
 		expect(scenario.settings.robots).toBe(6);
 		expect(scenarioSearch(scenario)).not.toMatch(/facility/);
+	});
+
+	it('reads a pallet scenario: its presets, floor fields and settings, and writes it back', () => {
+		const { scenario, notices } = parseScenario('?facility=palletShip&preset=medium&palletizers=4&inboundTrucksPerHour=9&robots=10');
+		expect(notices).toEqual([]);
+		expect(scenario).toEqual({
+			...palletPresetScenario('medium'),
+			floor: { ...palletPresetScenario('medium').floor, palletizers: 4 },
+			settings: { inboundTrucksPerHour: 9, robots: 10 }
+		});
+		expect(parseScenario(scenarioSearch(scenario)).scenario).toEqual(scenario);
+		// Tote-only floor fields, settings and presets are not a pallet floor's.
+		const other = parseScenario('?facility=palletShip&preset=large&stations=3&packers=2');
+		expect(other.scenario).toEqual(palletPresetScenario('small'));
+		expect(other.notices).toEqual(['Ignored preset=large: use small, medium.']);
 	});
 
 	it('refuses an order rate above one order per tick', () => {

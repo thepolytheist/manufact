@@ -66,6 +66,18 @@ export interface EventPayloads {
 	ToteSolved: { writtenOff: number; missing: number };
 	/** The desk put a re-pick's units into the order's held tote, which goes back to packing. */
 	ToteMerged: { units: number };
+	/** Pallet floors: a trailer backed onto a dock door. Refs: the trailer, the dock. */
+	TrailerArrived: { kind: 'inbound' | 'outbound'; pallets: number };
+	/** A trailer left its dock: emptied (inbound) or with `orders` aboard (outbound). */
+	TrailerDeparted: { kind: 'inbound' | 'outbound'; orders: number };
+	/** A depalletizer finished a pallet: every case is on the conveyor. Refs: the pallet, the station. */
+	PalletEmptied: { cases: number };
+	/** A palletizer finished an order's pallet. Refs: the order, the pallet, the station. */
+	PalletBuilt: { cases: number };
+	/** A built pallet went onto a trailer. Refs: the order, the pallet, the trailer, the dock. */
+	PalletLoaded: Record<string, never>;
+	/** A palletizer's scan found a damaged case: it is written off and the line takes another. */
+	CaseDamaged: { skuId: number };
 }
 
 export type EventType = keyof EventPayloads;

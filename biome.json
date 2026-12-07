@@ -129,7 +129,7 @@
 			}
 		},
 		{
-			"includes": ["apps/web/src/scene/**"],
+			"includes": ["apps/web/src/scene/**", "apps/web/src/facilities/**"],
 			"linter": {
 				"rules": {
 					"a11y": {

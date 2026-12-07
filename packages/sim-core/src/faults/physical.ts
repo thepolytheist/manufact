@@ -151,5 +151,9 @@ const downStation: FaultHandler = {
 
 export const PHYSICAL_HANDLERS = {
 	droppedPod,
-	stationDown: downStation
+	stationDown: downStation,
+	// A jam stops every case at once, so it is noticed at once.
+	conveyorJam: { detect: () => true },
+	// Found when a palletizer scans the case it spoils (facilities/pallet.ts), not before.
+	damagedCase: { detect: () => false }
 } as const satisfies Record<string, FaultHandler>;

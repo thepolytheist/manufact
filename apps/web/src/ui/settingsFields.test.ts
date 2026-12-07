@@ -1,11 +1,12 @@
 import { FLOOR_LIMITS, maxStations } from '@manufact/layouts';
-import { FLOOR_KEYS, presetScenario } from '@manufact/protocol';
-import { SETTING_KEYS } from '@manufact/sim-core';
+import { FLOOR_KEYS, floorKeys, palletPresetScenario, presetScenario } from '@manufact/protocol';
+import { FACILITIES, FACILITY_KINDS, PALLET_DEFAULTS, SETTING_KEYS } from '@manufact/sim-core';
 import { describe, expect, it } from 'vitest';
 import {
 	changes,
 	FIELDS,
 	fieldId,
+	fieldsFor,
 	fromDisplay,
 	needsRestart,
 	pickerSlots,
@@ -24,9 +25,31 @@ describe('FIELDS', () => {
 	it('covers every setting, floor field and run field exactly once', () => {
 		const ids = FIELDS.map((f) => fieldId(f.ref));
 		expect(new Set(ids).size).toBe(ids.length);
-		expect(ids.sort()).toEqual(
-			[...SETTING_KEYS.map((k) => `settings.${k}`), ...FLOOR_KEYS.map((k) => `floor.${k}`), 'run.seed', 'run.speed', 'run.tickMs'].sort()
+		for (const kind of FACILITY_KINDS) {
+			const own = fieldsFor(kind).map((f) => fieldId(f.ref));
+			expect(own.sort()).toEqual(
+				[
+					...FACILITIES[kind].settingKeys.map((k) => `settings.${k}`),
+					...floorKeys(kind).map((k) => `floor.${k}`),
+					'run.seed',
+					'run.speed',
+					'run.tickMs'
+				].sort()
+			);
+		}
+		expect(fieldsFor('toteG2P').map((f) => fieldId(f.ref))).toEqual(
+			expect.arrayContaining([...SETTING_KEYS.map((k) => `settings.${k}`), ...FLOOR_KEYS.map((k) => `floor.${k}`)])
 		);
+	});
+
+	it('reads and writes a pallet scenario against the pallet floor defaults', () => {
+		const pallet = palletPresetScenario('small');
+		const robots = { at: 'settings', key: 'robots' } as const;
+		expect(readField(pallet, robots)).toBe(PALLET_DEFAULTS.robots);
+		expect(readField(pallet, { at: 'floor', key: 'palletizers' })).toBe(3);
+		expect(writeField(pallet, robots, PALLET_DEFAULTS.robots)).toEqual(pallet);
+		expect(writeField(pallet, robots, 9).settings).toEqual({ robots: 9 });
+		expect(changes(pallet, writeField(pallet, robots, 9)).restart.map((f) => f.label)).toEqual(['Robots']);
 	});
 
 	it('marks the floor, seed, tick and start-only settings as needing a restart', () => {

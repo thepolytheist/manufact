@@ -32,6 +32,7 @@
  */
 import {
 	type Command,
+	type DiffMessage,
 	isEnvelope,
 	parseReplay,
 	parseScenario,
@@ -700,7 +701,7 @@ export class Runner {
 			faults,
 			technicians: technicianViews(sim.state),
 			...facilityRows
-		});
+		} as DiffMessage);
 	}
 
 	private postInspect(): void {

@@ -1,3 +1,4 @@
+import { FACILITY_ORDER_STATUSES, scenarioFacility } from '@manufact/protocol';
 import type { OrderStatus } from '@manufact/sim-core';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { bridge } from '../state/bridge';
@@ -16,6 +17,7 @@ const time = (tick: number | null, tickMs: number) => (tick === null ? '—' : f
 export function OrdersPanel() {
 	const orders = useApp((s) => s.orders);
 	const counts = useApp((s) => s.counts);
+	const facility = useApp((s) => (s.scenario ? scenarioFacility(s.scenario) : 'toteG2P'));
 	const total = ORDER_STATUSES.reduce((n, s) => n + counts[s], 0);
 	const selection = useApp((s) => s.selection);
 	const tickMs = useApp((s) => s.ready?.tickMs ?? 100);
@@ -79,7 +81,7 @@ export function OrdersPanel() {
 				>
 					All
 				</button>
-				{ORDER_STATUSES.map((s) => (
+				{FACILITY_ORDER_STATUSES[facility].map((s) => (
 					<button
 						key={s}
 						type="button"

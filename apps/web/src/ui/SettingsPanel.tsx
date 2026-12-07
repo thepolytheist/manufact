@@ -1,4 +1,4 @@
-import { parseScenario, type Scenario } from '@manufact/protocol';
+import { isPalletFloor, parseScenario, type Scenario, scenarioFacility } from '@manufact/protocol';
 import { DEFAULT_SETTINGS, type Picker } from '@manufact/sim-core';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { bridge } from '../state/bridge';
@@ -7,10 +7,10 @@ import { dispatch, useApp } from '../state/store';
 import { downloadText, readFileText, readReplayFile, readScenarioFile, scenarioFile, startImport } from './files';
 import {
 	changes,
-	FIELDS,
 	type Field,
 	fieldId,
 	fieldProblem,
+	fieldsFor,
 	fromDisplay,
 	GROUPS,
 	needsRestart,
@@ -46,13 +46,14 @@ function SettingsForm({ current }: { current: Scenario }) {
 	}
 
 	const parsed = useMemo(() => parseScenario(draft), [draft]);
+	const fields = fieldsFor(scenarioFacility(draft));
 	const issues = new Map<string, string>();
 	const general: string[] = [];
 	if (!parsed.ok) {
 		for (const issue of parsed.issues) {
 			const [at, key] = issue.path;
 			const id = at === 'settings' || at === 'floor' ? (key === undefined ? null : `${at}.${key}`) : at === undefined ? null : `run.${at}`;
-			if (id && FIELDS.some((f) => fieldId(f.ref) === id) && !issues.has(id)) issues.set(id, issue.message);
+			if (id && fields.some((f) => fieldId(f.ref) === id) && !issues.has(id)) issues.set(id, issue.message);
 			else general.push(issue.message);
 		}
 	}
@@ -116,30 +117,32 @@ function SettingsForm({ current }: { current: Scenario }) {
 					{g}
 				</p>
 			))}
-			{GROUPS.map((group) => (
+			{GROUPS.filter((group) => fields.some((f) => f.group === group)).map((group) => (
 				<details key={group} open={OPEN_GROUPS.has(group)}>
 					<summary>{group}</summary>
 					<div className="fields">
-						{FIELDS.filter((f) => f.group === group).map((field) => {
-							const id = fieldId(field.ref);
-							const error = typed[id] !== undefined ? 'enter a number' : (issues.get(id) ?? null);
-							return (
-								<FieldRow
-									key={id}
-									field={field}
-									draft={draft}
-									changed={JSON.stringify(readField(draft, field.ref)) !== JSON.stringify(readField(current, field.ref))}
-									error={error}
-									text={typed[id]}
-									onText={(text) => {
-										const n = text.trim() === '' ? Number.NaN : Number(text);
-										setTyped(({ [id]: _, ...rest }) => (Number.isFinite(n) ? rest : { ...rest, [id]: text }));
-										if (Number.isFinite(n)) edit(field, fromDisplay(field, n));
-									}}
-									onValue={(value) => edit(field, value)}
-								/>
-							);
-						})}
+						{fields
+							.filter((f) => f.group === group)
+							.map((field) => {
+								const id = fieldId(field.ref);
+								const error = typed[id] !== undefined ? 'enter a number' : (issues.get(id) ?? null);
+								return (
+									<FieldRow
+										key={id}
+										field={field}
+										draft={draft}
+										changed={JSON.stringify(readField(draft, field.ref)) !== JSON.stringify(readField(current, field.ref))}
+										error={error}
+										text={typed[id]}
+										onText={(text) => {
+											const n = text.trim() === '' ? Number.NaN : Number(text);
+											setTyped(({ [id]: _, ...rest }) => (Number.isFinite(n) ? rest : { ...rest, [id]: text }));
+											if (Number.isFinite(n)) edit(field, fromDisplay(field, n));
+										}}
+										onValue={(value) => edit(field, value)}
+									/>
+								);
+							})}
 					</div>
 				</details>
 			))}
@@ -175,7 +178,8 @@ function FieldRow(props: {
 		);
 	} else if (field.kind === 'pickers') {
 		const picker = (draft.settings.picker ?? DEFAULT_SETTINGS.picker) as Picker;
-		const slots = pickerSlots(value as Picker[], draft.floor.stations, stationLimit(draft.floor.width));
+		// Only tote floors have pick stations, and only their fields include this one.
+		const slots = isPalletFloor(draft.floor) ? [] : pickerSlots(value as Picker[], draft.floor.stations, stationLimit(draft.floor.width));
 		input = (
 			<span className="pickers" id={id}>
 				{slots.length === 0 && <span className="muted">Set a valid number of pick stations first.</span>}

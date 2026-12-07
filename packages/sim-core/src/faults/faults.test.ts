@@ -26,7 +26,7 @@ const faultEvents = (s: Sim) => s.events.timeline({ kind: 'fault', id: 1 }).map(
 
 describe('fault catalog', () => {
 	it('lists every fault type once, each for one target kind', () => {
-		expect(new Set(FAULT_TYPES).size).toBe(12);
+		expect(new Set(FAULT_TYPES).size).toBe(14);
 		const all = [...faultsFor('robot'), ...faultsFor('pod'), ...faultsFor('station')];
 		expect(all.sort()).toEqual([...FAULT_TYPES].sort());
 	});

@@ -85,13 +85,35 @@ export function Dashboard() {
 						sub={`${pct(metrics.chargingShare)} charging`}
 						title="Share of robot time on pod trips"
 					/>
-					<Tile label="Stations idle" value={pct(metrics.stationIdleShare)} title="Share of pick-station time with no pod to work on" />
+					<Tile label="Stations idle" value={pct(metrics.stationIdleShare)} title="Share of station time with nothing to work on" />
 					<Tile
 						label="Faults"
 						value={metrics.faults.active}
 						sub={`${metrics.faults.resolved} resolved · MTTR ${metrics.faultMttrMinutes === null ? '–' : `${metrics.faultMttrMinutes} min`}`}
 						title="Active now; resolved so far; mean time to repair"
 					/>
+					{metrics.pallet && (
+						<>
+							<Tile
+								label="Trailers in"
+								value={metrics.pallet.trailersIn}
+								sub={`${metrics.pallet.trailersOut} dispatched`}
+								title="Inbound trailers docked, and outbound trailers dispatched"
+							/>
+							<Tile
+								label="Pallets in"
+								value={metrics.pallet.palletsReceived}
+								sub={`${metrics.pallet.palletsBuilt} built · ${metrics.pallet.palletsLoaded} loaded`}
+								title="Inbound pallets received; outbound pallets loaded and built"
+							/>
+							<Tile
+								label="Cases"
+								value={metrics.pallet.casesDepalletized}
+								sub={`${metrics.pallet.casesWrittenOff} written off`}
+								title="Cases depalletized onto the conveyor; damaged cases written off"
+							/>
+						</>
+					)}
 				</div>
 			)}
 			<div className="charts">

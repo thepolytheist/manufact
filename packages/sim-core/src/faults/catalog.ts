@@ -3,7 +3,7 @@
  * (faults/index.ts) runs each fault through its life, injected → detected → recovering → resolved,
  * and each type's handler (faults/handlers.ts) says what it does to the world at each step.
  */
-import type { EntityKind, FaultType } from '../model';
+import type { EntityKind, FaultType, StationKind } from '../model';
 
 export interface FaultSpec {
 	/** The kind of entity it hits. */
@@ -16,6 +16,8 @@ export interface FaultSpec {
 	technician: boolean;
 	/** Hands-on repair time once someone is there (or self-recovery time), ms. */
 	repairMs: number;
+	/** Station faults: the kinds of station it can hit (pick stations when left out). */
+	stations?: readonly StationKind[];
 }
 
 export const FAULT_CATALOG: Readonly<Record<FaultType, FaultSpec>> = {
@@ -71,9 +73,11 @@ export const FAULT_CATALOG: Readonly<Record<FaultType, FaultSpec>> = {
 	stationDown: {
 		target: 'station',
 		label: 'Station down',
-		description: 'A pick station goes out of service: its orders and pod trips move to another station until it is repaired.',
+		description:
+			"A pick station, depalletizer or palletizer goes out of service until it is repaired. A pick station's orders and pod trips move to another station meanwhile.",
 		technician: true,
-		repairMs: 300_000
+		repairMs: 300_000,
+		stations: ['pick', 'depal', 'pal']
 	},
 	graspFailure: {
 		target: 'station',
@@ -102,13 +106,29 @@ export const FAULT_CATALOG: Readonly<Record<FaultType, FaultSpec>> = {
 		description: "The next item picked at the station carries a label that doesn't match its SKU; the pack scan catches it.",
 		technician: false,
 		repairMs: 0
+	},
+	conveyorJam: {
+		target: 'station',
+		label: 'Conveyor jam',
+		description: 'The case conveyor jams: no case moves on or off it until a technician clears it.',
+		technician: true,
+		repairMs: 150_000,
+		stations: ['conveyor']
+	},
+	damagedCase: {
+		target: 'station',
+		label: 'Damaged case',
+		description: "The next case a palletizer scans is damaged: it is written off, and the order's line takes another from the buffer.",
+		technician: false,
+		repairMs: 0,
+		stations: ['pal']
 	}
 };
 
 export const FAULT_TYPES: readonly FaultType[] = Object.keys(FAULT_CATALOG) as FaultType[];
 
 /** Faults that act on a pick station's next pick, queued per station rather than taking the station over. */
-export const ITEM_FAULTS: ReadonlySet<FaultType> = new Set<FaultType>(['mispick', 'wrongQuantity', 'mislabeledItem']);
+export const ITEM_FAULTS: ReadonlySet<FaultType> = new Set<FaultType>(['mispick', 'wrongQuantity', 'mislabeledItem', 'damagedCase']);
 
 /** The fault types that can hit an entity of `kind`. */
 export function faultsFor(kind: EntityKind): FaultType[] {

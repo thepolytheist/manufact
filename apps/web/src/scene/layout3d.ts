@@ -44,6 +44,8 @@ export const ZONE_COLORS: Record<Zone, string> = {
 	station: '#2f6040',
 	charger: '#1f4f69',
 	packShip: '#563b5a',
+	dock: '#4a3f2e',
+	buffer: '#25343a',
 	blocked: '#141619'
 };
 
@@ -63,7 +65,12 @@ export const STATION_COLORS: Record<StationKind, string> = {
 	pick: '#4cc790',
 	pack: '#b07cc6',
 	ship: '#d6a24c',
-	exception: '#e5484d'
+	exception: '#e5484d',
+	inbound: '#d6a24c',
+	outbound: '#b07cc6',
+	depal: '#4cc790',
+	pal: '#3d8bfd',
+	conveyor: '#8a94a6'
 };
 
 /** Robot colour as linear-ish RGB in 0..1: its state colour, darkened as the battery runs down. */

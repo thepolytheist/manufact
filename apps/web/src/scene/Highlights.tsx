@@ -4,7 +4,7 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import { type InstancedMesh, RingGeometry } from 'three';
 import type { Bridge } from '../state/bridge';
-import { useApp } from '../state/store';
+import { standingPallet, useApp } from '../state/store';
 import { blendFactor, blendRobot, findRobot, floorSphere, worldX, worldZ, writeTransform } from './layout3d';
 
 /** Rings drawn at most: the selection plus an order's robots and pods. */
@@ -21,7 +21,8 @@ export function Highlights({ world, bridge }: { world: StaticWorld; bridge: Brid
 	const { layout } = world;
 	const geometry = useMemo(() => new RingGeometry(layout.cellSize * 0.5, layout.cellSize * 0.62, 32).rotateX(-Math.PI / 2), [layout]);
 	useEffect(() => () => geometry.dispose(), [geometry]);
-	const homes = useMemo(() => new Map(world.pods.map((p) => [p.id, p.home])), [world]);
+	// Where a pod rests when nothing carries it: a tote pod's home; a pallet wherever it stands now.
+	const homes = useMemo(() => new Map(world.facility === 'toteG2P' ? world.pods.map((p) => [p.id, p.home]) : []), [world]);
 	const fixtures = useMemo(() => {
 		const m = new Map<string, { x: number; z: number }>();
 		for (const s of world.stations) m.set(`station:${s.id}`, s.cell);
@@ -55,7 +56,7 @@ export function Highlights({ world, bridge }: { world: StaticWorld; bridge: Brid
 				const i = findRobot(curr.robots, t.id);
 				if (i >= 0) cell = robotAt(i);
 			} else if (t.kind === 'pod') {
-				cell = useApp.getState().droppedPods.find((p) => p.id === t.id)?.cell ?? homes.get(t.id);
+				cell = useApp.getState().droppedPods.find((p) => p.id === t.id)?.cell ?? homes.get(t.id) ?? standingPallet(t.id);
 				if (curr) {
 					for (let i = 0; i * ROBOT_STRIDE < curr.robots.length; i++) {
 						if (curr.robots[i * ROBOT_STRIDE + F.pod] === t.id) cell = robotAt(i);

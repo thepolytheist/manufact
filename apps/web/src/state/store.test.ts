@@ -17,7 +17,7 @@ const order = (id: number, status: OrderView['status']): OrderView => ({
 	stationId: null
 });
 
-const COUNTS = { pending: 0, allocated: 0, picking: 0, packing: 0, shipped: 0, exception: 0 };
+const COUNTS = { pending: 0, allocated: 0, picking: 0, packing: 0, building: 0, staged: 0, loaded: 0, shipped: 0, exception: 0 };
 
 const diff = (...orders: OrderView[]) => ({
 	type: 'diff' as const,

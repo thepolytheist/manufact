@@ -7,6 +7,7 @@ import type { StaticWorld } from '@manufact/protocol';
 import type { FacilityKind } from '@manufact/sim-core';
 import type { ComponentType } from 'react';
 import type { Bridge } from '../state/bridge';
+import { palletUI } from './pallet';
 import { toteUI } from './tote';
 
 export { FACILITY_LABELS, type PresetGroup, presetGroups } from './presets';
@@ -24,7 +25,8 @@ export interface FacilityUI {
 }
 
 export const FACILITY_UI: Record<FacilityKind, FacilityUI> = {
-	toteG2P: toteUI
+	toteG2P: toteUI,
+	palletShip: palletUI
 };
 
 export function facilityUI(kind: FacilityKind): FacilityUI {

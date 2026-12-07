@@ -7,10 +7,11 @@ import { FACILITY_LABELS } from '../presets';
 export const toteUI: FacilityUI = {
 	kind: 'toteG2P',
 	label: FACILITY_LABELS.toteG2P,
-	Layers: ({ world, bridge }) => (
-		<>
-			<Fixtures world={world} />
-			<Pods world={world} bridge={bridge} />
-		</>
-	)
+	Layers: ({ world, bridge }) =>
+		world.facility === 'toteG2P' ? (
+			<>
+				<Fixtures world={world} />
+				<Pods world={world} bridge={bridge} />
+			</>
+		) : null
 };

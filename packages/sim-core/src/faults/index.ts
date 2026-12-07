@@ -59,7 +59,15 @@ export function faultProblem(state: SimState, type: FaultType, target: EntityRef
 	if (target.kind !== spec.target) return `${spec.label} hits a ${spec.target}, not a ${target.kind}`;
 	const entity = targetOf(state, target);
 	if (!entity) return `there is no ${target.kind} ${target.id}`;
-	if ('kind' in entity && entity.kind !== 'pick') return `${spec.label} hits a pick station, not a ${entity.kind} station`;
+	if ('kind' in entity) {
+		const allowed = spec.stations ?? ['pick'];
+		if (!allowed.includes(entity.kind)) {
+			// Name only the kinds this floor has, so a tote floor still says "a pick station".
+			const here = allowed.filter((k) => rows(state.world.station).some((s) => s.kind === k));
+			const hits = (here.length > 0 ? here : allowed).map(stationName).join(' or ');
+			return `${spec.label} hits ${article(hits)} ${hits} station, not ${article(stationName(entity.kind))} ${stationName(entity.kind)} station`;
+		}
+	}
 	// Item faults queue up on a station; every other fault takes its target over, one at a time.
 	if (!ITEM_FAULTS.has(type) && entity.faultId !== null) return `${target.kind} ${target.id} already has a fault`;
 	return handler(type).problem?.(state, entity) ?? null;
@@ -85,6 +93,10 @@ export function addFault(state: SimState, type: FaultType, target: EntityRef, st
 }
 
 const refs = (f: Fault, ...more: EntityRef[]): EntityRef[] => [faultRef(f), f.target, ...more];
+
+const STATION_NAMES: Partial<Record<Station['kind'], string>> = { depal: 'depalletizer', pal: 'palletizer' };
+const stationName = (kind: Station['kind']): string => STATION_NAMES[kind] ?? kind;
+const article = (word: string): string => (/^[aeiou]/.test(word) ? 'an' : 'a');
 
 /**
  * The system has noticed `fault`. One fixed without a technician starts its recovery now, unless

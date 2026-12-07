@@ -7,7 +7,11 @@
  * options always give the same layout, so it needs no random numbers.
  */
 
-export type Zone = 'storage' | 'highway' | 'queue' | 'station' | 'charger' | 'packShip' | 'blocked';
+/**
+ * What a cell is. `dock` (a dock door, where trailers load and unload) and `buffer` (the case
+ * buffer, which forklifts can't enter) only appear on pallet floors (see pallet.ts).
+ */
+export type Zone = 'storage' | 'highway' | 'queue' | 'station' | 'charger' | 'packShip' | 'blocked' | 'dock' | 'buffer';
 
 /** Directions as offsets, indexed by heading: 0 north (−z), 1 east (+x), 2 south (+z), 3 west (−x). */
 export const DIRECTIONS = [
@@ -58,6 +62,21 @@ export interface Layout {
 	pods: Cell[];
 	stations: StationSpot[];
 	chargers: Cell[];
+	/** Pallet floors only: which of `stations` are docks and cell stations, and where the case buffer is. */
+	pallet?: PalletFloor;
+}
+
+/**
+ * The parts of a pallet floor. `stations` lists, in this order, the inbound docks, the outbound
+ * docks, the depalletizers and the palletizers; the counts here say how many of each.
+ */
+export interface PalletFloor {
+	inboundDocks: number;
+	outboundDocks: number;
+	depalletizers: number;
+	palletizers: number;
+	/** The case buffer: a block of `buffer` cells, its north-west corner at (x, z). */
+	buffer: { x: number; z: number; width: number; depth: number };
 }
 
 export interface ToteG2POptions {
@@ -87,7 +106,7 @@ export function zoneAt(layout: Layout, cell: Cell): Zone | undefined {
 }
 
 /** `count` positions spread evenly over [from, to]. */
-function spread(count: number, from: number, to: number): number[] {
+export function spread(count: number, from: number, to: number): number[] {
 	return Array.from({ length: count }, (_, i) => Math.round(from + ((i + 1) * (to - from)) / (count + 1)));
 }
 
@@ -322,7 +341,7 @@ export function parseLayout(text: string, cellSize = 1): Layout {
 }
 
 /** Zones a robot can drive on while carrying a pod. Storage cells are only entered to pick up or drop a pod. */
-export const DRIVABLE: ReadonlySet<Zone> = new Set(['highway', 'queue', 'station', 'charger']);
+export const DRIVABLE: ReadonlySet<Zone> = new Set(['highway', 'queue', 'station', 'charger', 'dock']);
 
 /** Cells reachable from `start` over drivable cells, following `ways` forwards (or backwards when `reverse`). */
 function reach(layout: Layout, start: Cell, reverse: boolean): Uint8Array {
@@ -369,7 +388,8 @@ export function validateLayout(layout: Layout): string[] {
 	const fmt = (c: Cell) => `(${c.x}, ${c.z})`;
 
 	for (const s of layout.stations) {
-		if (zoneAt(layout, s.cell) !== 'station') problems.push(`station ${fmt(s.cell)} is not a station cell`);
+		const zone = zoneAt(layout, s.cell);
+		if (zone !== 'station' && zone !== 'dock') problems.push(`station ${fmt(s.cell)} is not a station cell`);
 		if (!connected(s.cell)) problems.push(`station ${fmt(s.cell)} is not connected to the first station`);
 	}
 	for (const c of layout.chargers) {

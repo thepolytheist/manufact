@@ -11,8 +11,8 @@ describe('facility presets', () => {
 	it('puts every built-in scenario in exactly one group, keeping their order', () => {
 		const groups = presetGroups(SCENARIO_PRESETS);
 		expect(groups.flatMap((g) => g.presets)).toEqual([...SCENARIO_PRESETS]);
-		expect(groups.map((g) => g.kind)).toEqual(['toteG2P']);
-		expect(groups[0]?.label).toBe('Tote goods-to-person');
+		expect(groups.map((g) => g.kind)).toEqual(['toteG2P', 'palletShip']);
+		expect(groups.map((g) => g.label)).toEqual(['Tote goods-to-person', 'Pallet shipping']);
 	});
 
 	it('leaves out a facility with no scenarios', () => {
