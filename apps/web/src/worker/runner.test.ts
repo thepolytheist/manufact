@@ -13,6 +13,7 @@ import {
 } from '@manufact/protocol';
 import { createSim, ENGINE_VERSION } from '@manufact/sim-core';
 import { describe, expect, it, vi } from 'vitest';
+import { type Codec, plainCodec } from './recorder';
 import { CADENCE, MAX_GAP_MS, Runner, type RunnerOptions, STEP_BUDGET_MS } from './runner';
 import { orderCounts } from './views';
 
@@ -41,7 +42,7 @@ function send(runner: Runner, command: unknown): void {
 const SCENARIO: Scenario = { ...presetScenario('small'), seed: 7, settings: { robots: 6, ordersPerHour: 600 } };
 
 /** A runner on a fake clock. `tickClock` makes every clock read advance time, to exhaust the step budget. */
-function setup(opts: { tickClock?: number; runner?: RunnerOptions } = {}) {
+function setup(opts: { tickClock?: number; runner?: RunnerOptions; codec?: Codec } = {}) {
 	let wall = 1000;
 	const posts: WorkerMessage[] = [];
 	const runner = new Runner(
@@ -50,7 +51,8 @@ function setup(opts: { tickClock?: number; runner?: RunnerOptions } = {}) {
 			now: () => {
 				wall += opts.tickClock ?? 0;
 				return wall;
-			}
+			},
+			...(opts.codec ? { codec: opts.codec } : {})
 		},
 		opts.runner
 	);
@@ -524,8 +526,8 @@ describe('Runner seeking', () => {
 	const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 	/** A run recorded for 10 sim-minutes at speed 1000, a snapshot every sim-minute, with commands along the way, then paused. */
-	async function recorded() {
-		const t = setup({ runner: { recorder: { minSimMs: 60_000, maxSimMs: 60_000 } } });
+	async function recorded(codec?: Codec) {
+		const t = setup({ runner: { recorder: { minSimMs: 60_000, maxSimMs: 60_000 } }, ...(codec ? { codec } : {}) });
 		const { runner, loaded, run } = t;
 		loaded({ ...SCENARIO, speed: 1000 });
 		const sim = () => runner.current as NonNullable<typeof runner.current>;
@@ -636,6 +638,43 @@ describe('Runner seeking', () => {
 			[3 * MINUTE, 'pause']
 		]);
 		expect(sim().state.settings.ordersPerHour).toBe(100);
+	});
+
+	it('finishes a seek whose snapshot was still decoding when a load was refused', { timeout: 60_000 }, async () => {
+		// Decoding waits until the test lets it go.
+		let release = () => {};
+		let hold = false;
+		const codec: Codec = {
+			encode: plainCodec.encode,
+			decode: async (bytes) => {
+				if (hold) await new Promise<void>((resolve) => (release = resolve));
+				return plainCodec.decode(bytes);
+			}
+		};
+		const { runner, sim, of } = await recorded(codec);
+		hold = true;
+		send(runner, { type: 'seek', tick: 3 * MINUTE });
+		await settle();
+		expect(runner.seekTarget).toBe(3 * MINUTE);
+		const replay: Replay = {
+			format: REPLAY_FORMAT,
+			version: REPLAY_VERSION,
+			engine: ENGINE_VERSION,
+			scenario: SCENARIO,
+			commands: [{ tick: 0, seq: 0, command: { type: 'injectFault', fault: 'robotStall', target: { kind: 'robot', id: 999 } } }],
+			endTick: 0,
+			checkpoints: []
+		};
+		send(runner, { type: 'loadReplay', replay });
+		expect(of('error').at(-1)?.message).toMatch(/^can't load the replay: /);
+		release();
+		for (let i = 0; i < 100 && runner.seekTarget !== null; i++) {
+			await settle();
+			runner.loop();
+		}
+		expect(runner.seekTarget).toBeNull();
+		expect(sim().state.clock.tick).toBe(3 * MINUTE);
+		expect(sim().hash()).toBe(straight(runner, 3 * MINUTE));
 	});
 
 	it("doesn't branch for a change the sim refuses", { timeout: 60_000 }, async () => {

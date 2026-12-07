@@ -378,10 +378,11 @@ export class Runner {
 			this.error(`can't seek: no snapshot before ${formatClock(target, sim.state.clock.tickMs)}`);
 			return;
 		}
-		const run = this.run;
 		this.recorder.load(snapshot.tick).then(
 			(state) => {
-				if (this.seeking?.id !== id || this.run !== run || this.failed) return;
+				// Still this seek, on this sim: a load that went through replaced the sim (and cleared the
+				// seek); a refused one only renumbered the run, and the seek carries on.
+				if (this.seeking?.id !== id || this.sim !== sim || this.failed) return;
 				this.attempt(() => this.restore(state, snapshot));
 				if (this.seeking) this.seeking.ready = true;
 			},

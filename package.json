@@ -16,7 +16,7 @@
 		"format": "biome check --write .",
 		"test": "vitest run",
 		"test:watch": "vitest",
-		"headless": "pnpm --filter @manufact/headless start",
+		"headless": "tsx tools/headless/src/main.ts",
 		"selfcheck": "bash scripts/selfcheck.sh",
 		"eli5:check": "bash scripts/eli5-check.sh --eli5-only .",
 		"verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm eli5:check && pnpm selfcheck",
@@ -30,6 +30,7 @@
 		"@manufact/sim-core": "workspace:*",
 		"@playwright/test": "1.63.0",
 		"@types/node": "^22.0.0",
+		"tsx": "4.23.15",
 		"typescript": "7.0.2",
 		"vitest": "5.1.2"
 	}
