@@ -64,6 +64,10 @@ export interface Summary {
 
 export interface Verified {
 	checked: number;
+	/** Of `checked`, every checkpoint in the file, the one at its end included: the whole run was verified. */
+	total: number;
+	/** True when every checkpoint was checked; false for a run cut short with --ticks or --hours. */
+	complete: boolean;
 	mismatches: { tick: number; expected: string; actual: string }[];
 }
 
@@ -217,7 +221,7 @@ export function run(
 	let minBattery = lowest();
 	// A checkpoint is the hash once every command of its tick is applied: flush, then compare.
 	const expected = new Map((checkpoints ?? []).map((c) => [c.tick, c.hash]));
-	const verified: Verified = { checked: 0, mismatches: [] };
+	const verified: Verified = { checked: 0, total: expected.size, complete: false, mismatches: [] };
 	const check = () => {
 		const tick = sim.state.clock.tick;
 		const hash = expected.get(tick);
@@ -236,6 +240,7 @@ export function run(
 	}
 	// Apply commands recorded at the final tick too (for example a closing pause), without another tick.
 	sim.flush();
+	verified.complete = verified.checked === verified.total;
 	return {
 		engine: ENGINE_VERSION,
 		preset: scenario.floor.preset ?? 'custom',
@@ -282,7 +287,13 @@ export function main(argv: readonly string[], io: Io): number {
 		if (opts.replay) {
 			const summary = runReplay(opts, readReplay(io.readFile(opts.replay), opts.replay));
 			io.out(JSON.stringify(summary));
-			return summary.verified && summary.verified.mismatches.length > 0 ? 1 : 0;
+			const verified = summary.verified as Verified;
+			// Shortening a run is the caller's choice, so it isn't a failure; but it isn't a verification of the whole run either.
+			if (!verified.complete)
+				io.err(
+					`replay cut short at tick ${summary.ticks}: ${verified.checked} of ${verified.total} checkpoints checked; the end was not verified`
+				);
+			return verified.mismatches.length > 0 ? 1 : 0;
 		}
 		const replay = opts.commands ? parseCommandLog(io.readFile(opts.commands)) : [];
 		const scenario = opts.scenario ? readScenario(io.readFile(opts.scenario), opts.scenario) : scenarioFromFlags(opts);

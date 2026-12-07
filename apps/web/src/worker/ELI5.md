@@ -52,6 +52,7 @@ the checkpoints (plus the head's hash when the sim is there). `loadReplay` plays
 0 as a replaying run and compares the hash at each checkpoint it reaches: the first mismatch
 posts "Replay diverged at …", and matching them all posts "Replay verified". A recorded
 command the sim refuses stops the replay there ("Replay stopped at …") and the run goes live.
+From a branch or a stop the recording is the run's own, its checkpoint at that tick included.
 
 ## Bridges
 

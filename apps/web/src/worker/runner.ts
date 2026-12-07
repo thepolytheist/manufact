@@ -348,6 +348,8 @@ export class Runner {
 		this.verify = null;
 		this.notice(`Branched at ${formatClock(tick, tickMs)}: the recorded run after this point was discarded.`);
 		this.goLive(sim);
+		// The cut tick's checkpoint is this run's own now; later commands at this tick keep it current.
+		this.recorder.checkpoint(tick, sim.hash());
 	}
 
 	/** The recorded command due now that the sim hasn't applied, if there is one: it was refused. */
@@ -371,6 +373,7 @@ export class Runner {
 				"this run doesn't reproduce the recording. Carrying on live from here."
 		);
 		this.goLive(sim);
+		this.recorder.checkpoint(tick, sim.hash());
 	}
 
 	/** Starts going to `tick` (clamped to the recording); the loop finishes it. */

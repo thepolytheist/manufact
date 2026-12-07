@@ -834,7 +834,11 @@ describe('Runner seeking', () => {
 			// Passes the format check, but there is no fault 999 to resolve at tick 600.
 			commands: [{ tick: 600, seq: 0, command: { type: 'resolveFault', faultId: 999 } }],
 			endTick: 1200,
-			checkpoints: [{ tick: 1200, hash: '0' }]
+			// One checkpoint at the refused record's own tick: its hash is of a state this run never reaches.
+			checkpoints: [
+				{ tick: 600, hash: 'abc' },
+				{ tick: 1200, hash: '0' }
+			]
 		};
 		const t = setup();
 		send(t.runner, { type: 'loadReplay', replay });
@@ -852,6 +856,14 @@ describe('Runner seeking', () => {
 		expect(sim.state.clock.tick).toBeGreaterThanOrEqual(900);
 		// The recording now ends where the replay stopped, and goes on with the live run.
 		expect(t.runner.recorder.log.some((r) => r.command.type === 'resolveFault')).toBe(false);
+		// From the stop the recording is this run's own, checkpoint at the stop included: exported, it verifies.
+		const again = exported(t.runner, t.of);
+		const at600 = again.checkpoints.find((c) => c.tick === 600)?.hash;
+		expect(at600).not.toBe('abc');
+		const other = setup();
+		send(other.runner, { type: 'loadReplay', replay: again });
+		send(other.runner, { type: 'step', ticks: again.endTick });
+		expect(other.of('notice').map((n) => n.message)).toEqual([expect.stringMatching(/^Replay verified: /)]);
 	});
 
 	it('carries a mismatch at the end on into a re-export', { timeout: 60_000 }, async () => {

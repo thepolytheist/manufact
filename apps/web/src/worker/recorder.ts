@@ -231,14 +231,16 @@ export class Recorder {
 
 	/**
 	 * The run branches at `tick`: forget everything recorded after it (commands, snapshots,
-	 * checkpoints), and make it the head.
+	 * checkpoints, and an imported checkpoint at `tick` this run hasn't matched), and make it the head.
 	 */
 	truncate(tick: number, commandsApplied: number): CommandRecord[] {
 		const dropped = this.records.slice(commandsApplied);
 		this.records = this.records.slice(0, commandsApplied);
 		this.snapshots = this.snapshots.filter((s) => s.tick <= tick);
-		this.checkpointList = this.checkpointList.filter((c) => c.tick <= tick);
-		for (const t of this.unconfirmed) if (t > tick) this.unconfirmed.delete(t);
+		// From the cut the recording is this run's own: an imported hash at the cut tick that it
+		// hasn't matched describes a state it never reached. Earlier unmatched ones stay as evidence.
+		this.checkpointList = this.checkpointList.filter((c) => c.tick < tick || (c.tick === tick && !this.unconfirmed.has(tick)));
+		for (const t of this.unconfirmed) if (t >= tick) this.unconfirmed.delete(t);
 		this.headTick = tick;
 		this.work = 0;
 		return dropped;

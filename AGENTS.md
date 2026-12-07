@@ -31,7 +31,9 @@ pnpm verify           # everything CI runs: typecheck, lint, test, build, ELI5 c
 pnpm e2e              # build, then the Playwright smoke test in Chromium (CI runs it as its own job)
 ```
 
-Relative paths given to `pnpm headless` are taken from the directory you ran pnpm in.
+Relative paths given to `pnpm headless` are taken from the directory you ran pnpm in. A replay run
+cut short with `--ticks` or `--hours` still exits 0; check `verified.complete` in its summary for a
+full verification.
 
 Run a single package's tests with `pnpm vitest run packages/sim-core`.
 

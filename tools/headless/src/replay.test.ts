@@ -63,7 +63,7 @@ describe('replay files', { timeout: 60_000 }, () => {
 		expect(parsed.replay).toEqual(replay);
 		expect(parsed.replay.commands.map((r) => r.command.type)).toEqual(['updateSettings', 'injectFault', 'pause', 'resume', 'setSpeed']);
 		const summary = runReplay(parseArgs(['--replay', 'r.json']), parsed.replay);
-		expect(summary.verified).toEqual({ checked: 5, mismatches: [] });
+		expect(summary.verified).toEqual({ checked: 5, total: 5, complete: true, mismatches: [] });
 		expect(summary.ticks).toBe(40 * MINUTE);
 		expect(summary.stateHash).toBe(hash);
 		expect(summary.replayRemaining).toBe(0);
@@ -82,12 +82,15 @@ describe('replay files', { timeout: 60_000 }, () => {
 	});
 
 	it('exits with 0 for a replay that reproduces, and plays only as long as asked', () => {
-		const { host, out } = io({ 'r.json': JSON.stringify(replay) });
+		const { host, out, err } = io({ 'r.json': JSON.stringify(replay) });
 		expect(main(['--replay', 'r.json'], host)).toBe(0);
-		expect(JSON.parse(out[0] as string).verified).toEqual({ checked: 5, mismatches: [] });
+		expect(JSON.parse(out[0] as string).verified).toEqual({ checked: 5, total: 5, complete: true, mismatches: [] });
+		expect(err).toEqual([]);
+		// Cut short on purpose: not a failure, but the summary and stderr say the end wasn't verified.
 		const short = io({ 'r.json': JSON.stringify(replay) });
 		expect(main(['--replay', 'r.json', '--ticks', String(15 * MINUTE)], short.host)).toBe(0);
-		expect(JSON.parse(short.out[0] as string).verified).toEqual({ checked: 2, mismatches: [] });
+		expect(JSON.parse(short.out[0] as string).verified).toEqual({ checked: 2, total: 5, complete: false, mismatches: [] });
+		expect(short.err).toEqual([`replay cut short at tick ${15 * MINUTE}: 2 of 5 checkpoints checked; the end was not verified`]);
 	});
 
 	it("refuses another engine's replay with exit code 1", () => {
