@@ -415,4 +415,14 @@ describe('pallet shipping floor', () => {
 		expect(out.some((d) => d.capacity === 1)).toBe(true);
 		expect(out.some((d) => d.capacity === 4)).toBe(true);
 	}, 60_000);
+	it('sizes the trailers docked at the start from the setting they were placed with', () => {
+		const sim = pallet({ trailerPallets: 3 });
+		const seeded = rows(sim.state.world.trailer).filter((t) => t.kind === 'outbound');
+		expect(seeded.length).toBeGreaterThan(0);
+		for (const t of seeded) expect(t.capacity).toBe(3);
+		// A change before the first tick waits for the next trailer, as it would at any other time.
+		sim.enqueue({ type: 'updateSettings', settings: { trailerPallets: 8 } });
+		sim.step(1);
+		for (const t of seeded) expect(get(sim.state.world.trailer, t.id)?.capacity).toBe(3);
+	});
 });
