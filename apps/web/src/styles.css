@@ -808,3 +808,18 @@ th {
 	align-items: center;
 	margin-top: 8px;
 }
+
+.settings .engine-confirm {
+	margin-top: 8px;
+	padding: 6px 10px;
+	border: 1px solid var(--warn);
+	border-radius: 4px;
+}
+
+.settings .engine-confirm p {
+	margin: 0;
+}
+
+.messages .fallback {
+	align-self: center;
+}

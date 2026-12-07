@@ -208,5 +208,45 @@ test('a run exports as a replay that imports back, replays and is verified', asy
 	await expect(
 		page.getByText(/Can't import old\.json: made with engine 0\.0\.1; this is .*; replays only reproduce on the same engine/)
 	).toBeVisible();
+	// The run is still live: no offer to drop it for the worker.
+	await expect(page.getByRole('button', { name: "Use this window's worker instead" })).toHaveCount(0);
 	expect(errors).toEqual([]);
+});
+
+test('switching engines asks first, and a sidecar the page cannot reach offers the worker instead', async ({ page, sim }) => {
+	test.skip(!sim, 'needs a sidecar to switch from');
+	await page.goto('/?e2e=1&speed=4');
+	const clock = page.getByTestId('clock');
+	await expect(clock).toBeVisible();
+	await page.getByRole('button', { name: 'Settings' }).click();
+	const panel = page.getByTestId('settings');
+	const engine = panel.getByLabel('Simulation runs in');
+
+	// Choosing the worker only asks; cancelling keeps the run in the sidecar.
+	await engine.selectOption('worker');
+	const confirm = panel.getByTestId('engine-confirm');
+	await expect(confirm).toContainText('export a replay first');
+	await confirm.getByRole('button', { name: 'Cancel' }).click();
+	await expect(confirm).toHaveCount(0);
+	await expect(engine).toHaveValue('sidecar');
+	await expect(page).toHaveURL(/sim=/);
+
+	// Confirming restarts in this window, and the sidecar stays on offer to switch back.
+	await engine.selectOption('worker');
+	await confirm.getByRole('button', { name: 'Restart in this window' }).click();
+	await expect(page).not.toHaveURL(/sim=/);
+	await expect(page.getByTestId('engine')).toHaveCount(0);
+	const before = (await clock.textContent()) ?? '';
+	await expect(clock).not.toHaveText(before, { timeout: 15_000 });
+	await page.getByRole('button', { name: 'Settings' }).click();
+	await expect(panel.getByLabel('Simulation runs in')).toHaveValue('worker');
+
+	// A sidecar that isn't there: the error offers the worker, which runs the same scenario.
+	await page.goto(`/?e2e=1&speed=4&preset=medium&sim=${encodeURIComponent('ws://127.0.0.1:9')}`);
+	await expect(page.getByText(/can't reach the simulation sidecar at ws:\/\/127\.0\.0\.1:9/)).toBeVisible();
+	await page.getByRole('button', { name: "Use this window's worker instead" }).click();
+	await expect(page).toHaveURL(/preset=medium/);
+	await expect(page).not.toHaveURL(/sim=/);
+	const start = (await clock.textContent()) ?? '';
+	await expect(clock).not.toHaveText(start, { timeout: 15_000 });
 });

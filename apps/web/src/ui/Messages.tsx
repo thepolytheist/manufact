@@ -1,9 +1,17 @@
+import { engineSearch } from '../state/socket';
 import { useApp } from '../state/store';
 
-/** Notices (ignored URL parameters) and worker errors, over the scene. */
+/**
+ * Notices (ignored URL parameters) and worker errors, over the scene. When a sidecar run has
+ * stopped (it couldn't connect, lost its connection or failed), the page offers the way back: the
+ * same scenario on this window's Web Worker. A live run's errors don't, since reloading would
+ * drop a run that can still be exported.
+ */
 export function Messages() {
 	const notice = useApp((s) => s.notice);
 	const errors = useApp((s) => s.errors);
+	const sidecar = useApp((s) => s.sidecar);
+	const stopped = useApp((s) => s.stopped);
 	if (!notice && errors.length === 0) return null;
 	return (
 		<div className="messages">
@@ -21,6 +29,15 @@ export function Messages() {
 					{e}
 				</div>
 			))}
+			{sidecar && stopped && (
+				<button
+					type="button"
+					className="fallback"
+					onClick={() => window.location.assign(`${window.location.pathname}${engineSearch(window.location.search, null)}`)}
+				>
+					Use this window's worker instead
+				</button>
+			)}
 		</div>
 	);
 }
