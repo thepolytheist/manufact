@@ -26,6 +26,10 @@ what it needs to draw.
 - `recorder.ts`: the recording of the current branch of the run: every command record
   (including a recorded future still to replay), the head (the furthest tick reached),
   snapshots of the state and their checkpoint hashes.
+- `facility.ts`: `facilityViews(kind)`, what the runner sends that depends on the kind of
+  warehouse: the static world, robot frames, entity views, the facility's rows in each diff
+  (with its own running order counts) and the CSV exports. Tote goods-to-person's are built
+  from `views.ts` and `csv.ts`.
 - `views.ts`: plain views of the sim for the page: orders, stations, faults, technicians,
   dropped pods, one entity in detail, overlays and counts.
 - `csv.ts`: the metrics and orders CSV files.

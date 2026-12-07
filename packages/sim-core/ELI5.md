@@ -20,7 +20,7 @@ in fixed time steps, the same way every time for the same inputs.
   and by the [web app](../../apps/web/ELI5.md), whose Web Worker runs it and reads the state
   to build what the page shows.
 
-A run is `createSim({ seed, layout, settings })`, or `restoreSim(state, { layout })` to carry
+A run is `createSim({ seed, layout, settings, facility })`, or `restoreSim(state, { layout })` to carry
 on from a saved state. Then the only ways in are commands (`enqueue`) and time (`step` or
 `advance`). The ways out are the state, its hash and the event log.
 
@@ -29,6 +29,9 @@ on from a saved state. Then the only ways in are commands (`enqueue`) and time (
 - `index.ts`: `createSim` and `restoreSim` tie the pieces together and define `SimState`, the
   whole run as plain JSON (seed, settings, clock, random streams, world, commands, metrics).
   A saved state leaves out the floor; `restoreSim` takes it back, and refuses another engine's.
+- `facility.ts`, `facilities/`: a `FacilityModule` is one kind of warehouse (tote goods-to-person is the default and only one so far).
+  It owns its entity tables, the settings it reads, seeding, its systems and their order, and its metrics; the engine itself is shared.
+  `FACILITIES` holds them, `facilityOf` finds a run's. A state names its facility only when it isn't tote, so tote hashes and replays are unchanged.
 - `clock.ts`: the tick counter, pause and speed. `TickPacer` turns real elapsed time into a
   whole number of ticks without losing any to rounding.
 - `rng.ts`: the seeded random number generator, with named streams such as `'inventory'`.
@@ -45,11 +48,10 @@ on from a saved state. Then the only ways in are commands (`enqueue`) and time (
   different pods. It refuses, before building anything, a fleet with no parking spot each
   (chargers don't count: a robot done charging needs somewhere to go) or a catalog too big for
   the bins. `seedProblem` runs the same checks without building, for the scenario schema.
-- `systems/`: what happens inside a tick, in a fixed order: new orders, faults, the WMS, the charging
+- `systems/`: what happens inside a tick, in the facility's order (tote's here): new orders, faults, the WMS, the charging
   policy, allocation, task progress, picking at stations, path planning, deadlock recovery,
   motion, charging energy, packing, the problem-solve desk and shipping, restocking and cycle
-  counts, then metrics. Each turns the state
-  at tick `now` into the state at `now + 1`.
+  counts, then metrics. Each turns the state at tick `now` into the state at `now + 1`.
 - `nav/`, `orders/` and `faults/`: see their guides above.
 - `metrics.ts`: running totals for throughput, cycle time, utilization, station idle time,
   pod reuse and units shipped, written off and lost, plus fault counts and MTTR, and `metricsSummary`, which turns them into readable figures.
@@ -89,8 +91,7 @@ are left out of the state hash. The log stores frozen copies, so a subscriber ca
 history. A subscriber that throws can't break the sim either: the others still run, and
 `step`, `advance` or `flush` throws the errors together as a `SubscriberError` once the state
 is consistent. Its `result` says what the call did, so a frame is never sent twice. A subscriber
-can't step the sim itself (those calls throw), but it can `enqueue`: the command waits for the
-next tick boundary.
+can't step the sim itself (those calls throw), but it can `enqueue`: the command waits for the next tick boundary.
 
 ## Gotchas
 
@@ -106,8 +107,7 @@ next tick boundary.
 - Speed is capped at 1000× (`MAX_SPEED`), and one `advance` call runs at most 100,000 ticks
   (`MAX_TICKS_PER_ADVANCE`). A frame past that bound loses the rest of its time instead of
   carrying it, like a game skipping the time a background tab was away.
-- During a replay the log already holds every command. A subscriber that enqueues in
-  reaction to events would add them a second time, so don't.
+- During a replay the log already holds every command. A subscriber that enqueues in reaction to events would add them a second time, so don't.
 - Robot work comes from orders: the WMS turns booked stock into `fetchPod` trips. Restocking
   empty bins is a placeholder until inbound arrives in M9.
 - Metrics live in the state, so they are part of the hash: a change to what is counted changes
