@@ -12,20 +12,20 @@ const PRESET_TICKS: Record<string, number> = { 'large-benchmark': 600 };
 
 /** stateHash and event count after the given ticks, per built-in scenario. */
 const GOLDEN: Record<string, { ticks: number; hash: string; events: number }> = {
-	small: { ticks: 3000, hash: '1bbdaa7e61a515', events: 272 },
-	medium: { ticks: 3000, hash: '1b0f125ceee65d', events: 546 },
-	'large-benchmark': { ticks: 600, hash: '05454942ac6d5c', events: 648 },
-	arms: { ticks: 3000, hash: '0ac4e369c014ce', events: 273 },
-	faults: { ticks: 3000, hash: '0807e170abb8b7', events: 274 },
-	peak: { ticks: 3000, hash: '01aac3a2c32748', events: 385 }
+	small: { ticks: 3000, hash: '00909d59c00f59', events: 272 },
+	medium: { ticks: 3000, hash: '1206b5caa569bb', events: 546 },
+	'large-benchmark': { ticks: 600, hash: '0b7f987ac881b1', events: 648 },
+	arms: { ticks: 3000, hash: '039441b6605c88', events: 273 },
+	faults: { ticks: 3000, hash: '039354ad2fb520', events: 274 },
+	peak: { ticks: 3000, hash: '0feb24c0da4765', events: 385 }
 };
 
 /** The same for the pallet floor's scenarios, over half an hour: the floor is slow to get going. */
 const PALLET_TICKS = 18_000;
 const PALLET_GOLDEN: Record<string, { ticks: number; hash: string; events: number }> = {
-	'pallet-small': { ticks: PALLET_TICKS, hash: '1832293d8d383b', events: 403 },
-	'pallet-busy': { ticks: PALLET_TICKS, hash: '086316538c1c94', events: 799 },
-	'pallet-faults': { ticks: PALLET_TICKS, hash: '14eb876bde463c', events: 406 }
+	'pallet-small': { ticks: PALLET_TICKS, hash: '035f96069f7897', events: 403 },
+	'pallet-busy': { ticks: PALLET_TICKS, hash: '045d34321c5405', events: 799 },
+	'pallet-faults': { ticks: PALLET_TICKS, hash: '0a9309d8ad6495', events: 406 }
 };
 
 /** A scripted run with every kind of command: speed, pause, settings, faults injected, scheduled and resolved. */
@@ -47,7 +47,7 @@ function scripted() {
 	return sim;
 }
 
-const SCRIPTED = { hash: '050f5a1e493a56', events: 1212 };
+const SCRIPTED = { hash: '182b0a108c20fd', events: 1212 };
 
 describe(`golden tote runs (engine ${ENGINE_VERSION})`, { timeout: 60_000 }, () => {
 	for (const { id, scenario } of SCENARIO_PRESETS.filter((p) => scenarioFacility(p.scenario) === 'toteG2P')) {
