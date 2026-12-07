@@ -348,6 +348,7 @@ export interface EntityRef {
 
 export type World = { [K in EntityKind]: Table<EntityTypes[K]> };
 
-export function createWorld(): World {
-	return Object.fromEntries(ENTITY_KINDS.map((kind) => [kind, createTable()])) as World;
+/** An empty world with a table for each of `kinds` (every kind by default), created in that order. */
+export function createWorld(kinds: readonly EntityKind[] = ENTITY_KINDS): World {
+	return Object.fromEntries(kinds.map((kind) => [kind, createTable()])) as World;
 }
