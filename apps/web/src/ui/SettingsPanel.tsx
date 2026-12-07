@@ -232,6 +232,11 @@ function FieldRow(props: {
 	);
 }
 
+/** Another run started while an imported file was being read: the newer choice wins. */
+function staleImport(name: string): string {
+	return `Ignored ${name}: another run started while it was being read.`;
+}
+
 /**
  * Export the running scenario as a file, or import one and restart with it. The export holds the
  * settings as they stand now, so its run starts with any changes applied along the way.
@@ -243,6 +248,7 @@ function ScenarioFiles({ current }: { current: Scenario }) {
 		downloadText(filename, text, 'application/json');
 	};
 	const importFile = async (file: File) => {
+		const run = bridge().currentRun;
 		const text = await readFileText(file);
 		if (!text.ok) {
 			dispatch({ type: 'error', message: text.message });
@@ -253,8 +259,11 @@ function ScenarioFiles({ current }: { current: Scenario }) {
 			dispatch({ type: 'error', message: read.message });
 			return;
 		}
+		if (!bridge().loadIfStill(run, { type: 'load', scenario: read.scenario })) {
+			dispatch({ type: 'error', message: staleImport(file.name) });
+			return;
+		}
 		useApp.setState({ notice: read.notice });
-		bridge().send({ type: 'load', scenario: read.scenario });
 	};
 	return (
 		<div className="settings-actions">
@@ -287,6 +296,7 @@ function ScenarioFiles({ current }: { current: Scenario }) {
 function ReplayFiles() {
 	const input = useRef<HTMLInputElement>(null);
 	const importFile = async (file: File) => {
+		const run = bridge().currentRun;
 		const text = await readFileText(file);
 		if (!text.ok) {
 			dispatch({ type: 'error', message: text.message });
@@ -297,7 +307,8 @@ function ReplayFiles() {
 			dispatch({ type: 'error', message: read.message });
 			return;
 		}
-		bridge().send({ type: 'loadReplay', replay: read.replay });
+		if (!bridge().loadIfStill(run, { type: 'loadReplay', replay: read.replay }))
+			dispatch({ type: 'error', message: staleImport(file.name) });
 	};
 	return (
 		<div className="settings-actions">

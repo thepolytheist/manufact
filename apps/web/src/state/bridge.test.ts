@@ -86,6 +86,19 @@ describe('Bridge', () => {
 		]);
 	});
 
+	it("drops an import's load when another load went out while its file was being read", () => {
+		const { worker, sent } = fakeWorker();
+		const bridge = new Bridge(worker);
+		const slow = bridge.currentRun;
+		// While the slow file is read, the user picks another scenario, and a second import starts.
+		bridge.send({ type: 'load', scenario: presetScenario('medium') });
+		const quick = bridge.currentRun;
+		expect(bridge.loadIfStill(quick, { type: 'load', scenario: presetScenario('large') })).toBe(true);
+		expect(bridge.loadIfStill(slow, { type: 'load', scenario: presetScenario('small') })).toBe(false);
+		expect((sent as { run: number; command: { type: string } }[]).map((e) => e.run)).toEqual([1, 2]);
+		expect(bridge.currentRun).toBe(2);
+	});
+
 	it('reports a malformed message instead of applying it', () => {
 		const { worker, emit } = fakeWorker();
 		new Bridge(worker);

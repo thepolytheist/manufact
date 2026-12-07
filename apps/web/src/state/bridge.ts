@@ -63,6 +63,21 @@ export class Bridge {
 		this.worker.postMessage(envelope);
 	}
 
+	/** The run commands go to now. An import notes it before it waits for a file; see `loadIfStill`. */
+	get currentRun(): number {
+		return this.run;
+	}
+
+	/**
+	 * Sends a load, unless another load went out since `run` was noted: a file that took long to read
+	 * mustn't replace a run the user started after picking it. Returns whether it was sent.
+	 */
+	loadIfStill(run: number, command: Extract<Command, { type: 'load' | 'loadReplay' }>): boolean {
+		if (this.run !== run) return false;
+		this.send(command);
+		return true;
+	}
+
 	select(ref: EntityRef | null): void {
 		// Selecting something shows it in the inspector, which shares the settings panel's place.
 		useApp.setState({ selection: ref, inspect: null, ...(ref ? { settingsOpen: false } : {}) });

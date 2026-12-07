@@ -67,7 +67,8 @@ request `export`; `scenario` when the running scenario changes; `notice` and `er
 
 - A checkpoint is the hash once every command of its tick is applied. A command that lands on
   a tick after its snapshot was taken (sent while paused) updates that checkpoint's hash, or
-  a replay could never match it.
+  a replay could never match it. An imported checkpoint this run hasn't matched keeps the
+  file's hash, so a re-export carries a mismatch on instead of hiding it.
 - Snapshots fall where wall time says (heavy floors snapshot more often), but where a seek
   lands never depends on that: the state at a tick is the same whichever snapshot it came from.
 - Seeking to an old time is slower once the budget has thinned the snapshots there.

@@ -49,7 +49,7 @@ describe('replay files', () => {
 			scenario: presetScenario('small'),
 			commands: [],
 			endTick: 0,
-			checkpoints: []
+			checkpoints: [{ tick: 0, hash: '0' }]
 		};
 		expect(readReplayFile(JSON.stringify(replay), 'old.json')).toEqual({
 			ok: false,

@@ -73,6 +73,9 @@ const ReplayShape = z
 			if (c.tick > replay.endTick)
 				ctx.addIssue({ code: 'custom', path: ['checkpoints', i, 'tick'], message: `is after endTick (${replay.endTick})` });
 		});
+		// A replay that plays to its end checks its end: without this, a run could "pass" unchecked.
+		if (replay.checkpoints.at(-1)?.tick !== replay.endTick)
+			ctx.addIssue({ code: 'custom', path: ['checkpoints'], message: `must end with a checkpoint at endTick (${replay.endTick})` });
 	});
 
 export type ReplayResult = { ok: true; replay: Replay } | { ok: false; problems: string[] };

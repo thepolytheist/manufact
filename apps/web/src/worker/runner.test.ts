@@ -474,7 +474,7 @@ describe('Runner recording', () => {
 			scenario: SCENARIO,
 			commands: [{ tick: 0, seq: 0, command: { type: 'injectFault', fault: 'robotStall', target: { kind: 'robot', id: 999 } } }],
 			endTick: 0,
-			checkpoints: []
+			checkpoints: [{ tick: 0, hash: '0' }]
 		};
 		send(runner, { type: 'loadReplay', replay });
 		expect(of('error').at(-1)?.message).toMatch(/^can't load the replay: /);
@@ -663,7 +663,7 @@ describe('Runner seeking', () => {
 			scenario: SCENARIO,
 			commands: [{ tick: 0, seq: 0, command: { type: 'injectFault', fault: 'robotStall', target: { kind: 'robot', id: 999 } } }],
 			endTick: 0,
-			checkpoints: []
+			checkpoints: [{ tick: 0, hash: '0' }]
 		};
 		send(runner, { type: 'loadReplay', replay });
 		expect(of('error').at(-1)?.message).toMatch(/^can't load the replay: /);
@@ -823,6 +823,33 @@ describe('Runner seeking', () => {
 		const first = changed.checkpoints.find((c) => c.tick > record.tick) as Replay['checkpoints'][number];
 		expect(notices[0]).toMatch(/^Replay diverged at Day 1 · \d\d:\d\d:\d\d: this run doesn't reproduce the recording\.$/);
 		expect(notices[0]).toContain(`00:0${Math.floor(first.tick / MINUTE)}:00`);
+	});
+
+	it('carries a mismatch at the end on into a re-export', { timeout: 60_000 }, async () => {
+		const { runner, of, head, headHash } = await recorded();
+		const replay = exported(runner, of);
+		// The recording ends paused; the importing worker plays on, so going live resumes the sim at the head.
+		expect(replay.commands.at(-1)?.command.type).toBe('pause');
+		const wrong = structuredClone(replay);
+		(wrong.checkpoints.at(-1) as Replay['checkpoints'][number]).hash = 'bad';
+		const other = setup();
+		playReplay(other, wrong);
+		expect(other.of('notice').map((n) => n.message)).toEqual([expect.stringMatching(/^Replay diverged at /)]);
+		const again = exported(other.runner, other.of);
+		// The resume landed at the head, but the recording's hash there stays: a recipient sees the mismatch too.
+		expect(again.commands.slice(4).map((r) => [r.tick, r.command.type])).toContainEqual([head, 'resume']);
+		expect(again.checkpoints.find((c) => c.tick === head)?.hash).toBe('bad');
+		// A matching end becomes the run's own checkpoint, and follows the commands added at the head.
+		const good = setup();
+		playReplay(good, replay);
+		const fine = exported(good.runner, good.of);
+		expect(fine.commands.slice(4).map((r) => [r.tick, r.command.type])).toContainEqual([head, 'resume']);
+		const end = fine.checkpoints.find((c) => c.tick === head)?.hash;
+		expect(end).not.toBe(headHash);
+		const check = createSim({ ...simOptions(fine.scenario), replay: fine.commands });
+		check.step(head);
+		check.flush();
+		expect(end).toBe(check.hash());
 	});
 
 	it("refuses another engine's replay, keeping the run it has", async () => {

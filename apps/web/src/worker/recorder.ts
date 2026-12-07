@@ -80,6 +80,11 @@ export class Recorder {
 	private readonly opts: Required<Omit<RecorderOptions, 'codec'>>;
 	private snapshots: Snapshot[] = [];
 	private checkpointList: Checkpoint[] = [];
+	/**
+	 * Ticks of imported checkpoints this run hasn't matched yet. Their hash is the recording's
+	 * evidence, so it is never replaced: a re-export carries a mismatch on instead of hiding it.
+	 */
+	private unconfirmed = new Set<number>();
 	/** Every command record on this branch, in seq order, including any not replayed yet. */
 	private records: CommandRecord[] = [];
 	private headTick = 0;
@@ -101,6 +106,7 @@ export class Recorder {
 	reset(log: readonly CommandRecord[] = [], head = 0, checkpoints: readonly Checkpoint[] = []): void {
 		this.snapshots = [];
 		this.checkpointList = checkpoints.map(({ tick, hash }) => ({ tick, hash }));
+		this.unconfirmed = new Set(checkpoints.map((c) => c.tick));
 		this.records = [...log];
 		this.headTick = head;
 		this.work = 0;
@@ -147,7 +153,7 @@ export class Recorder {
 		// later at the same tick (sent while paused, say) are part of it, so the hash moves with them.
 		if (this.records.length > recorded) {
 			const current = this.checkpointList.find((c) => c.tick === clock.tick);
-			if (current) current.hash = sim.hash();
+			if (current && !this.unconfirmed.has(current.tick)) current.hash = sim.hash();
 		}
 		if (clock.tick > this.headTick) this.headTick = clock.tick;
 		if (this.due(clock.tick, clock.tickMs)) this.take(sim);
@@ -232,6 +238,7 @@ export class Recorder {
 		this.records = this.records.slice(0, commandsApplied);
 		this.snapshots = this.snapshots.filter((s) => s.tick <= tick);
 		this.checkpointList = this.checkpointList.filter((c) => c.tick <= tick);
+		for (const t of this.unconfirmed) if (t > tick) this.unconfirmed.delete(t);
 		this.headTick = tick;
 		this.work = 0;
 		return dropped;
@@ -240,5 +247,10 @@ export class Recorder {
 	/** Adds the hash at `tick` as a checkpoint (the head's, on export). */
 	checkpoint(tick: number, hash: string): void {
 		this.addCheckpoint({ tick, hash });
+	}
+
+	/** This run matched the imported checkpoint at `tick`: from now on it is the run's own, kept current. */
+	confirm(tick: number): void {
+		this.unconfirmed.delete(tick);
 	}
 }

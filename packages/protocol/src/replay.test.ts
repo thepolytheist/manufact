@@ -75,14 +75,21 @@ describe('parseReplay', () => {
 	it('checks the checkpoints are in order, within the run, and hashes', () => {
 		const r = replay();
 		const with_ = (checkpoints: Replay['checkpoints']) => problems({ ...r, checkpoints });
-		expect(
-			with_([
-				{ tick: 600, hash: 'ab' },
-				{ tick: 600, hash: 'cd' }
-			])
-		).toEqual(['checkpoints.1.tick: checkpoints must be in increasing tick order']);
-		expect(with_([{ tick: 5000, hash: 'ab' }])).toEqual(['checkpoints.0.tick: is after endTick (1200)']);
-		expect(with_([{ tick: 0, hash: 'not a hash' }])).toEqual(['checkpoints.0.hash: must be a hex state hash']);
+		const end = { tick: 1200, hash: 'ef' };
+		expect(with_([{ tick: 600, hash: 'ab' }, { tick: 600, hash: 'cd' }, end])).toEqual([
+			'checkpoints.1.tick: checkpoints must be in increasing tick order'
+		]);
+		expect(with_([{ tick: 0, hash: 'not a hash' }, end])).toEqual(['checkpoints.0.hash: must be a hex state hash']);
+	});
+
+	it('needs a checkpoint at the end, so playing it to the end checks something', () => {
+		const r = replay();
+		const with_ = (checkpoints: Replay['checkpoints']) => problems({ ...r, checkpoints });
+		const missing = 'checkpoints: must end with a checkpoint at endTick (1200)';
+		expect(with_([])).toEqual([missing]);
+		expect(with_([{ tick: 0, hash: 'ab' }])).toEqual([missing]);
+		expect(with_([{ tick: 5000, hash: 'ab' }])).toEqual(['checkpoints.0.tick: is after endTick (1200)', missing]);
+		expect(with_([{ tick: 1200, hash: 'ab' }])).toEqual([]);
 	});
 
 	it('takes JSON text, but the isReplay guard takes only the object', () => {

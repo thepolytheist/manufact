@@ -536,6 +536,7 @@ export class Runner {
 		const expected = verify.checks.get(tick);
 		if (expected === undefined || verify.checked.has(tick)) return;
 		verify.checked.add(tick);
+		if (sim.hash() === expected) this.recorder.confirm(tick);
 		if (sim.hash() !== expected) {
 			this.verify = null;
 			this.notice(`Replay diverged at ${formatClock(tick, tickMs)}: this run doesn't reproduce the recording.`);
