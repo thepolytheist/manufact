@@ -1,6 +1,6 @@
-import { decodeWire, encodeWire, hello } from '@manufact/protocol';
+import { decodeWire, encodeWire, HELLO_TIMEOUT_MS, hello } from '@manufact/protocol';
 import { describe, expect, it } from 'vitest';
-import { availableSidecar, engineSearch, HELLO_TIMEOUT_MS, type SocketLike, SocketWorker, simTarget } from './socket';
+import { availableSidecar, engineSearch, type SocketLike, SocketWorker, simTarget } from './socket';
 
 class FakeSocket implements SocketLike {
 	binaryType = 'blob';

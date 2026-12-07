@@ -6,7 +6,7 @@
  * Nothing is sent until the sidecar has greeted the page with a matching `hello` (same engine and
  * protocol) and the page has greeted it back, so a sidecar from another build never starts a run.
  */
-import { decodeWire, encodeWire, hello, helloProblem } from '@manufact/protocol';
+import { decodeWire, encodeWire, HELLO_TIMEOUT_MS, hello, helloProblem } from '@manufact/protocol';
 import type { WorkerLike } from './bridge';
 
 /** What the page needs of a WebSocket, so tests can stand in for one. */
@@ -22,9 +22,6 @@ export interface SocketLike {
 }
 
 const OPEN = 1;
-/** How long an open sidecar has to greet the page. One from before the handshake never does. */
-export const HELLO_TIMEOUT_MS = 5000;
-
 /** Runs `f` after `ms`; returns what cancels it. Tests pass their own. */
 export type Wait = (f: () => void, ms: number) => () => void;
 const wait: Wait = (f, ms) => {

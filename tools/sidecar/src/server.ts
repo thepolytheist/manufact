@@ -12,7 +12,7 @@
  */
 import type { IncomingMessage } from 'node:http';
 import { performance } from 'node:perf_hooks';
-import { decodeWire, encodeWire, hello, helloProblem, type WorkerMessage } from '@manufact/protocol';
+import { decodeWire, encodeWire, HELLO_TIMEOUT_MS, hello, helloProblem, type WorkerMessage } from '@manufact/protocol';
 import { gzipCodec, Runner, type RunnerOptions } from '@manufact/runner';
 import { type RawData, type WebSocket, WebSocketServer } from 'ws';
 
@@ -36,6 +36,8 @@ export interface SidecarOptions {
 	maxPayload?: number;
 	/** Pages served at once; default `MAX_CONNECTIONS`. Past it, a connection is refused. */
 	maxConnections?: number;
+	/** How long a page has to greet the sidecar; default `HELLO_TIMEOUT_MS`. */
+	helloTimeoutMs?: number;
 }
 
 export interface Sidecar {
@@ -90,7 +92,7 @@ export function startSidecar(options: SidecarOptions = {}): Promise<Sidecar> {
 		// A bad frame (say, one over the size limit) is reported here, and ws closes that socket.
 		// Without a listener Node would throw, ending every other page's run with it.
 		socket.on('error', (error) => log(`connection error: ${error.message}`));
-		const stop = serve(socket, options.runner, log);
+		const stop = serve(socket, options.runner, log, options.helloTimeoutMs ?? HELLO_TIMEOUT_MS);
 		socket.on('close', () => {
 			open--;
 			stop();
@@ -119,7 +121,7 @@ export function startSidecar(options: SidecarOptions = {}): Promise<Sidecar> {
 }
 
 /** Runs one page's sim on `socket`. Returns what stops it. */
-function serve(socket: WebSocket, options: RunnerOptions | undefined, log: (line: string) => void): () => void {
+function serve(socket: WebSocket, options: RunnerOptions | undefined, log: (line: string) => void, helloTimeoutMs: number): () => void {
 	const send = (message: WorkerMessage) => {
 		if (socket.readyState !== socket.OPEN) return;
 		// Poses and overlays are superseded by the next ones: skip them while the page is behind.
@@ -127,15 +129,31 @@ function serve(socket: WebSocket, options: RunnerOptions | undefined, log: (line
 		socket.send(encodeWire(message));
 	};
 	const runner = new Runner({ post: send, now: () => performance.now(), codec: gzipCodec }, options);
-	// Greet first; nothing the page sends reaches the runner until its own greeting matches.
+	// Greet first; nothing the page sends reaches the runner until its own greeting matches. A page
+	// that sends anything else first, or nothing in time, is refused, and the connection ignored after.
 	socket.send(encodeWire(hello()));
 	let greeted = false;
+	let refused = false;
+	const refuse = (problem: string) => {
+		refused = true;
+		if (deadline) clearTimeout(deadline);
+		// JSON-quoted, so text the page sent can't break the log into lines of its own.
+		log(`refused a page: ${JSON.stringify(problem)}`);
+		send({ type: 'error', message: problem, fatal: true });
+		socket.close();
+	};
+	let deadline: ReturnType<typeof setTimeout> | null = setTimeout(
+		() => refuse(helloProblem(undefined, 'the page') as string),
+		helloTimeoutMs
+	);
 	socket.on('message', (data: RawData, isBinary: boolean) => {
+		if (refused) return;
 		let message: unknown;
 		try {
 			if (!isBinary) throw new TypeError('expected a binary message');
 			message = decodeWire(bytesOf(data));
 		} catch (error) {
+			if (!greeted) return refuse(helloProblem(undefined, 'the page') as string);
 			send({
 				type: 'error',
 				message: `a message from the page could not be read: ${error instanceof Error ? error.message : String(error)}`
@@ -144,13 +162,10 @@ function serve(socket: WebSocket, options: RunnerOptions | undefined, log: (line
 		}
 		if (!greeted) {
 			const problem = helloProblem(message, 'the page');
-			if (problem) {
-				log(`refused a page: ${problem}`);
-				send({ type: 'error', message: problem, fatal: true });
-				socket.close();
-				return;
-			}
+			if (problem) return refuse(problem);
 			greeted = true;
+			if (deadline) clearTimeout(deadline);
+			deadline = null;
 			return;
 		}
 		guard(() => runner.handle(message));
@@ -172,6 +187,7 @@ function serve(socket: WebSocket, options: RunnerOptions | undefined, log: (line
 	};
 	loop();
 	return () => {
+		if (deadline) clearTimeout(deadline);
 		if (timer) clearTimeout(timer);
 		timer = null;
 	};

@@ -15,6 +15,9 @@ import { ENGINE_VERSION } from '@manufact/sim-core';
  */
 export const PROTOCOL_VERSION = 1;
 
+/** How long either side waits for the other's greeting. A build from before the handshake never sends one. */
+export const HELLO_TIMEOUT_MS = 5000;
+
 export interface HelloMessage {
 	type: 'hello';
 	engineVersion: string;
