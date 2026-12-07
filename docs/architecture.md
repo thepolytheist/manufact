@@ -192,7 +192,7 @@ Tauri wraps the static build. Optional later work: run sim-core in a Node/Bun si
 
 ### Extensibility for the pallet center
 
-Facility type is a `FacilityModule` interface. It provides the layout generator, entity types, systems to register, and render components. The tote G2P module is the first implementation. The pallet/shipping module (inbound docks, depalletize, conveyors, palletize, forklifts/AGVs) comes later.
+Facility type is a `FacilityModule` interface. It provides the layout generator, entity types, systems to register, and render components. The tote G2P module is the first implementation. The pallet/shipping module (inbound docks, depalletize, conveyors, palletize, forklifts/AGVs) is the second; both are described below.
 
 **As built in M9: facility modules** (#54). The tote run is unchanged: `test/golden.test.ts` pins the state hash and metrics of every built-in scenario, and the refactor kept every one.
 
@@ -203,6 +203,25 @@ Facility type is a `FacilityModule` interface. It provides the layout generator,
 - **web** (`apps/web/src/facilities/`): `FACILITY_UI[kind]` gives a facility's label and the scene layers only it has (tote: fixtures and pods). The floor, robots, paths, highlights, fault markers and technicians are shared. The URL takes `facility=` (absent means tote, so older links work), and the scenario picker groups the built-in scenarios by facility.
 - **Adding a facility:** add its kind to `FACILITY_KINDS`, a module to `FACILITIES`, its views to `facilityViews`, its diff to `DiffMessage`, and its entry to `FACILITY_UI` and `FACILITY_LABELS`; give it presets in `SCENARIO_PRESETS` with `facility` set. The type checker points at each place a facility must be handled.
 - **Not yet split:** settings stay one flat `SimSettings` (each module lists the keys it reads), fault targets and handlers are still the tote catalog, and the tote views stay in `packages/runner/src/views.ts`. The pallet center (#55) is where those seams get their second user.
+
+**As built in M9: the pallet shipping center** (#55). A second facility, `palletShip`, runs on the same engine. The tote golden hashes are unchanged.
+
+- **The flow** (`packages/sim-core/src/facilities/pallet.ts`), a cross-dock with a case buffer:
+  1. Inbound trucks arrive at random (`inboundTrucksPerHour`), wait in a yard of at most three, and back onto a free inbound door. Their single-SKU pallets are chosen to keep the buffer stocked: up to half its capacity, shared out by SKU popularity, plus what waiting orders need.
+  2. Forklifts carry each pallet to a depalletizer, which puts its cases on the conveyor to the case buffer one at a time while the conveyor and buffer have room.
+  3. Store orders (cases per SKU) come from the shared order generator. Once the buffer holds an order's cases, the WMS books them and releases it to a free palletizer, where an empty pallet starts. The buffer sends the booked cases down the conveyor.
+  4. The palletizer stacks a case every `palletizeCaseMs`; a complete order is `staged`, and a forklift takes its pallet to the outbound trailer with the most room.
+  5. Outbound trailers come on a schedule and leave when full or due; the orders aboard ship then, late if past their cutoff.
+
+  Order statuses add `building`, `staged` and `loaded` to the shared lifecycle.
+- **Reuse:** forklifts are robots and pallets are pods, so the planner, reservations, motion, charging, allocation, deadlock recovery, technicians and robot faults are the tote ones. A pallet move is a `movePallet` task: fetch the pallet, carry it to a dock or station, set it down. `stationDown` also takes depalletizers and palletizers. Two faults are new: `conveyorJam` (nothing moves on or off the conveyor until a technician clears it) and `damagedCase` (the next case a palletizer scans is written off, and its line books another).
+- **Floor** (`packages/layouts/src/pallet.ts`, `generatePalletShip`, presets `small` and `medium`): dock doors along the south wall (inbound west, outbound east), depalletizers and palletizers along the north wall in the same U-shaped pockets as pick stations, a highway ring, parking and chargers, and the case buffer in the middle. The conveyor is overhead: it is drawn, but it isn't a floor zone. `layout.pallet` holds the pallet-only parts.
+- **Absent, not empty:** pallet tables (trailers, cases, the buffer), settings (`PALLET_SETTING_KEYS`, with `PALLET_DEFAULTS` for the tote settings a pallet floor changes) and metrics (`metrics.pallet`) exist only on a pallet run. So a tote state, its hash and `ENGINE_VERSION` stay as they were.
+- **protocol:** the floor and settings are checked per facility (`FACILITY_SCHEMAS`). The presets `pallet-small`, `pallet-busy` and `pallet-faults` sit in `SCENARIO_PRESETS` with `facility: 'palletShip'`. A diff is `ToteDiff | PalletDiff`; the pallet rows are orders and their counts, stations, trailers, the pallets standing on the floor, the buffer and dropped pallets. A trailer is inspectable.
+- **runner** (`src/pallet.ts`): the pallet world, station, trailer, pallet and buffer views, and the inspector's stations, pallets and trailers. Forklifts, orders, chargers and faults use the shared views.
+- **headless:** `--facility palletShip --preset small` (presets are checked against the facility). The small floor for 4 sim-hours with seed 42 gives the same hash twice and moves 178 pallets with no forklift running flat.
+- **web** (`apps/web/src/facilities/pallet/`): dock doors with a trailer backed onto each, the overhead conveyor and the case buffer (filled to its level, red while jammed; clicking it selects the conveyor), and pallets standing or on a forklift's forks, as one instanced mesh. The settings panel shows the facility's fields, including a "Docks and pallets" group. The orders chips, the dashboard tiles ("Trailers in", "Pallets in", "Cases") and the inspector follow the running facility.
+- **Tests:** `test/golden.test.ts` pins the three pallet presets as well as every tote one. Its sim-core, layout, protocol, runner and headless tests sit next to the code. The e2e smoke test opens a pallet scenario, clicks a forklift, injects a stall and checks the status chips.
 
 ### Quality and tooling
 

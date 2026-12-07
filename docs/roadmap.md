@@ -3,7 +3,7 @@
 Milestones and issues for Manufact, tracked on GitHub as milestones and issues #1–#56.
 `scripts/create_backlog.py` created them; don't rerun it on this repository, because it would make duplicates. Architecture: [architecture.md](architecture.md).
 
-**Status:** M0–M8 are built and merged; M9 is future work. The checkboxes below are each issue's original
+**Status:** M0–M9 are built. The checkboxes below are each issue's original
 acceptance criteria, left as written; the closed issues and the "As built" sections of the architecture doc
 record what was delivered.
 
@@ -206,13 +206,13 @@ Local app build.
   - [ ] `/eli5 refresh` run; new subsystems from this milestone considered for new guides
   - [ ] eli5 `scripts/check.sh --eli5-only .` passes
 
-## M9: Box/pallet shipping facility (future)
+## M9: Box/pallet shipping facility
 
 Second facility type.
 
-- **FacilityModule abstraction** (future, sim-core): Refactor tote G2P into a `FacilityModule` (layout generator, entity types, systems, render components).
+- **FacilityModule abstraction** (sim-core): Refactor tote G2P into a `FacilityModule` (layout generator, entity types, systems, render components).
   - [ ] Tote G2P works unchanged through the module interface
-- **Pallet shipping center module** (future): Inbound docks, depalletizing, conveyors/sortation, palletizing, AGVs/forklifts, outbound docks.
+- **Pallet shipping center module**: Inbound docks, depalletizing, conveyors/sortation, palletizing, AGVs/forklifts, outbound docks.
   - [ ] Headless run ships pallets end to end
 - **Refresh ELI5 guides** (docs): Run the eli5 skill in refresh mode on committed code once this milestone's other issues are merged, so the `ELI5.md` guides match what changed.
   - [ ] Code for this milestone is committed before the run

@@ -12,6 +12,9 @@ Manufact simulates a tote-based goods-to-person fulfillment center in 3D:
   communication, slow down or have a battery fault. Pods can drop, stations can go down, robotic
   arms can fail a grasp, items can be mispicked, miscounted or mislabeled, and stock records can
   drift from what is on the shelf.
+- A second kind of facility, a pallet shipping center, runs on the same engine: trucks bring
+  pallets to inbound docks, forklifts take them to depalletizers, cases ride a conveyor to a case
+  buffer and on to palletizers, and finished pallets are loaded onto outbound trailers.
 - You can change settings while it runs or restart with new ones. Scenarios save and load as JSON,
   and a dashboard charts throughput, cycle time, robot time and faults, with CSV export.
 - Every run is recorded. You can scrub back in time, branch the run from any point, and export a
@@ -21,7 +24,7 @@ Try it at **https://thepolytheist.github.io/manufact/**. It runs entirely in you
 
 ## Status
 
-Milestones M0–M8 are built. M9, a box/pallet shipping facility, is the one still planned.
+Milestones M0–M9 are built.
 
 | Milestone               | What it added                                                                                                              |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------- |
@@ -34,6 +37,7 @@ Milestones M0–M8 are built. M9, a box/pallet shipping facility, is the one sti
 | M6 Settings and metrics | The settings panel, scenario files and presets, the metrics dashboard and CSV export.                                      |
 | M7 Replay               | Snapshots, seek and branching, and replay files verified tick for tick, in the app and headless.                           |
 | M8 Desktop              | A desktop app (Tauri) and a sidecar that runs the simulation in its own process.                                           |
+| M9 Pallet shipping      | Facility modules, and a second facility: a pallet cross-dock with docks, a conveyor, a case buffer and forklifts.          |
 
 The [roadmap](docs/roadmap.md) lists every issue. They are tracked as
 [GitHub milestones](https://github.com/thepolytheist/manufact/milestones) and

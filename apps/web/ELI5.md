@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=668db5c -->
+<!-- eli5:generated commit=151e9dc -->
 # apps/web
 
 The browser app: it runs the simulation in a Web Worker and draws the warehouse in 3D, with
@@ -29,34 +29,33 @@ replay scrubber with replay files.
   their per-minute samples, the current scenario, the selection and its inspector view,
   overlays, which panels are open); `reduce` turns each worker message into store changes.
   It keeps at most 5,000 orders, dropping the oldest shipped ones.
-- `facilities/`: each kind of warehouse's label and own scene layers (tote: stations and pods). The scenario
-  picker groups built-in scenarios by facility, and the URL takes `facility=` (tote when left out).
+- `facilities/`: each kind of warehouse's label and own scene layers. Tote: stations and pods.
+  Pallet: docks with their trailers, the overhead conveyor and case buffer (red while jammed),
+  and pallets standing or on a forklift's forks. The scenario picker groups built-in scenarios
+  by facility, and the URL takes `facility=` (tote when left out). The settings panel, orders
+  chips, dashboard tiles and inspector show what the running facility has.
 - `scene/`: the 3D view (React Three Fiber). Floor tiles, pods, robots and highlight rings are
   instanced meshes, one draw call each, so hundreds of robots stay cheap. `layout3d.ts` holds
   the pure maths: cell to world position, colours, blending two frames, writing instance
-  matrices. `CameraRig.tsx` does orbit, top-down and follow-a-robot. `pick.ts` turns clicks
-  on instances into a selection, ignoring drags. `FaultMarkers.tsx` puts a red ring and post on
-  everything with an open fault, `Technicians.tsx` walks the repair crew between jobs, and
-  dropped pods are drawn askew where they fell.
+  matrices. `CameraRig.tsx` does orbit, top-down and follow-a-robot; `pick.ts` turns clicks into a
+  selection, ignoring drags. `FaultMarkers.tsx` rings everything with an open fault,
+  `Technicians.tsx` walks the repair crew, and dropped pods are drawn askew where they fell.
 - `ui/`: the HTML panels. `ControlBar` (play, step, speed, clock, figures, camera, overlays,
-  scenario picker, Metrics and Settings buttons), `Inspector` (live fields and timeline of the selected entity), `OrdersPanel`
-  (a hand-rolled virtualized table with status chips), `OrderDetail`, `FaultsPanel` (open and
-  recently resolved faults with the MTTR; a row selects its fault) and `FaultControls` (the
-  inspector's list of an entity's faults with "Resolve now", and the inject menu, which lists
-  every fault the entity can take and greys out the ones it can't take now). `faults.ts` holds
-  their plain helpers. `SettingsPanel` edits a draft of the scenario, grouped (run, floor,
-  fleet, battery, orders, inventory, stations, packing, faults), checks each field as you
-  type, and either applies runtime settings now or restarts with the new scenario; it also
-  exports and imports scenario files, and, when a sidecar is available (the desktop app
-  offers its own), chooses the engine by reloading with `sim` set or cleared, once you confirm (the run restarts).
-  When a sidecar run stops on an error, the page offers the worker instead, with the same scenario. `settingsFields.ts` describes every field (label, unit,
-  display scale, whether it needs a restart) and works out what a draft changes. `files.ts`
-  names, writes and reads the files. `Dashboard` shows headline tiles and five `LineChart`s
-  (hand-rolled SVG with a hover readout) over the last hour, four hours or the whole run;
-  `charts.ts` holds their pure maths (scales, ticks, paths, downsampling, rates per hour).
-  `scenario.ts` reads and writes the scenario in the URL. `Timeline` is the replay scrubber
-  under the control bar (`scrub.ts` moves it by keyboard), with a Replay tag and a Live button
-  while behind the head; the settings panel also exports and imports replay files.
+  scenario picker, Metrics and Settings buttons), `Inspector` (live fields and timeline of the
+  selected entity), `OrdersPanel` (a hand-rolled virtualized table with status chips),
+  `OrderDetail`, `FaultsPanel` (open and recently resolved faults with the MTTR) and
+  `FaultControls` (an entity's faults with "Resolve now", and the inject menu, which greys out
+  faults it can't take now); `faults.ts` holds their helpers. `SettingsPanel` edits a draft of
+  the scenario, checks each field as you type, and either applies runtime settings now or
+  restarts with the new scenario; it also exports and imports scenario and replay files, and,
+  when a sidecar is available, chooses the engine by reloading with `sim` set or cleared, once
+  you confirm. When a sidecar run stops on an error, the page offers the worker instead.
+  `settingsFields.ts` describes every field (label, unit, display scale, whether it needs a
+  restart) for each facility and works out what a draft changes. `files.ts` names, writes and
+  reads the files. `Dashboard` shows headline tiles and five `LineChart`s (hand-rolled SVG with
+  a hover readout); `charts.ts` holds their pure maths. `scenario.ts` reads and writes the
+  scenario in the URL. `Timeline` is the replay scrubber under the control bar (`scrub.ts`
+  moves it by keyboard), with a Replay tag and a Live button while behind the head.
 
 ## Bridges
 
@@ -114,8 +113,8 @@ as the same error as a crashed worker.
   how many earlier ones are gone). The metrics file keeps the last 7 days of samples.
 - Scrubbed back, play, pause and speed only replay the recording. Any other change branches
   the run there and throws the recorded future away, with a notice.
-- Carriers leave every 30 minutes by default, so shipping and the hourly rate come in steps;
-  the cycle-time chart skips 10-minute buckets that shipped nothing. `e2e=1` adds `window.__manufact` hooks for
-  the Playwright test and nothing else.
+- Carriers (or, on a pallet floor, outbound trailers) leave on a schedule, so shipping and the
+  hourly rate come in steps. `e2e=1` adds `window.__manufact` hooks for the Playwright test.
 - Scene objects carry `userData.ref` (or an instance id that maps to one) so a click knows
   what it hit. A robot parked under a pod is hidden by it, so clicking there selects the pod.
+  Meshes drawn over others (the pallet conveyor belts, the buffer's frame) ignore clicks.
