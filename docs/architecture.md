@@ -171,7 +171,23 @@ The replay log is the command log plus the seed, with a snapshot every K sim-min
 
 ### Desktop (stretch)
 
-Tauri wraps the static build. Optional later work: run sim-core in a Node/Bun sidecar for larger fleets, using the same protocol.
+Tauri wraps the static build. Optional later work: run sim-core in a Node/Bun sidecar for larger fleets, using the same protocol. As built, the sidecar and the desktop app share one engine host; see below.
+
+**As built in M8:**
+
+- **The runner is a package** (`packages/runner`): `Runner`, the recorder, the views and the CSV writers moved out of `apps/web/src/worker`. They are plain TypeScript behind `RunnerHost {post, now, codec}`, so the page's Web Worker and the sidecar host the same code. `apps/web/src/worker/sim.worker.ts` is now a thin shell around it.
+- **Wire format** (`packages/protocol/src/wire.ts`): messages cross a socket as one binary frame: `MFW1`, a little-endian u32 length, the JSON, then the bytes of every typed array, each 8-byte aligned. In the JSON a typed array is a slot `{"$typed": "f32", "o": offset, "n": length}` and a non-finite number is `{"$num": "NaN"}`. `decodeWire` rebuilds real typed arrays, so the bridge and the message guards see exactly what a worker would post. Truncated frames and bad slots throw.
+- **The sidecar** (`tools/sidecar`, `pnpm sidecar`): a WebSocket server (`ws`) that runs one `Runner` per connection on the worker's 8 ms loop. It prints `{"listening": "ws://127.0.0.1:N"}` (`--port 0` picks a free port) and, with `--exit-with-stdin`, exits when its parent's pipe closes. Safety:
+  - it binds to 127.0.0.1 only;
+  - it accepts a page only from a loopback http(s) origin, `tauri://localhost` or `http(s)://tauri.localhost`, plus `--allow-origin` values; a request with no `Origin` is a local program and is allowed;
+  - messages over 256 MB are refused;
+  - while more than 4 MB is waiting to go out, frames and overlays are skipped (a newer one follows); nothing else is dropped;
+  - a runner error is logged and reported to the page, never thrown out of a timer.
+- **The page's end** (`apps/web/src/state/socket.ts`): `SocketWorker` implements the bridge's `WorkerLike` over a WebSocket, queueing posts until it opens and reporting a refused or dropped connection as a worker error. `?sim=ws://127.0.0.1:8787` selects it; only a plain `ws://` address on 127.0.0.1, localhost or [::1] is accepted, so a link can't point the page at another machine. The top bar shows a "sidecar" tag, and the e2e suite runs its smoke steps against both engines.
+- **The desktop app** (`apps/desktop`, Tauri 2): the web build in a native window, with the sidecar compiled by `bun build --compile` and bundled as an `externalBin`. On start, `main.rs` spawns it with `--port 0 --exit-with-stdin`, waits up to 15 s for its `listening` line, and tells the page through an initialization script (`window.__MANUFACT__ = {sidecar}`). If it doesn't start, the app opens with the Web Worker only. Settings → Engine switches between the two by reloading with `sim` set or cleared; the default is the worker. The page gets no Tauri permissions (an empty capability), and the CSP allows nothing remote: `connect-src 'self' ipc: http://ipc.localhost ws://127.0.0.1:*`.
+- **Smoke mode:** with `MANUFACT_SMOKE=worker|sidecar`, the app points the page at that engine and registers one IPC command, `smoke_report`. The page reports once the clock passes 30 sim-seconds with robots on the floor and no error, and the app exits 0 or 1 (1 after 60 s with no report). It passes on Linux under `xvfb-run` for both engines, including with no network but loopback.
+- **Desktop CI** (`.github/workflows/desktop.yml`): Linux, macOS (arm64) and Windows build the app on pull requests that touch it or what it's built from, on `v*` tags and on demand. Linux runs both smoke modes. The unsigned installers (`.deb`, `.rpm`, `.AppImage`, `.dmg`, `.msi`, `.exe`) are kept 14 days as workflow artifacts. No caches are used, since what this workflow builds is handed out. `pnpm verify` needs neither Rust nor Bun.
+- **Speed, measured:** on the large floor (200 robots, 1000 orders/h, speed 100, 4 cores) the Web Worker in headless Chromium ran at about 22× real time and the sidecar at about 15.5×; the Node headless runner, with no page at all, at about 30×. The sim's planner dominates the sidecar's profile; encoding is negligible. The sidecar moves the sim out of the browser's process (no background-tab throttling, its own memory); it isn't a faster engine.
 
 ### Extensibility for the pallet center
 

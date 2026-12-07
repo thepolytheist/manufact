@@ -29,6 +29,9 @@ pnpm headless --scenario my-scenario.json --hours 1   # run a scenario file expo
 pnpm headless --replay my-replay.json                # play a replay file from the app; exits 1 if its hashes don't match
 pnpm verify           # everything CI runs: typecheck, lint, test, build, ELI5 check, agent-ready grade
 pnpm e2e              # build, then the Playwright smoke test in Chromium (CI runs it as its own job)
+pnpm sidecar          # run the sim in its own process; open the app with ?sim=ws://127.0.0.1:8787
+pnpm desktop:dev      # the desktop app (Tauri) against the dev server
+pnpm desktop:build    # desktop installers into apps/desktop/src-tauri/target/release/bundle
 ```
 
 Relative paths given to `pnpm headless` are taken from the directory you ran pnpm in. A replay run
@@ -44,6 +47,11 @@ Run `pnpm verify` before you call a change done. `pnpm verify` needs no browser;
 (`pnpm exec playwright install chromium` once, or set `PLAYWRIGHT_BROWSERS_PATH` to an existing install).
 The app exposes `window.__manufact` test hooks only when the URL has `e2e=1`.
 
+The desktop app needs Rust, Bun (it compiles the sidecar into one executable) and the Tauri prerequisites
+(on Linux, the WebKitGTK 4.1 development packages). Nothing else does: `pnpm verify` and `pnpm e2e` need
+neither, and CI builds the desktop app in its own workflow (`.github/workflows/desktop.yml`). Its smoke
+mode, `MANUFACT_SMOKE=worker|sidecar`, runs a scenario on one engine and exits 0 or 1 (under `xvfb-run` on Linux).
+
 ## Repo map
 
 | Path                | What it is                                                                    |
@@ -54,6 +62,8 @@ The app exposes `window.__manufact` test hooks only when the URL has `e2e=1`.
 | `packages/layouts`  | Facility layout presets and generators.                                       |
 | `apps/web`          | Vite + React + React Three Fiber app (the 3D view and panels).                |
 | `tools/headless`    | Node CLI that runs the sim without a browser (benchmarks, CI).                |
+| `tools/sidecar`     | WebSocket server that runs the sim in its own process for the page.           |
+| `apps/desktop`      | Tauri desktop shell: the web app in a window, with the sidecar bundled.       |
 | `test/`             | Repo-level tests: workspace wiring, determinism rules and replay checks.      |
 | `biome/`            | Custom Biome (GritQL) lint plugins.                                           |
 | `docs/`             | Architecture and roadmap.                                                     |
