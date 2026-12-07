@@ -9,6 +9,14 @@ export function filterOrders(orders: ReadonlyMap<number, OrderView>, statuses: R
 	return out.sort((a, b) => b.id - a.id);
 }
 
+/**
+ * The chosen statuses this floor's orders can have. A chip chosen on another kind of floor (picking,
+ * after loading a pallet floor) has no button here to clear it, so it must not filter.
+ */
+export function activeStatuses(chosen: ReadonlySet<OrderStatus>, offered: readonly OrderStatus[]): ReadonlySet<OrderStatus> {
+	return new Set(offered.filter((s) => chosen.has(s)));
+}
+
 export interface RowWindow {
 	/** First and one-past-last row to render. */
 	start: number;

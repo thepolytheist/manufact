@@ -176,8 +176,24 @@ export function palletEntityView(state: SimState, ref: EntityRef): EntityView | 
 				load: t.pallets.map((p) => ({ skuId: p.skuId, sku: get(world.sku, p.skuId)?.code ?? null, cases: p.cases }))
 			};
 		}
+		case 'order': {
+			// The shared view finds pods and robots through picks, which a pallet move has none of: add the
+			// order's pallet while it stands on the floor, and the forklift moving it.
+			const view = entityView(state, ref);
+			if (view?.entity !== 'order') return view;
+			const palletId = get(world.order, ref.id)?.palletId;
+			if (palletId == null || !get(world.pod, palletId)) return view;
+			const robots = rows(world.task).flatMap((t) =>
+				t.kind === 'movePallet' && t.podId === palletId && t.robotId !== null ? [t.robotId] : []
+			);
+			const byId = (a: number, b: number) => a - b;
+			return {
+				...view,
+				pods: [...new Set([...view.pods, palletId])].sort(byId),
+				robots: [...new Set([...view.robots, ...robots])].sort(byId)
+			};
+		}
 		case 'robot':
-		case 'order':
 		case 'charger':
 		case 'fault':
 			return entityView(state, ref);

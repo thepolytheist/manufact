@@ -4,7 +4,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { bridge } from '../state/bridge';
 import { ORDER_STATUSES, useApp } from '../state/store';
 import { formatClock } from './format';
-import { filterOrders, rowWindow } from './orders';
+import { activeStatuses, filterOrders, rowWindow } from './orders';
 
 const ROW_HEIGHT = 26;
 const time = (tick: number | null, tickMs: number) => (tick === null ? '—' : formatClock(tick, tickMs).replace('Day 1 · ', ''));
@@ -21,7 +21,9 @@ export function OrdersPanel() {
 	const total = ORDER_STATUSES.reduce((n, s) => n + counts[s], 0);
 	const selection = useApp((s) => s.selection);
 	const tickMs = useApp((s) => s.ready?.tickMs ?? 100);
-	const [statuses, setStatuses] = useState<ReadonlySet<OrderStatus>>(new Set());
+	const [chosen, setStatuses] = useState<ReadonlySet<OrderStatus>>(new Set());
+	const offered = FACILITY_ORDER_STATUSES[facility];
+	const statuses = useMemo(() => activeStatuses(chosen, offered), [chosen, offered]);
 	const [open, setOpen] = useState(true);
 	const [scroll, setScroll] = useState({ top: 0, height: 400 });
 	const list = useRef<HTMLDivElement>(null);
@@ -81,7 +83,7 @@ export function OrdersPanel() {
 				>
 					All
 				</button>
-				{FACILITY_ORDER_STATUSES[facility].map((s) => (
+				{offered.map((s) => (
 					<button
 						key={s}
 						type="button"

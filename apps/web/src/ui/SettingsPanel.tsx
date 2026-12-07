@@ -57,7 +57,8 @@ function SettingsForm({ current }: { current: Scenario }) {
 			else general.push(issue.message);
 		}
 	}
-	const unfinished = Object.keys(typed).length > 0;
+	// Only text in a field the panel shows counts: one left over from another floor's fields can't be seen or fixed.
+	const unfinished = fields.some((f) => fieldId(f.ref) in typed);
 	const valid = parsed.ok && !unfinished;
 	const diff = changes(current, draft);
 	const canApply = valid && diff.any && diff.restart.length === 0;

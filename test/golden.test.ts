@@ -23,9 +23,9 @@ const GOLDEN: Record<string, { ticks: number; hash: string; events: number }> = 
 /** The same for the pallet floor's scenarios, over half an hour: the floor is slow to get going. */
 const PALLET_TICKS = 18_000;
 const PALLET_GOLDEN: Record<string, { ticks: number; hash: string; events: number }> = {
-	'pallet-small': { ticks: PALLET_TICKS, hash: '11ba615237986c', events: 403 },
-	'pallet-busy': { ticks: PALLET_TICKS, hash: '1a9b396a425f0c', events: 799 },
-	'pallet-faults': { ticks: PALLET_TICKS, hash: '08d7d8a01af501', events: 406 }
+	'pallet-small': { ticks: PALLET_TICKS, hash: '106e91329d05d6', events: 403 },
+	'pallet-busy': { ticks: PALLET_TICKS, hash: '17d8b380d2df14', events: 799 },
+	'pallet-faults': { ticks: PALLET_TICKS, hash: '15b689d15b5d2d', events: 406 }
 };
 
 /** A scripted run with every kind of command: speed, pause, settings, faults injected, scheduled and resolved. */

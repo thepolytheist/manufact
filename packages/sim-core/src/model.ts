@@ -73,6 +73,8 @@ export interface Pod {
 	faces: PodFace[];
 	/** The fault it has (a drop, a stock discrepancy), if any. */
 	faultId: number | null;
+	/** Pallet floors only: the cases an inbound pallet arrived with. Absent on tote pods. */
+	received?: number;
 }
 
 /** A stock-keeping unit: one kind of item. */

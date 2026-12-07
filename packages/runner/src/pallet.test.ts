@@ -53,6 +53,24 @@ describe('pallet views', () => {
 		expect(palletEntityView(SIM.state, { kind: 'trailer', id: 99_999 })).toBeNull();
 	});
 
+	it('show an order with its pallet and the forklift carrying it', () => {
+		const sim = createSim(simOptions(palletPresetScenario('small')));
+		const carried = () =>
+			rows(sim.state.world.order).find((o) => {
+				const pod = o.palletId == null ? undefined : rows(sim.state.world.pod).find((p) => p.id === o.palletId);
+				return o.status === 'staged' && pod !== undefined && pod.carriedBy !== null;
+			});
+		for (let i = 0; i < 36_000 && !carried(); i++) sim.step();
+		const order = carried();
+		expect(order).toBeDefined();
+		const pallet = rows(sim.state.world.pod).find((p) => p.id === order?.palletId);
+		const view = palletEntityView(sim.state, { kind: 'order', id: order?.id as number });
+		expect(view?.entity).toBe('order');
+		if (view?.entity !== 'order') return;
+		expect(view.pods).toContain(pallet?.id);
+		expect(view.robots).toContain(pallet?.carriedBy);
+	}, 30_000);
+
 	it('export the orders and metrics', () => {
 		expect(views.rowsCsv(SIM.state).csv.split('\r\n').length).toBeGreaterThan(2);
 		expect(views.metricsCsv(SIM.state).split('\r\n').length).toBeGreaterThan(2);

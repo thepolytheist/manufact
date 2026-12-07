@@ -8,13 +8,14 @@ import { isValidSpeed } from './clock';
 import { FAULT_TYPES } from './faults/catalog';
 import type { EntityKind, EntityRef, FaultType } from './model';
 import { ENTITY_KINDS } from './model';
-import { type RuntimeSettings, runtimeSettingProblem } from './settings';
+import { type PalletSettings, type RuntimeSettings, runtimeSettingProblem } from './settings';
 
 export type SimCommand =
 	| { type: 'pause' }
 	| { type: 'resume' }
 	| { type: 'setSpeed'; speed: number }
-	| { type: 'updateSettings'; settings: Partial<RuntimeSettings> }
+	/** Every pallet setting is runtime too; the facility's own keys are checked when the command is applied. */
+	| { type: 'updateSettings'; settings: Partial<RuntimeSettings & PalletSettings> }
 	/**
 	 * Starts a fault on an entity, now or at tick `atTick`. Refused if the catalog says the fault
 	 * can't hit that entity, or the entity already has one (see faults/catalog.ts).

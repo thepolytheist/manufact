@@ -47,6 +47,9 @@ function advance(ctx: SystemContext, robot: Robot, task: Task): void {
 			robot.podId = pod.id;
 			pod.carriedBy = robot.id;
 			robot.battery -= settings.drainPerLift;
+			// A pallet belongs where it is going from the moment it leaves the floor, so a dropped one is put
+			// back there, not on the dock or lane it came from, which may already hold the next pallet.
+			if (task.kind === 'movePallet') pod.home = { ...must(world.station, task.stationId as number).cell };
 			emit(ctx, 'PodLifted', [robotRef(robot), { kind: 'pod', id: pod.id }], {});
 			task.phase = 'toStation';
 			robot.state = 'idle';

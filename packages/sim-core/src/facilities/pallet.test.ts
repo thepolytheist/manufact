@@ -1,9 +1,11 @@
 import { generatePalletShip, palletPresetOptions, presetLayout } from '@manufact/layouts';
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../index';
+import type { Pod, Station } from '../model';
 import { DEFAULT_PALLET_SETTINGS, PALLET_SETTING_KEYS } from '../settings';
-import { rows } from '../store';
-import { inboundLoad, jammed, palletCases } from './pallet';
+import { get, rows } from '../store';
+import { at } from '../systems/context';
+import { inboundLoad, jammed, palletAt, palletCases } from './pallet';
 
 const layout = generatePalletShip(palletPresetOptions('small'));
 const pallet = (settings = {}, seed = 42): Sim => createSim({ facility: 'palletShip', seed, layout, settings });
@@ -111,19 +113,98 @@ describe('pallet shipping floor', () => {
 		expect(sim.state.metrics.pallet?.jammedTicks).toBeGreaterThan(1000);
 	}, 30_000);
 
-	it('writes off a damaged case and still completes the order', () => {
+	it('writes off a damaged case and still ships the order', () => {
 		const sim = pallet();
 		const pals = stationsOf(sim, 'pal');
 		for (const pal of pals) sim.enqueue({ type: 'injectFault', fault: 'damagedCase', target: { kind: 'station', id: pal.id } });
 		sim.step(18_000);
 		const damaged = rows(sim.state.world.fault).filter((f) => f.type === 'damagedCase');
+		expect(damaged).toHaveLength(pals.length);
 		expect(damaged.every((f) => f.phase === 'resolved' && f.orderId !== null)).toBe(true);
 		expect(sim.state.metrics.pallet?.casesWrittenOff).toBe(pals.length);
-		for (const f of damaged) {
-			const order = sim.state.world.order.rows[f.orderId as number];
-			if (order) expect(['loaded', 'shipped', 'staged', 'building']).toContain(order.status);
-		}
+		const orders = damaged.map((f) => sim.state.world.order.rows[f.orderId as number]);
+		for (const order of orders) expect(order).toBeDefined();
+		// Each hit order is re-booked, built and shipped on a later trailer; step on until it has.
+		for (let i = 0; i < 20 && !orders.every((o) => o?.status === 'shipped'); i++) sim.step(1800);
+		for (const order of orders) expect(order?.status).toBe('shipped');
+	}, 60_000);
+
+	it('counts trailers in when inbound ones arrive and out when outbound ones leave', () => {
+		const sim = pallet();
+		sim.step(54_000);
+		const arrived = sim.events.ofType('TrailerArrived');
+		const departed = sim.events.ofType('TrailerDeparted');
+		// Both kinds come and go, so counting every event would give other totals.
+		expect(arrived.some((e) => e.kind === 'outbound')).toBe(true);
+		expect(departed.some((e) => e.kind === 'inbound')).toBe(true);
+		const m = sim.state.metrics.pallet;
+		expect(m?.trailersIn).toBe(arrived.filter((e) => e.kind === 'inbound').length);
+		expect(m?.trailersOut).toBe(departed.filter((e) => e.kind === 'outbound').length);
+		expect(m?.trailersIn).toBeGreaterThan(0);
+		expect(m?.trailersOut).toBeGreaterThan(0);
+	}, 60_000);
+
+	it('reports the cases a pallet came with when it is emptied, whatever the setting is by then', () => {
+		const sim = pallet();
+		const depals = stationsOf(sim, 'depal');
+		const onDepal = () => depals.map((d) => palletAt(sim.state.world, d.cell)).find((p) => p !== undefined);
+		for (let i = 0; i < 54_000 && !onDepal(); i++) sim.step();
+		const first = onDepal();
+		expect(first).toBeDefined();
+		expect(first?.received).toBe(DEFAULT_PALLET_SETTINGS.casesPerPallet);
+		sim.enqueue({ type: 'updateSettings', settings: { casesPerPallet: DEFAULT_PALLET_SETTINGS.casesPerPallet * 2 } });
+		const emptied = () => sim.events.ofType('PalletEmptied').find((e) => e.refs.some((r) => r.kind === 'pod' && r.id === first?.id));
+		for (let i = 0; i < 18_000 && !emptied(); i++) sim.step();
+		expect(sim.state.settings.casesPerPallet).toBe(DEFAULT_PALLET_SETTINGS.casesPerPallet * 2);
+		expect(emptied()?.cases).toBe(DEFAULT_PALLET_SETTINGS.casesPerPallet);
 	}, 30_000);
+
+	it('puts a dropped pallet where it was going, never back on a door that holds the next one', () => {
+		const sim = pallet();
+		const { world } = sim.state;
+		const docks = stationsOf(sim, 'inbound');
+		const onDock = (pod: Pod) => docks.find((d) => at(pod.cell, d.cell));
+		const homes = new Map<number, Station>();
+		// A pallet lifted off a door, carried clear of it, with the next pallet already unloaded there.
+		let carried: Pod | undefined;
+		let door: Station | undefined;
+		for (let i = 0; i < 36_000 && !carried; i++) {
+			sim.step();
+			for (const pod of rows(world.pod)) {
+				const dock = pod.carriedBy === null ? onDock(pod) : undefined;
+				if (dock && !homes.has(pod.id)) homes.set(pod.id, dock);
+				const from = homes.get(pod.id);
+				const next = from && palletAt(world, from.cell);
+				if (pod.carriedBy !== null && from && next && next.id !== pod.id) {
+					carried = pod;
+					door = from;
+				}
+			}
+		}
+		expect(carried && door).toBeTruthy();
+		const pod = carried as Pod;
+		const move = rows(world.task).find((t) => t.kind === 'movePallet' && t.podId === pod.id);
+		const dest = get(world.station, move?.stationId as number) as Station;
+		expect(dest.kind).toBe('depal');
+		expect(pod.home).toEqual(dest.cell);
+		sim.enqueue({ type: 'injectFault', fault: 'droppedPod', target: { kind: 'pod', id: pod.id } });
+		const shared = () => {
+			const standing = rows(world.pod).filter((p) => p.carriedBy === null);
+			return standing.some((p, i) => standing.some((q, j) => j > i && at(p.cell, q.cell)));
+		};
+		const emptied = () => sim.events.ofType('PalletEmptied').some((e) => e.refs.some((r) => r.kind === 'pod' && r.id === pod.id));
+		for (let i = 0; i < 18_000 && !emptied(); i++) {
+			sim.step();
+			expect(shared()).toBe(false);
+		}
+		const drop = rows(world.fault).find((f) => f.type === 'droppedPod' && f.target.id === pod.id);
+		expect(drop?.phase).toBe('resolved');
+		expect(emptied()).toBe(true);
+		expect(sim.events.ofType('PalletEmptied').find((e) => e.refs.some((r) => r.kind === 'pod' && r.id === pod.id))?.refs).toContainEqual({
+			kind: 'station',
+			id: dest.id
+		});
+	}, 60_000);
 
 	it('pauses a depalletizer that is down, and refuses faults that do not fit', () => {
 		const sim = pallet();

@@ -1,5 +1,5 @@
 import { FLOOR_LIMITS, maxStations } from '@manufact/layouts';
-import { FLOOR_KEYS, floorKeys, palletPresetScenario, presetScenario } from '@manufact/protocol';
+import { FLOOR_KEYS, floorKeys, palletPresetScenario, parseScenario, presetScenario } from '@manufact/protocol';
 import { FACILITIES, FACILITY_KINDS, PALLET_DEFAULTS, SETTING_KEYS } from '@manufact/sim-core';
 import { describe, expect, it } from 'vitest';
 import {
@@ -99,6 +99,14 @@ describe('draft logic', () => {
 		const draft = writeField(base, { at: 'settings', key: 'robots' }, 5);
 		const after = writeField(base, { at: 'settings', key: 'ordersPerHour' }, 90);
 		expect(rebase(base, draft, after).settings).toEqual({ robots: 5, ordersPerHour: 90 });
+	});
+
+	it('carries over only the fields the new run’s floor has', () => {
+		const draft = writeField(base, { at: 'floor', key: 'stations' }, 3);
+		const pallet = palletPresetScenario('small');
+		const next = rebase(base, draft, pallet);
+		expect('stations' in next.floor).toBe(false);
+		expect(parseScenario(next).ok).toBe(true);
 	});
 
 	it('maps per-station pickers to and from the settings list', () => {

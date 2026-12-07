@@ -55,3 +55,5 @@ task: fetch the pallet, carry it to a dock or station, set it down.
   `inventoryDiscrepancy` are refused on a pallet floor, which keeps no inventory records.
 - The pallet defaults (`PALLET_DEFAULTS`) change some tote settings: fewer robots, a smaller
   catalog, fewer and bigger orders, and forklift speeds and lift times.
+- A pallet's home becomes its destination when it is lifted, so a dropped pallet goes there,
+  never back onto a door the next pallet may already hold, and the put-back finishes its move.

@@ -128,7 +128,9 @@ function newPallet(world: World, cell: Cell, skuId: number | null, cases: number
 		cell: { ...cell },
 		carriedBy: null,
 		faces: [{ bins: skuId === null ? [] : [{ skuId, qty: cases }] }],
-		faultId: null
+		faultId: null,
+		// An inbound pallet notes the cases it came with, so its emptying reports them whatever the setting is by then.
+		...(skuId === null ? {} : { received: cases })
 	});
 }
 
@@ -427,7 +429,7 @@ const depalletize: System = (ctx) => {
 		if (palletCases(pallet) === 0) {
 			remove(world.pod, pallet.id);
 			station.dueTick = null;
-			emit(ctx, 'PalletEmptied', [podRef(pallet), stationRef(station)], { cases: p.casesPerPallet });
+			emit(ctx, 'PalletEmptied', [podRef(pallet), stationRef(station)], { cases: pallet.received ?? 0 });
 		} else station.dueTick = ctx.now + ticks(ctx, p.depalCaseMs);
 	}
 };
@@ -582,9 +584,12 @@ const docks: System = (ctx) => {
 function recordPallet(ctx: SystemContext, events: Parameters<FacilityModule['recordMetrics']>[1]): void {
 	const m = pm(ctx);
 	for (const e of events) {
-		if (e.type === 'TrailerArrived') m.trailersIn++;
-		else if (e.type === 'TrailerDeparted') m.trailersOut++;
-		else if (e.type === 'PalletEmptied') m.palletsEmptied++;
+		// Inbound trailers count when they arrive full, outbound ones when they leave loaded.
+		if (e.type === 'TrailerArrived') {
+			if (e.kind === 'inbound') m.trailersIn++;
+		} else if (e.type === 'TrailerDeparted') {
+			if (e.kind === 'outbound') m.trailersOut++;
+		} else if (e.type === 'PalletEmptied') m.palletsEmptied++;
 		else if (e.type === 'PalletBuilt') m.palletsBuilt++;
 		else if (e.type === 'PalletLoaded') m.palletsLoaded++;
 		else if (e.type === 'TaskCompleted' && e.kind === 'movePallet') m.palletMoves++;

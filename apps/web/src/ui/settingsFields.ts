@@ -245,11 +245,13 @@ export function changes(current: Scenario, draft: Scenario): Changes {
 
 /**
  * The draft carried over to a new current scenario: fields the user edited keep their edit,
- * the rest follow the run. Used when the run's scenario changes while the panel is open.
+ * the rest follow the run. Used when the run's scenario changes while the panel is open. Only
+ * the new run's floor's fields carry over: a tote field edited before a pallet floor loaded has
+ * no place on it.
  */
 export function rebase(before: Scenario, draft: Scenario, after: Scenario): Scenario {
 	let next = after;
-	for (const field of FIELDS) {
+	for (const field of fieldsFor(scenarioFacility(after))) {
 		const edited = readField(draft, field.ref);
 		if (!same(readField(before, field.ref), edited)) next = writeField(next, field.ref, edited);
 	}

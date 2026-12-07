@@ -6,7 +6,8 @@
  * already cross the cell finish them, and no plan made afterwards enters it. The
  * trip goes back to the pool but nobody is sent for the pod until a technician has carried it
  * home. A pod can only drop while it is being driven somewhere, never onto a cell a robot is
- * resting on or about to rest on.
+ * resting on or about to rest on. A pallet's home is where it is going from the moment it is
+ * lifted, so a dropped pallet is put back there, and the technician's put-back finishes its move.
  *
  * Station down: the station's open orders and their totes move to the working pick stations with
  * the most free put-wall slots, as far as they have room, and the pod trips bound for it follow
@@ -17,7 +18,7 @@ import type { Cell } from '@manufact/layouts';
 import type { SimState } from '../index';
 import type { Fault, Pod, Station, World } from '../model';
 import { orderRef } from '../orders/lifecycle';
-import { get, rows } from '../store';
+import { get, remove, rows } from '../store';
 import { at, emit, releaseTask, type SystemContext, taskOf, taskRef } from '../systems/context';
 import type { FaultHandler } from './handlers';
 
@@ -73,8 +74,16 @@ const droppedPod: FaultHandler = {
 	},
 	detect: () => true,
 	recover(ctx, f) {
-		const pod = get(ctx.state.world.pod, f.target.id);
-		if (pod && pod.carriedBy === null) pod.cell = { ...pod.home };
+		const { world } = ctx.state;
+		const pod = get(world.pod, f.target.id);
+		if (!pod || pod.carriedBy !== null) return;
+		pod.cell = { ...pod.home };
+		// A pallet is now where its move was taking it; nobody was sent for it while it lay on the floor.
+		const move = rows(world.task).find((t) => t.kind === 'movePallet' && t.podId === pod.id && t.robotId === null);
+		if (move) {
+			remove(world.task, move.id);
+			emit(ctx, 'TaskCompleted', [taskRef(move), { kind: 'pod', id: pod.id }], { kind: move.kind, picks: 0 });
+		}
 	}
 };
 
