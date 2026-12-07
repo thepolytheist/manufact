@@ -47,6 +47,7 @@ import {
 	createSim,
 	ENGINE_VERSION,
 	type EntityRef,
+	facilityOf,
 	get,
 	metricsSummary,
 	restoreSim,
@@ -55,27 +56,10 @@ import {
 	type SimCommand,
 	type SimState
 } from '@manufact/sim-core';
-import { metricsCsv, ordersCsv } from './csv';
+import { type FacilityDiffer, type FacilityViews, facilityViews } from './facility';
 import { formatClock } from './format';
 import { type Codec, Recorder, type RecorderOptions, type SnapshotInfo } from './recorder';
-import {
-	droppedPods,
-	entityView,
-	faultView,
-	fullDiffOrders,
-	orderCounts,
-	orderView,
-	pathSegments,
-	recentTimeline,
-	reservationHeat,
-	robotFrames,
-	staticWorld,
-	stationViews,
-	tallyOrders,
-	technicianViews,
-	touched,
-	touchedOrders
-} from './views';
+import { faultView, pathSegments, recentTimeline, reservationHeat, technicianViews, touched } from './views';
 
 export interface RunnerHost {
 	post(message: WorkerMessage, transfer?: ArrayBuffer[]): void;
@@ -104,8 +88,7 @@ export const HEAT_HORIZON_TICKS = 300;
 const MAX_REFUSALS = 1000;
 /** Events the worker keeps (for timelines): about 10 hours of the small floor. Older ones are forgotten. */
 export const RETAIN_EVENTS = 50_000;
-/** Orders a full diff carries (the newest), matching what the page keeps. */
-export const FULL_DIFF_ORDERS = 5000;
+export { FULL_DIFF_ORDERS } from './facility';
 
 export class Runner {
 	private sim: Sim | null = null;
@@ -119,9 +102,9 @@ export class Runner {
 	private seenEvents = 0;
 	/** The last metric sample's minute sent to the page. */
 	private sentMinute = 0;
-	/** Orders per status, kept up to date from events (see `tallyOrders`), and the event log length they cover. */
-	private counts = orderCounts(null);
-	private countedEvents = 0;
+	/** What the run's facility sends, and its diff builder, which keeps its own tallies from one diff to the next. */
+	private views: FacilityViews | null = null;
+	private differ: FacilityDiffer | null = null;
 	private selected: EntityRef | null = null;
 	private overlays = { paths: false, heat: false };
 	private due = { frame: 0, diff: 0, inspect: 0, overlay: 0 };
@@ -260,14 +243,14 @@ export class Runner {
 					this.host.post({ type: 'export', what: 'replay', text: `${JSON.stringify(this.bundle(sim))}\n` });
 					return;
 				}
-				const { state } = sim;
-				const csv = command.what === 'metrics' ? metricsCsv(state.metrics.series, state.clock.tickMs) : ordersCsv(state);
+				const views = this.views as FacilityViews;
+				if (command.what === 'metrics') {
+					this.host.post({ type: 'export', what: 'metrics', text: views.metricsCsv(sim.state) });
+					return;
+				}
+				const { csv, notice } = views.rowsCsv(sim.state);
 				this.host.post({ type: 'export', what: command.what, text: csv });
-				const forgotten = command.what === 'orders' ? forgottenOrders(state) : 0;
-				if (forgotten > 0)
-					this.notice(
-						`The orders file covers the newest ${state.settings.keepShippedOrders.toLocaleString('en')} shipped orders; ${forgotten.toLocaleString('en')} earlier ones aren't kept.`
-					);
+				if (notice) this.notice(notice);
 				return;
 			}
 			default:
@@ -447,8 +430,7 @@ export class Runner {
 		);
 		this.sim = sim;
 		this.seenEvents = sim.events.length;
-		this.counts = orderCounts(sim.state);
-		this.countedEvents = sim.events.length;
+		this.differ = (this.views as FacilityViews).differ(sim.state);
 		this.samples = [];
 		// The scenario as it stood at the snapshot: the one loaded plus the changes applied by then.
 		this.seenCommands = 0;
@@ -506,16 +488,18 @@ export class Runner {
 		// Build the new run and its ready message before touching the current one: if either fails,
 		// the old run (and the page showing it) carries on, and the page is told the load failed.
 		let sim: Sim;
+		let views: FacilityViews;
 		let ready: WorkerMessage;
 		try {
 			sim = make();
 			sim.flush();
+			views = facilityViews(facilityOf(sim.state).kind);
 			ready = {
 				type: 'ready',
 				engineVersion: ENGINE_VERSION,
 				scenario,
 				tickMs: sim.state.clock.tickMs,
-				world: staticWorld(sim.state)
+				world: views.staticWorld(sim.state)
 			};
 		} catch (error) {
 			this.refuseLoad(run, `can't load the ${replay ? 'replay' : 'scenario'}: ${message(error)}`);
@@ -541,8 +525,8 @@ export class Runner {
 		this.lastWall = null;
 		this.seenEvents = 0;
 		this.sentMinute = 0;
-		this.counts = orderCounts(sim.state);
-		this.countedEvents = sim.events.length;
+		this.views = views;
+		this.differ = views.differ(sim.state);
 		this.selected = null;
 		this.failed = false;
 		this.samples = [];
@@ -664,7 +648,7 @@ export class Runner {
 		const first = this.samples[0] as { wall: number; tick: number };
 		const span = now - first.wall;
 		const actualSpeed = paused ? 0 : span > 0 ? ((clock.tick - first.tick) * clock.tickMs) / span : speed;
-		const robots = robotFrames(sim.state, this.drawTick());
+		const robots = (this.views as FacilityViews).robotFrames(sim.state, this.drawTick());
 		this.host.post(
 			{
 				type: 'frame',
@@ -688,12 +672,8 @@ export class Runner {
 		this.seenEvents = sim.events.length;
 		const full = this.fullDiff;
 		this.fullDiff = false;
-		// A full diff (after a seek) carries the newest orders and every fault, replacing the page's.
-		const orderIds = full ? fullDiffOrders(sim.state, FULL_DIFF_ORDERS) : touchedOrders(events);
-		const orders = orderIds.flatMap((id) => {
-			const order = get(sim.state.world.order, id);
-			return order ? [orderView(order)] : [];
-		});
+		// A full diff (after a seek) carries the facility's newest rows and every fault, replacing the page's.
+		const facilityRows = (this.differ as FacilityDiffer).next(sim.state, events, full === true);
 		// Faults named by new events, and every open one: a fault can change without an event (a
 		// pick using up an item fault sets its order and start), and there are only ever a few open.
 		const open = rows(sim.state.world.fault).flatMap((f) => (full || f.phase !== 'resolved' ? [f.id] : []));
@@ -711,22 +691,15 @@ export class Runner {
 		const samples = series.slice(first);
 		if (full) this.sentMinute = samples.at(-1)?.minute ?? 0;
 		else if (samples.length > 0) this.sentMinute = (samples.at(-1) as { minute: number }).minute;
-		// After a seek, count from the state it landed on: the re-run's events may not all be held any more.
-		if (full) this.counts = orderCounts(sim.state);
-		else tallyOrders(this.counts, sim.events.since(this.countedEvents));
-		this.countedEvents = sim.events.length;
 		this.host.post({
 			type: 'diff',
 			tick: sim.state.clock.tick,
 			...(full ? { full } : {}),
-			orders,
-			orderCounts: { ...this.counts },
 			samples,
-			stations: stationViews(sim.state),
 			metrics: metricsSummary(sim.state),
 			faults,
 			technicians: technicianViews(sim.state),
-			droppedPods: droppedPods(sim.state)
+			...facilityRows
 		});
 	}
 
@@ -734,7 +707,12 @@ export class Runner {
 		const sim = this.sim as Sim;
 		const ref = this.selected as EntityRef;
 		this.due.inspect = next(this.due.inspect, CADENCE.inspect, this.host.now());
-		this.host.post({ type: 'inspect', ref, view: entityView(sim.state, ref), timeline: recentTimeline(sim.events, ref) });
+		this.host.post({
+			type: 'inspect',
+			ref,
+			view: (this.views as FacilityViews).entityView(sim.state, ref),
+			timeline: recentTimeline(sim.events, ref)
+		});
 	}
 
 	private postOverlay(): void {
@@ -818,13 +796,6 @@ export class Runner {
 function next(due: number, period: number, now: number): number {
 	const after = due + period;
 	return after > now ? after : now + period;
-}
-
-/** Shipped orders the sim no longer holds (see `keepShippedOrders`). */
-function forgottenOrders(state: SimState): number {
-	let held = 0;
-	for (const order of rows(state.world.order)) if (order.status === 'shipped') held++;
-	return state.metrics.ordersShipped - held;
 }
 
 function message(error: unknown): string {

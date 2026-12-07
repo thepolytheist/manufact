@@ -41,6 +41,11 @@ describe('parseArgs', () => {
 		expect(() => parseArgs(['--robots', '2.5'])).toThrow(/--robots must be a positive integer/);
 		expect(() => parseArgs(['--robots', '0'])).toThrow(/--robots must be a positive integer/);
 		expect(parseArgs(['--orders-per-hour', '0']).settings).toEqual({ ordersPerHour: 0 });
+		expect(parseArgs(['--facility', 'toteG2P']).facility).toBe('toteG2P');
+		expect(() => parseArgs(['--facility', 'moonBase'])).toThrow(/Unknown facility "moonBase"/);
+		expect(() => parseArgs(['--scenario', 's.json', '--facility', 'toteG2P'])).toThrow(/drop --facility/);
+		// Naming tote runs the same scenario as leaving it out, so its exported files and hashes stay as they were.
+		expect(scenarioFromFlags(parseArgs(['--facility', 'toteG2P']))).toEqual(scenarioFromFlags(parseArgs([])));
 		expect(() => parseArgs(['--orders-per-hour', '-1'])).toThrow(/--orders-per-hour must be/);
 	});
 });

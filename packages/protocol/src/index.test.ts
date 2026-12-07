@@ -105,7 +105,7 @@ describe('isWorkerMessage', () => {
 	it('accepts each message type', () => {
 		const metrics = {};
 		const messages = [
-			{ type: 'ready', engineVersion: '0', scenario: SCENARIO, tickMs: 100, world: {} },
+			{ type: 'ready', engineVersion: '0', scenario: SCENARIO, tickMs: 100, world: { facility: 'toteG2P' } },
 			{
 				type: 'frame',
 				tick: 1,
@@ -119,6 +119,7 @@ describe('isWorkerMessage', () => {
 			},
 			{
 				type: 'diff',
+				facility: 'toteG2P',
 				tick: 1,
 				orders: [],
 				orderCounts: {},
@@ -174,5 +175,15 @@ describe('isWorkerMessage', () => {
 		expect(
 			isWorkerMessage({ type: 'diff', tick: 1, orders: [], stations: [], metrics: {}, faults: [], technicians: {}, droppedPods: [] })
 		).toBe(false);
+		// A diff names its facility, which says what rows it has; a ready's world names the scenario's.
+		const diff = { type: 'diff', tick: 1, samples: [], metrics: {}, faults: [], technicians: [] };
+		const tote = { orders: [], orderCounts: {}, stations: [], droppedPods: [] };
+		expect(isWorkerMessage({ ...diff, ...tote, facility: 'toteG2P' })).toBe(true);
+		expect(isWorkerMessage({ ...diff, ...tote })).toBe(false);
+		expect(isWorkerMessage({ ...diff, ...tote, facility: 'moonBase' })).toBe(false);
+		expect(isWorkerMessage({ ...diff, facility: 'toteG2P', orders: [] })).toBe(false);
+		const ready = { type: 'ready', engineVersion: '0', scenario: SCENARIO, tickMs: 100 };
+		expect(isWorkerMessage({ ...ready, world: {} })).toBe(false);
+		expect(isWorkerMessage({ ...ready, world: { facility: 'moonBase' } })).toBe(false);
 	});
 });
