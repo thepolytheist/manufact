@@ -866,6 +866,42 @@ describe('Runner seeking', () => {
 		expect(other.of('notice').map((n) => n.message)).toEqual([expect.stringMatching(/^Replay verified: /)]);
 	});
 
+	it('ends a seek where a refused record stops the replay', { timeout: 60_000 }, async () => {
+		const replay: Replay = {
+			format: REPLAY_FORMAT,
+			version: REPLAY_VERSION,
+			engine: ENGINE_VERSION,
+			scenario: SCENARIO,
+			commands: [{ tick: 600, seq: 0, command: { type: 'resolveFault', faultId: 999 } }],
+			endTick: 1200,
+			checkpoints: [
+				{ tick: 600, hash: 'abc' },
+				{ tick: 1200, hash: '0' }
+			]
+		};
+		const t = setup();
+		send(t.runner, { type: 'loadReplay', replay });
+		send(t.runner, { type: 'step', ticks: 300 });
+		expect(t.of('notice')).toEqual([]);
+		const diffs = t.of('diff').length;
+		await seek(t.runner, 1100);
+		const sim = t.runner.current as NonNullable<typeof t.runner.current>;
+		// The seek's target lay in the recording the stop dropped: it ends at the stop, live, not at 1100.
+		expect(sim.state.clock.tick).toBe(600);
+		expect(t.runner.isReplaying).toBe(false);
+		expect(t.runner.recorder.head).toBe(600);
+		expect(t.of('notice').map((n) => n.message)).toEqual([
+			expect.stringMatching(/^Replay stopped at Day 1 · 00:01:00: .*; the seek to Day 1 · 00:01:50 stopped here\. Carrying on live/)
+		]);
+		expect(t.of('error')).toEqual([]);
+		expect(t.of('frame').at(-1)).toMatchObject({ seekTarget: null, replaying: false, head: 600 });
+		expect(t.of('diff').slice(diffs).at(-1)?.full).toBe(true);
+		// Further loops don't pick the old target up again.
+		t.runner.loop();
+		expect(sim.state.clock.tick).toBeLessThan(1100);
+		expect(t.runner.isReplaying).toBe(false);
+	});
+
 	it('carries a mismatch at the end on into a re-export', { timeout: 60_000 }, async () => {
 		const { runner, of, head, headHash } = await recorded();
 		const replay = exported(runner, of);

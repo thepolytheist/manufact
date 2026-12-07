@@ -368,9 +368,17 @@ export class Runner {
 		sim.endReplay();
 		this.recorder.truncate(tick, sim.state.commands.length);
 		this.verify = null;
+		// A seek running through the refused record ends here: its target lay in the recording just dropped.
+		const seek = this.seeking;
+		if (seek) {
+			this.seeking = null;
+			this.fullDiff = true;
+			this.due.diff = 0;
+		}
+		const stopped = seek ? `; the seek to ${formatClock(seek.target, tickMs)} stopped here` : '';
 		this.notice(
 			`Replay stopped at ${formatClock(tick, tickMs)}: its recorded ${record.command.type} was refused (${message(error)}); ` +
-				"this run doesn't reproduce the recording. Carrying on live from here."
+				`this run doesn't reproduce the recording${stopped}. Carrying on live from here.`
 		);
 		this.goLive(sim);
 		this.recorder.checkpoint(tick, sim.hash());
@@ -456,9 +464,11 @@ export class Runner {
 			sim.step(1);
 			this.recorder.addWork(this.host.now() - before);
 			this.flush(sim);
+			if (this.ended(sim)) return;
 			if (this.host.now() >= stop) return;
 		}
 		this.flush(sim);
+		if (this.ended(sim)) return;
 		this.seeking = null;
 		this.fullDiff = true;
 		this.replaying = true;
@@ -466,6 +476,14 @@ export class Runner {
 		this.due.diff = 0;
 		this.postFrame();
 		this.postDiff();
+	}
+
+	/** A refused record stopped the replay mid-seek, which ended the seek: show where the run stands. */
+	private ended(sim: Sim): boolean {
+		if (this.seeking) return false;
+		this.postFrame();
+		this.postDiff();
+		return true;
 	}
 
 	private load(scenario: Scenario, run: number): void {
