@@ -20,6 +20,12 @@ describe('handshake', () => {
 		expect(helloProblem({ ...hello(), protocolVersion: PROTOCOL_VERSION + 1 }, 'the page')).toMatch(/protocol/);
 	});
 
+	it("repeats at most a short part of a peer's version, however long it is", () => {
+		const problem = helloProblem({ ...hello(), engineVersion: 'x'.repeat(1_000_000) }, 'the page') as string;
+		expect(problem).toContain(`engine ${'x'.repeat(40)}… (protocol`);
+		expect(problem.length).toBeLessThan(300);
+	});
+
 	it('refuses a peer that sends anything else first, as a build from before the handshake would', () => {
 		for (const first of [{ type: 'ready' }, { run: 1, command: { type: 'pause' } }, null, 'hello', { type: 'hello', engineVersion: 1 }])
 			expect(helloProblem(first, 'the page')).toMatch(/older build/);
