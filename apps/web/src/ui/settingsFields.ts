@@ -151,7 +151,7 @@ export const FIELDS: readonly Field[] = [
 	set('bufferCapacity', 'Docks and pallets', 'Buffer capacity', { unit: 'cases', step: 100 }),
 	set('conveyorCapacity', 'Docks and pallets', 'Conveyor capacity', { unit: 'cases', step: 10 }),
 	set('trailerDepartMs', 'Docks and pallets', 'Trailer leaves every', { ...MS_MIN, step: 5 }),
-	set('trailerPallets', 'Docks and pallets', 'Pallets per trailer', { step: 1 }),
+	set('trailerPallets', 'Docks and pallets', 'Pallets per trailer', { step: 1, help: 'Applies to trailers that dock after a change.' }),
 	set('dockTurnMs', 'Docks and pallets', 'Dock turnaround', { ...MS_MIN, step: 1 }),
 	set('technicians', 'Faults', 'Technicians', { step: 1 }),
 	set('faultDetectMs', 'Faults', 'Detection delay', { ...MS_S, step: 1 }),
