@@ -205,11 +205,20 @@ function seed(state: Parameters<FacilityModule['seed']>[0], layout: Layout, rngF
 	const { weights } = popularity(settings.skus, settings.skuSkew);
 	for (let i = 0; i < settings.skus; i++)
 		insert(world.buffer, { skuId: i + 1, qty: Math.floor(p.bufferCapacity * 0.5 * (weights[i] as number)), reserved: 0 });
-	// An outbound trailer at every outbound door, their departures spread over one interval.
+	// An outbound trailer at every outbound door, their departures spread over one interval. They are docked
+	// from the start, so their size is the setting they were placed with, like any trailer that docks.
 	const outbound = stationsOf(world, 'outbound');
 	outbound.forEach((dock, i) => {
 		const depart = ticksFor((p.trailerDepartMs * (i + 1)) / outbound.length, clock.tickMs);
-		insert(world.trailer, { kind: 'outbound', dockId: dock.id, pallets: [], orders: [], arriveTick: 0, departTick: depart });
+		insert(world.trailer, {
+			kind: 'outbound',
+			dockId: dock.id,
+			pallets: [],
+			orders: [],
+			arriveTick: 0,
+			departTick: depart,
+			capacity: p.trailerPallets
+		});
 	});
 	// Forklifts start docked on chargers, then on highway cells in row-major order.
 	const robotRng = rngFor('robots');
