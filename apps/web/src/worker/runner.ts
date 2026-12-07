@@ -464,11 +464,11 @@ export class Runner {
 			sim.step(1);
 			this.recorder.addWork(this.host.now() - before);
 			this.flush(sim);
-			if (this.ended(sim)) return;
+			if (this.ended()) return;
 			if (this.host.now() >= stop) return;
 		}
 		this.flush(sim);
-		if (this.ended(sim)) return;
+		if (this.ended()) return;
 		this.seeking = null;
 		this.fullDiff = true;
 		this.replaying = true;
@@ -479,7 +479,7 @@ export class Runner {
 	}
 
 	/** A refused record stopped the replay mid-seek, which ended the seek: show where the run stands. */
-	private ended(sim: Sim): boolean {
+	private ended(): boolean {
 		if (this.seeking) return false;
 		this.postFrame();
 		this.postDiff();
