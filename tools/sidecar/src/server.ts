@@ -19,6 +19,8 @@ export const LOOP_MS = 8;
 export const MAX_BUFFERED = 4 * 1024 * 1024;
 /** The largest message a page may send (a big replay file). */
 export const MAX_PAYLOAD = 256 * 1024 * 1024;
+/** Pages served at once, each with its own runner. */
+export const MAX_CONNECTIONS = 8;
 
 export interface SidecarOptions {
 	/** 0 picks a free port. */
@@ -27,6 +29,10 @@ export interface SidecarOptions {
 	allowOrigins?: readonly string[];
 	runner?: RunnerOptions;
 	log?: (line: string) => void;
+	/** The largest message a page may send; default `MAX_PAYLOAD`. */
+	maxPayload?: number;
+	/** Pages served at once; default `MAX_CONNECTIONS`. Past it, a connection is refused. */
+	maxConnections?: number;
 }
 
 export interface Sidecar {
@@ -57,20 +63,30 @@ export function originAllowed(origin: string | undefined, extra: readonly string
 export function startSidecar(options: SidecarOptions = {}): Promise<Sidecar> {
 	const log = options.log ?? (() => {});
 	const allow = options.allowOrigins ?? [];
+	const maxConnections = options.maxConnections ?? MAX_CONNECTIONS;
+	let open = 0;
 	const server = new WebSocketServer({
 		host: '127.0.0.1',
 		port: options.port ?? 8787,
-		maxPayload: MAX_PAYLOAD,
+		maxPayload: options.maxPayload ?? MAX_PAYLOAD,
 		verifyClient: ({ origin, req }: { origin: string; req: IncomingMessage }) => {
 			const header = req.headers.origin === undefined ? undefined : origin;
-			const ok = originAllowed(header, allow);
-			if (!ok) log(`refused a connection from ${header}`);
-			return ok;
+			if (!originAllowed(header, allow)) {
+				log(`refused a connection from ${header}`);
+				return false;
+			}
+			if (open >= maxConnections) {
+				log(`refused a connection: already serving ${maxConnections}`);
+				return false;
+			}
+			return true;
 		}
 	});
-	let open = 0;
 	server.on('connection', (socket) => {
 		open++;
+		// A bad frame (say, one over the size limit) is reported here, and ws closes that socket.
+		// Without a listener Node would throw, ending every other page's run with it.
+		socket.on('error', (error) => log(`connection error: ${error.message}`));
 		const stop = serve(socket, options.runner, log);
 		socket.on('close', () => {
 			open--;

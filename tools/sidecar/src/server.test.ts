@@ -101,6 +101,42 @@ describe('sidecar', () => {
 		page.socket.close();
 	});
 
+	it('survives a frame over the size limit: only that page is cut off', { timeout: 30_000 }, async () => {
+		const log: string[] = [];
+		sidecar = await startSidecar({ port: 0, maxPayload: 1024, log: (line) => log.push(line) });
+		const bystander = connect(sidecar.url);
+		const offender = connect(sidecar.url);
+		await Promise.all([bystander.opened, offender.opened]);
+		bystander.send(1, { type: 'load', scenario: presetScenario('small') });
+		const before = await bystander.next('frame', (f) => f.tick > 0);
+		const cut = new Promise<number>((resolve) => offender.socket.once('close', (code: number) => resolve(code)));
+		offender.socket.send(new Uint8Array(2048));
+		expect(await cut).toBe(1009); // message too big
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(log).toEqual([expect.stringMatching(/^connection error: .*payload/i)]);
+		await bystander.next('frame', (f) => f.tick > before.tick + 5);
+		const newcomer = connect(sidecar.url);
+		await newcomer.opened;
+		newcomer.socket.close();
+		bystander.socket.close();
+	});
+
+	it('serves at most maxConnections pages at once', { timeout: 30_000 }, async () => {
+		const log: string[] = [];
+		sidecar = await startSidecar({ port: 0, maxConnections: 1, log: (line) => log.push(line) });
+		const first = connect(sidecar.url);
+		await first.opened;
+		await expect(connect(sidecar.url).opened).rejects.toThrow(/refused with 401/);
+		expect(log).toEqual(['refused a connection: already serving 1']);
+		const closed = new Promise((resolve) => first.socket.once('close', resolve));
+		first.socket.close();
+		await closed;
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		const next = connect(sidecar.url);
+		await next.opened;
+		next.socket.close();
+	});
+
 	it('refuses a page from another site', { timeout: 30_000 }, async () => {
 		const refused: string[] = [];
 		sidecar = await startSidecar({ port: 0, log: (line) => refused.push(line), allowOrigins: ['https://example.github.io'] });

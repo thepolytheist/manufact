@@ -77,6 +77,9 @@ export function decodeWire(bytes: Uint8Array): unknown {
 	const start = align8(HEADER + length);
 	const section = Math.max(0, bytes.length - start);
 	const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(HEADER, HEADER + length));
+	// The encoder gives every array its own bytes, so all of them together fit in the section. Slots
+	// that share bytes could otherwise make a small message decode into gigabytes of copies.
+	let decoded = 0;
 	return JSON.parse(text, (_key, v: unknown) => {
 		if (v === null || typeof v !== 'object' || Array.isArray(v)) return v;
 		if (Object.hasOwn(v, '$num')) {
@@ -92,6 +95,8 @@ export function decodeWire(bytes: Uint8Array): unknown {
 		if (!Number.isSafeInteger(o) || !Number.isSafeInteger(n) || (o as number) < 0 || (n as number) < 0 || (o as number) % 8 !== 0)
 			throw new TypeError('bad typed array slot');
 		if ((o as number) + (n as number) * size > section) throw new TypeError('typed array runs past the end of the message');
+		decoded += (n as number) * size;
+		if (decoded > section) throw new TypeError('typed arrays add up to more than the message holds');
 		const from = bytes.byteOffset + start + (o as number);
 		// A copy: the socket's buffer may be reused, and the copy is aligned for any element size.
 		return new Ctor(bytes.buffer.slice(from, from + (n as number) * size) as ArrayBuffer);

@@ -84,4 +84,19 @@ describe('wire format', () => {
 		expect(() => decodeWire(slot('{"$num":"1e400"}'))).toThrow(/bad number slot/);
 		expect(decodeWire(slot('{"$typed":"u8","o":0,"n":0}'))).toEqual(new Uint8Array(0));
 	});
+
+	it('refuses slots that share bytes, so a small message cannot decode into many copies', () => {
+		const message = (json: string, section: number) => {
+			const text = Uint8Array.from(json, (c) => c.charCodeAt(0)); // ASCII
+			const start = Math.ceil((8 + text.length) / 8) * 8;
+			const out = new Uint8Array(start + section);
+			out.set([0x4d, 0x46, 0x57, 0x31]);
+			new DataView(out.buffer).setUint32(4, text.length, true);
+			out.set(text, 8);
+			return out;
+		};
+		const one = '{"$typed":"u8","o":0,"n":8}';
+		expect(decodeWire(message(`[${one}]`, 8))).toEqual([new Uint8Array(8)]);
+		expect(() => decodeWire(message(`[${one},${one}]`, 8))).toThrow(/add up to more than the message holds/);
+	});
 });

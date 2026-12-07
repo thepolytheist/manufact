@@ -126,6 +126,10 @@ describe('engine choice', () => {
 		expect(availableSidecar('?sim=ws://127.0.0.1:1', { sidecar: 'ws://127.0.0.1:2' })).toBe('ws://127.0.0.1:1');
 		expect(availableSidecar('', { sidecar: 'ws://evil.example:2' })).toBeNull();
 		expect(availableSidecar('', { sidecar: 3 as unknown as string })).toBeNull();
+		// A sidecar this tab used before, so the worker can switch back to it.
+		expect(availableSidecar('', undefined, 'ws://127.0.0.1:3')).toBe('ws://127.0.0.1:3');
+		expect(availableSidecar('', { sidecar: 'ws://127.0.0.1:2' }, 'ws://127.0.0.1:3')).toBe('ws://127.0.0.1:2');
+		expect(availableSidecar('', undefined, 'ws://evil.example:3')).toBeNull();
 	});
 
 	it('switches the address between the sidecar and the worker, keeping the rest', () => {

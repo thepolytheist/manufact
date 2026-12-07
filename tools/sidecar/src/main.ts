@@ -1,5 +1,5 @@
 /**
- * `pnpm sidecar [--port 8787] [--allow-origin URL]… [--exit-with-stdin]`: serves the simulation
+ * `pnpm sidecar [--port 8787] [--allow-origin URL]… [--max-connections 8] [--exit-with-stdin]`: serves the simulation
  * on ws://127.0.0.1:<port>. Open the web app with `?sim=ws://127.0.0.1:<port>` to use it.
  * Prints one JSON line, `{"listening": "ws://127.0.0.1:<port>"}`, once it is ready.
  */
@@ -15,7 +15,12 @@ try {
 	process.exit(2);
 }
 
-const sidecar = await startSidecar({ port: options.port, allowOrigins: options.allowOrigins, log: (line) => console.error(line) });
+const sidecar = await startSidecar({
+	port: options.port,
+	allowOrigins: options.allowOrigins,
+	maxConnections: options.maxConnections,
+	log: (line) => console.error(line)
+});
 console.log(JSON.stringify({ listening: sidecar.url }));
 
 const quit = () => {

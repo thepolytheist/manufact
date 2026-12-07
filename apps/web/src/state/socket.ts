@@ -115,13 +115,20 @@ declare global {
 	}
 }
 
-/** The sidecar the page could switch to: the one in use, or one the desktop app started. Checked like `?sim=`. */
-export function availableSidecar(search: string, info: DesktopInfo | undefined): string | null {
+/**
+ * The sidecar the page could switch to: the one in use, one the desktop app started, or one this tab
+ * used before (`remembered`, kept across the reload that switches to the worker, so it can switch
+ * back). Each is checked like `?sim=`.
+ */
+export function availableSidecar(search: string, info: DesktopInfo | undefined, remembered: string | null = null): string | null {
 	const inUse = simTarget(search).url;
 	if (inUse) return inUse;
-	const offered = info?.sidecar;
-	return typeof offered === 'string' ? simTarget(`?sim=${encodeURIComponent(offered)}`).url : null;
+	const check = (offered: unknown) => (typeof offered === 'string' ? simTarget(`?sim=${encodeURIComponent(offered)}`).url : null);
+	return check(info?.sidecar) ?? check(remembered);
 }
+
+/** Where a tab keeps the sidecar it last used (`sessionStorage`). */
+export const REMEMBERED_SIDECAR = 'manufact.sidecar';
 
 /** The page's address with the engine switched: `sim` set to the sidecar, or cleared for the Web Worker. */
 export function engineSearch(search: string, sidecar: string | null): string {
