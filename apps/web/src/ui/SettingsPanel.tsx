@@ -344,25 +344,53 @@ function ReplayFiles() {
 
 /**
  * Where the simulation runs, when a sidecar is on offer: in this window's Web Worker, or in the
- * sidecar process. Switching reloads the page with the same scenario on the other engine.
+ * sidecar process. Switching reloads the page with the same scenario on the other engine, which
+ * restarts the run, so the page asks first (in the page: a webview may not show `confirm`).
  */
 function Engine() {
 	const available = useApp((s) => s.sidecarAvailable);
 	const inUse = useApp((s) => s.sidecar);
+	const [pending, setPending] = useState<'worker' | 'sidecar' | null>(null);
 	if (!available) return null;
+	const current = inUse ? 'sidecar' : 'worker';
 	return (
-		<label className="engine-choice" title="The sidecar runs the same simulation in its own process, outside the page">
-			Simulation runs in
-			<select
-				value={inUse ? 'sidecar' : 'worker'}
-				onChange={(e) => {
-					const search = engineSearch(window.location.search, e.target.value === 'sidecar' ? available : null);
-					window.location.assign(`${window.location.pathname}${search}`);
-				}}
-			>
-				<option value="worker">this window (worker)</option>
-				<option value="sidecar">the native sidecar</option>
-			</select>
-		</label>
+		<>
+			<label className="engine-choice" title="The sidecar runs the same simulation in its own process, outside the page">
+				Simulation runs in
+				<select
+					value={pending ?? current}
+					onChange={(e) => {
+						const next = e.target.value === 'sidecar' ? 'sidecar' : 'worker';
+						setPending(next === current ? null : next);
+					}}
+				>
+					<option value="worker">this window (worker)</option>
+					<option value="sidecar">the native sidecar</option>
+				</select>
+			</label>
+			{pending && (
+				<div className="engine-confirm" data-testid="engine-confirm">
+					<p>
+						Switching restarts the run with the same scenario. Its recording, and any replay you imported, aren't kept: export a replay
+						first to keep them.
+					</p>
+					<div className="settings-actions">
+						<button
+							type="button"
+							className="on"
+							onClick={() => {
+								const search = engineSearch(window.location.search, pending === 'sidecar' ? available : null);
+								window.location.assign(`${window.location.pathname}${search}`);
+							}}
+						>
+							Restart {pending === 'sidecar' ? 'in the sidecar' : 'in this window'}
+						</button>
+						<button type="button" onClick={() => setPending(null)}>
+							Cancel
+						</button>
+					</div>
+				</div>
+			)}
+		</>
 	);
 }
