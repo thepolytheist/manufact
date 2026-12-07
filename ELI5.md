@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=a0f128c -->
+<!-- eli5:generated commit=b9ea4a9 -->
 # Manufact
 
 Manufact is a 3D emulator of an automated warehouse: robots carry shelf pods to pick stations
@@ -110,7 +110,7 @@ that looks like a worker to the bridge, so nothing else in the app knows which e
   panel, the URL, imported files and the headless runner all refuse the same things with the
   same messages.
 - The sidecar only listens on 127.0.0.1 and only accepts pages from this machine (or the
-  desktop app); the page only accepts a `ws://` address on this machine. It moves the engine
+  desktop app), at most 8 at a time; the page only accepts a `ws://` address on this machine. It moves the engine
   out of the browser; it isn't faster.
 - A replay only reproduces on the engine version that recorded it, so a replay from another
   version is refused (a scenario file from another version only gets a warning).
