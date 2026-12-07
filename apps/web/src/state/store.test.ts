@@ -21,6 +21,7 @@ const COUNTS = { pending: 0, allocated: 0, picking: 0, packing: 0, shipped: 0, e
 
 const diff = (...orders: OrderView[]) => ({
 	type: 'diff' as const,
+	facility: 'toteG2P' as const,
 	tick: 1,
 	orders,
 	orderCounts: { ...COUNTS, pending: 7 },

@@ -29,6 +29,8 @@ replay scrubber with replay files.
   their per-minute samples, the current scenario, the selection and its inspector view,
   overlays, which panels are open); `reduce` turns each worker message into store changes.
   It keeps at most 5,000 orders, dropping the oldest shipped ones.
+- `facilities/`: each kind of warehouse's label and own scene layers (tote: stations and pods). The scenario
+  picker groups built-in scenarios by facility, and the URL takes `facility=` (tote when left out).
 - `scene/`: the 3D view (React Three Fiber). Floor tiles, pods, robots and highlight rings are
   instanced meshes, one draw call each, so hundreds of robots stay cheap. `layout3d.ts` holds
   the pure maths: cell to world position, colours, blending two frames, writing instance

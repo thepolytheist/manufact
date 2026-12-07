@@ -96,6 +96,17 @@ describe('simOptions', () => {
 		expect(a.hash()).toBe(b.hash());
 	});
 
+	it('runs tote G2P when the scenario names no facility, and the same run when it names tote', () => {
+		expect(simOptions(base).facility).toBe('toteG2P');
+		const named = createSim(simOptions({ ...base, facility: 'toteG2P' }));
+		const unnamed = createSim(simOptions(base));
+		named.step(200);
+		unnamed.step(200);
+		expect(named.hash()).toBe(unnamed.hash());
+		expect(parseScenario({ ...base, facility: 'toteG2P' }).ok).toBe(true);
+		expect(problems({ ...base, facility: 'moonBase' })).toEqual([expect.stringMatching(/^facility: /)]);
+	});
+
 	it('generates each floor once while it is in use', () => {
 		expect(floorLayout(base.floor)).toBe(floorLayout({ ...base.floor }));
 		expect(floorLayout(base.floor)).not.toBe(floorLayout({ ...base.floor, width: 30 }));

@@ -18,6 +18,8 @@ import {
 	crossSettingProblem,
 	DEFAULT_SETTINGS,
 	DEFAULT_TICK_MS,
+	FACILITY_KINDS,
+	type FacilityKind,
 	isValidSpeed,
 	MAX_SPEED,
 	SETTING_KEYS,
@@ -39,6 +41,8 @@ export interface Floor extends ToteG2POptions {
 export interface Scenario {
 	format: typeof SCENARIO_FORMAT;
 	version: typeof SCENARIO_VERSION;
+	/** The kind of warehouse. Left out for tote G2P, the default, so older files still load. */
+	facility?: FacilityKind;
 	name?: string;
 	/** The engine version that wrote the file. Informational: a different one still loads. */
 	engine?: string;
@@ -125,6 +129,7 @@ export const ScenarioShape = z
 	.object({
 		format: z.literal(SCENARIO_FORMAT),
 		version: z.literal(SCENARIO_VERSION),
+		facility: z.enum(FACILITY_KINDS as [FacilityKind, ...FacilityKind[]]).optional(),
 		name: z.string().max(200).optional(),
 		engine: z.string().max(50).optional(),
 		seed: checked<number>((v) => runFieldProblem('seed', v)),
@@ -228,7 +233,24 @@ export function floorLayout(floor: Floor): Layout {
 	return layout;
 }
 
+/** The kind of warehouse a scenario runs: the one it names, or tote G2P. */
+export function scenarioFacility(scenario: Pick<Scenario, 'facility'>): FacilityKind {
+	return scenario.facility ?? 'toteG2P';
+}
+
 /** What `createSim` needs to start this scenario. The runner and the headless CLI both use it, so a scenario runs the same everywhere. */
-export function simOptions(scenario: Scenario): { seed: number; tickMs: number; layout: Layout; settings: Partial<SimSettings> } {
-	return { seed: scenario.seed, tickMs: scenario.tickMs, layout: floorLayout(scenario.floor), settings: { ...scenario.settings } };
+export function simOptions(scenario: Scenario): {
+	facility: FacilityKind;
+	seed: number;
+	tickMs: number;
+	layout: Layout;
+	settings: Partial<SimSettings>;
+} {
+	return {
+		facility: scenarioFacility(scenario),
+		seed: scenario.seed,
+		tickMs: scenario.tickMs,
+		layout: floorLayout(scenario.floor),
+		settings: { ...scenario.settings }
+	};
 }

@@ -1,30 +1,29 @@
 import type { ReadyMessage } from '@manufact/protocol';
 import { DEFAULT_SETTINGS } from '@manufact/sim-core';
+import { facilityUI } from '../facilities';
 import type { Bridge } from '../state/bridge';
 import { E2EHook } from './E2EHook';
 import { FaultMarkers } from './FaultMarkers';
-import { Fixtures } from './Fixtures';
 import { Floor } from './Floor';
 import { Highlights } from './Highlights';
 import { Paths } from './Paths';
-import { Pods } from './Pods';
 import { Robots } from './Robots';
 import { Technicians } from './Technicians';
 
 /** True when the page was opened for an end-to-end test. */
 const E2E = new URLSearchParams(window.location.search).get('e2e') === '1';
 
-/** The warehouse as loaded: lights, floor, fixtures, pods and robots. */
+/** The warehouse as loaded: lights, the floor, the facility's own layers (for tote, fixtures and pods), and robots. */
 export function Scene({ ready, bridge }: { ready: ReadyMessage; bridge: Bridge }) {
 	const { world, scenario } = ready;
 	const robots = scenario.settings.robots ?? DEFAULT_SETTINGS.robots;
+	const { Layers } = facilityUI(world.facility);
 	return (
 		<>
 			<hemisphereLight args={['#dfe7ff', '#1c2029', 1.1]} />
 			<directionalLight position={[30, 50, 20]} intensity={1.4} />
 			<Floor layout={world.layout} />
-			<Fixtures world={world} />
-			<Pods world={world} bridge={bridge} />
+			<Layers world={world} bridge={bridge} />
 			<Robots grid={world.layout} count={robots} bridge={bridge} />
 			<Paths layout={world.layout} />
 			<Highlights world={world} bridge={bridge} />

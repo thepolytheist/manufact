@@ -5,8 +5,11 @@ import {
 	type CommandRecord,
 	count,
 	createSim,
+	DEFAULT_FACILITY,
 	ENGINE_VERSION,
 	ENTITY_KINDS,
+	FACILITY_KINDS,
+	type FacilityKind,
 	isSimCommand,
 	type MetricsSummary,
 	metricsSummary,
@@ -14,6 +17,8 @@ import {
 } from '@manufact/sim-core';
 
 export interface Options {
+	/** The kind of facility to run, from `--facility`; tote G2P when left out. */
+	facility?: FacilityKind;
 	preset: LayoutPreset;
 	seed: number;
 	/** How long to run, in ticks. With `--hours`, this is the count at the default 100 ms tick; `run` recounts it for the scenario's tick. */
@@ -71,13 +76,24 @@ export interface Verified {
 	mismatches: { tick: number; expected: string; actual: string }[];
 }
 
-const USAGE = `Usage: pnpm headless [--preset ${LAYOUT_PRESETS.join('|')}] [--seed N] [--robots N] [--orders-per-hour N] [--ticks N | --hours H] [--commands log.jsonl]
+const USAGE = `Usage: pnpm headless [--facility ${FACILITY_KINDS.join('|')}] [--preset ${LAYOUT_PRESETS.join('|')}] [--seed N] [--robots N] [--orders-per-hour N] [--ticks N | --hours H] [--commands log.jsonl]
        pnpm headless --scenario file.json [--ticks N | --hours H] [--commands log.jsonl]
        pnpm headless --replay replay.json [--ticks N | --hours H]`;
 
-const FLAGS = ['--preset', '--seed', '--ticks', '--hours', '--commands', '--robots', '--orders-per-hour', '--scenario', '--replay'];
+const FLAGS = [
+	'--facility',
+	'--preset',
+	'--seed',
+	'--ticks',
+	'--hours',
+	'--commands',
+	'--robots',
+	'--orders-per-hour',
+	'--scenario',
+	'--replay'
+];
 /** Flags a scenario file sets itself. */
-const SCENARIO_FLAGS = ['--preset', '--seed', '--robots', '--orders-per-hour'];
+const SCENARIO_FLAGS = ['--facility', '--preset', '--seed', '--robots', '--orders-per-hour'];
 /** Flags a replay file sets itself: its scenario and its command log. */
 const REPLAY_FLAGS = [...SCENARIO_FLAGS, '--scenario', '--commands'];
 
@@ -115,6 +131,9 @@ export function parseArgs(argv: readonly string[]): Options {
 		} else if (flag === '--scenario') {
 			if (value.trim() === '') throw new Error(`--scenario needs a file path.\n${USAGE}`);
 			opts.scenario = value;
+		} else if (flag === '--facility') {
+			if (!(FACILITY_KINDS as readonly string[]).includes(value)) throw new Error(`Unknown facility "${value}".\n${USAGE}`);
+			opts.facility = value as FacilityKind;
 		} else if (flag === '--preset') {
 			if (!(LAYOUT_PRESETS as string[]).includes(value)) throw new Error(`Unknown preset "${value}".\n${USAGE}`);
 			opts.preset = value as LayoutPreset;
@@ -154,7 +173,10 @@ export function parseArgs(argv: readonly string[]): Options {
 
 /** The scenario the flags describe: the preset floor with the seed and settings given. */
 export function scenarioFromFlags(opts: Options): Scenario {
-	return { ...presetScenario(opts.preset), seed: opts.seed, settings: { ...opts.settings } };
+	const scenario: Scenario = { ...presetScenario(opts.preset), seed: opts.seed, settings: { ...opts.settings } };
+	// Tote G2P is what a scenario without a facility runs, so it stays unnamed and its files stay as they were.
+	if (opts.facility !== undefined && opts.facility !== DEFAULT_FACILITY) scenario.facility = opts.facility;
+	return scenario;
 }
 
 /** Reads a scenario file. Throws an Error listing every problem, by field. */

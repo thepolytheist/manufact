@@ -57,6 +57,7 @@ export function staticWorld(state: SimState): StaticWorld {
 	if (!state.layout) throw new Error('the sim has no floor');
 	const { world } = state;
 	return {
+		facility: 'toteG2P',
 		layout: state.layout,
 		stations: rows(world.station).map(({ id, kind, picker, cell }) => ({ id, kind, picker, cell })),
 		chargers: rows(world.charger).map(({ id, cell }) => ({ id, cell })),

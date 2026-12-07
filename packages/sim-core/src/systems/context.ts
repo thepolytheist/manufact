@@ -1,6 +1,7 @@
 /** What every system gets: the state, the event log and the tick being run. */
 import type { Cell, Layout } from '@manufact/layouts';
 import type { EventLog, EventPayloads, EventType } from '../events';
+import type { FacilityModule } from '../facility';
 import type { SimState } from '../index';
 import type { EntityRef, Robot, Task, TaskKind } from '../model';
 import type { PathPlanner } from '../nav/planner';
@@ -10,6 +11,8 @@ import type { TaskAllocator } from '../tasks/allocator';
 export interface SystemContext {
 	state: SimState;
 	events: EventLog;
+	/** The kind of warehouse being run: its systems, seeding and metrics. */
+	facility: FacilityModule;
 	layout: Layout;
 	/** The tick being run: systems turn the state at `now` into the state at `now + 1`. */
 	now: number;

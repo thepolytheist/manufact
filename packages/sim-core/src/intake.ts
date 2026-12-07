@@ -4,6 +4,7 @@
 import { assertSpeed } from './clock';
 import { type CommandRecord, isSimCommand, type SimCommand } from './commands';
 import type { EventLog } from './events';
+import { facilityOf } from './facilities';
 import { addFault, faultProblem } from './faults';
 import type { SimState } from './index';
 import { cloneJson } from './json';
@@ -42,12 +43,7 @@ export function applyCommand(state: SimState, events: EventLog, command: SimComm
 			Object.assign(state.settings, next);
 			const kin = kinematicsFrom(state.settings);
 			for (const robot of rows(world.robot)) robot.kin = { ...kin };
-			const { picker, pickers } = state.settings;
-			rows(world.station)
-				.filter((s) => s.kind === 'pick')
-				.forEach((s, i) => {
-					s.picker = pickers[i] ?? picker;
-				});
+			facilityOf(state).onSettings?.(state, command.settings);
 			break;
 		}
 		case 'injectFault': {

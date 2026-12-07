@@ -28,7 +28,7 @@ import {
 	type TaskPhase
 } from '@manufact/sim-core';
 import { isReplay, type Replay } from './replay';
-import { isScenario, type Scenario } from './scenario';
+import { isScenario, type Scenario, scenarioFacility } from './scenario';
 
 export type { SimCommand } from '@manufact/sim-core';
 export * from './presets';
@@ -196,13 +196,17 @@ export const robotCount = (buf: Float32Array): number => Math.floor(buf.length /
 // ---------------------------------------------------------------------------------------------
 // Worker → UI: views of entities
 
-/** What never moves during a run, sent once with `ready`. */
-export interface StaticWorld {
+/** What never moves during a run on a tote G2P floor, sent once with `ready`. */
+export interface ToteWorld {
+	facility: 'toteG2P';
 	layout: Layout;
 	stations: { id: number; kind: StationKind; picker: Picker | null; cell: Cell }[];
 	chargers: { id: number; cell: Cell }[];
 	pods: { id: number; home: Cell }[];
 }
+
+/** What never moves during a run, sent once with `ready`: the floor, and the fixtures its facility has. */
+export type StaticWorld = ToteWorld;
 
 /** Order statuses in lifecycle order, for counts and filters. */
 export const ORDER_STATUSES: readonly OrderStatus[] = ['pending', 'allocated', 'picking', 'packing', 'shipped', 'exception'];
@@ -393,29 +397,39 @@ export interface FrameMessage {
 	robots: Float32Array;
 }
 
-export interface DiffMessage {
+/** What every diff carries, whatever the facility. */
+export interface DiffCommon {
 	type: 'diff';
 	tick: number;
 	/**
-	 * A complete picture rather than changes, after a seek: `orders` holds the newest orders in the
-	 * run, `samples` the whole series and `faults` every fault, and they replace what the page has.
+	 * A complete picture rather than changes, after a seek: the facility's rows (orders, say) hold
+	 * the newest in the run, `samples` the whole series and `faults` every fault, and they replace
+	 * what the page has.
 	 */
 	full?: boolean;
-	/** Orders created or changed since the last diff. */
-	orders: OrderView[];
-	/** Every order in the run, by status (the page may keep fewer than all of them). */
-	orderCounts: Record<OrderStatus, number>;
 	/** Metric samples taken since the last diff, oldest first: one per simulated minute. */
 	samples: MetricSample[];
-	stations: StationView[];
 	metrics: MetricsSummary;
 	/** Faults created or changed since the last diff. */
 	faults: FaultView[];
 	/** Every technician (there are few). */
 	technicians: TechnicianView[];
+}
+
+/** A diff from a tote G2P floor. */
+export interface ToteDiff extends DiffCommon {
+	facility: 'toteG2P';
+	/** Orders created or changed since the last diff. */
+	orders: OrderView[];
+	/** Every order in the run, by status (the page may keep fewer than all of them). */
+	orderCounts: Record<OrderStatus, number>;
+	stations: StationView[];
 	/** Pods lying on the floor, and where. */
 	droppedPods: { id: number; cell: Cell }[];
 }
+
+/** What changed since the last diff, sent a few times a second. Its facility says which rows it has. */
+export type DiffMessage = ToteDiff;
 
 export interface InspectMessage {
 	type: 'inspect';
@@ -485,7 +499,12 @@ export function isWorkerMessage(value: unknown): value is WorkerMessage {
 	if (!WORKER_TYPES.has(v.type as WorkerMessage['type'])) return false;
 	switch (v.type as WorkerMessage['type']) {
 		case 'ready':
-			return isScenario(v.scenario) && isObject(v.world) && typeof v.tickMs === 'number';
+			return (
+				isScenario(v.scenario) &&
+				isObject(v.world) &&
+				(v.world as Record<string, unknown>).facility === scenarioFacility(v.scenario as Scenario) &&
+				typeof v.tickMs === 'number'
+			);
 		case 'scenario':
 			return isScenario(v.scenario);
 		case 'frame':
@@ -502,15 +521,12 @@ export function isWorkerMessage(value: unknown): value is WorkerMessage {
 			);
 		case 'diff':
 			return (
-				Array.isArray(v.orders) &&
-				isObject(v.orderCounts) &&
 				Array.isArray(v.samples) &&
-				Array.isArray(v.stations) &&
 				isObject(v.metrics) &&
 				Array.isArray(v.faults) &&
 				Array.isArray(v.technicians) &&
-				Array.isArray(v.droppedPods) &&
-				(v.full === undefined || typeof v.full === 'boolean')
+				(v.full === undefined || typeof v.full === 'boolean') &&
+				isFacilityDiff(v)
 			);
 		case 'inspect':
 			return isEntityRef(v.ref) && Array.isArray(v.timeline);
@@ -522,6 +538,16 @@ export function isWorkerMessage(value: unknown): value is WorkerMessage {
 			return typeof v.message === 'string';
 		case 'error':
 			return typeof v.message === 'string' && (v.fatal === undefined || typeof v.fatal === 'boolean');
+	}
+}
+
+/** The facility-specific part of a diff: the rows its facility sends. */
+function isFacilityDiff(v: Record<string, unknown>): boolean {
+	switch (v.facility) {
+		case 'toteG2P':
+			return Array.isArray(v.orders) && isObject(v.orderCounts) && Array.isArray(v.stations) && Array.isArray(v.droppedPods);
+		default:
+			return false;
 	}
 }
 

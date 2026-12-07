@@ -6,22 +6,24 @@ import type { Layout } from '@manufact/layouts';
 import { assertTicks, type ClockState, createClock, DEFAULT_TICK_MS, MAX_TICKS_PER_ADVANCE, TickPacer } from './clock';
 import type { CommandRecord, SimCommand } from './commands';
 import { EventLog, type SimEvent } from './events';
+import { FACILITIES, facilityOf } from './facilities';
+import { DEFAULT_FACILITY, type FacilityKind } from './facility';
 import { hashValue } from './hash';
 import { applyCommand, assertCommand } from './intake';
 import { cloneJson } from './json';
-import { createMetrics, type Metrics } from './metrics';
+import type { Metrics } from './metrics';
 import { createWorld, type World } from './model';
 import { CooperativeAStar, type PathPlanner } from './nav/planner';
 import { Rng, type RngState } from './rng';
-import { seedWorld } from './seed';
 import { DEFAULT_SETTINGS, type SimSettings, validateSettings } from './settings';
-import { rows } from './store';
 import { runSystems } from './systems';
 import { ALLOCATORS, type TaskAllocator } from './tasks/allocator';
 
 export * from './clock';
 export * from './commands';
 export * from './events';
+export { FACILITIES, facilityOf } from './facilities';
+export * from './facility';
 export { faultProblem, TECH_SPEED, techCell } from './faults';
 export * from './faults/catalog';
 export { stationDown } from './faults/physical';
@@ -49,6 +51,8 @@ export const ENGINE_VERSION = '0.6.0';
 /** Everything that defines a run at a given tick. Plain JSON: clone it, post it, save it. */
 export interface SimState {
 	engineVersion: string;
+	/** The kind of warehouse, when it isn't tote G2P (the default, which leaves this out). */
+	facility?: FacilityKind;
 	seed: number;
 	settings: SimSettings;
 	/** The floor, or null for an empty world. Robots navigate it. */
@@ -64,6 +68,8 @@ export interface SimState {
 }
 
 export interface SimOptions {
+	/** The kind of warehouse; tote G2P by default. */
+	facility?: FacilityKind;
 	seed?: number;
 	tickMs?: number;
 	/** The floor to build. Without one the world starts empty. */
@@ -192,21 +198,27 @@ function checkReplay(records: readonly CommandRecord[], firstSeq = 0, fromTick =
 export function createSim(options: SimOptions = {}): Sim {
 	const seed = options.seed ?? 1;
 	if (!Number.isInteger(seed)) throw new RangeError(`seed must be an integer, got ${seed}`);
+	const kind = options.facility ?? DEFAULT_FACILITY;
+	const facility = FACILITIES[kind];
+	if (!Object.hasOwn(FACILITIES, kind)) throw new RangeError(`unknown facility ${JSON.stringify(kind)}`);
+	const world = createWorld(facility.entityKinds);
 	const state: SimState = {
 		engineVersion: ENGINE_VERSION,
+		// Only a facility other than the default is written down, so default states stay as they were.
+		...(kind === DEFAULT_FACILITY ? {} : { facility: kind }),
 		seed,
 		settings: { ...DEFAULT_SETTINGS, ...options.settings },
 		layout: options.layout ? cloneJson(options.layout) : null,
 		clock: createClock(options.tickMs ?? DEFAULT_TICK_MS),
 		rng: {},
-		world: createWorld(),
+		world,
 		commands: [],
-		metrics: createMetrics([])
+		metrics: facility.createMetrics(world)
 	};
 	// Without a floor no systems run, so the order rate can't outpace the tick.
 	validateSettings(state.settings, state.layout ? state.clock.tickMs : undefined);
-	if (state.layout) seedWorld(state.world, state.layout, state.settings, stream(state, 'inventory'), stream(state, 'robots'));
-	state.metrics = createMetrics(rows(state.world.station).flatMap((s) => (s.kind === 'pick' ? [s.id] : [])));
+	if (state.layout) facility.seed(state, state.layout, (name) => stream(state, name));
+	state.metrics = facility.createMetrics(state.world);
 
 	const sim = build(state, checkReplay(options.replay ?? []), options, (onListenerError) =>
 		EventLog.fromJSON([], { onListenerError, retain: options.retainEvents })
@@ -224,6 +236,8 @@ export function createSim(options: SimOptions = {}): Sim {
 export function restoreSim(snapshot: SimState, options: RestoreOptions = {}): Sim {
 	if (snapshot.engineVersion !== ENGINE_VERSION)
 		throw new RangeError(`the snapshot was saved by engine ${snapshot.engineVersion}; this is ${ENGINE_VERSION}`);
+	if (snapshot.facility !== undefined && !Object.hasOwn(FACILITIES, snapshot.facility))
+		throw new RangeError(`the snapshot is of facility ${JSON.stringify(snapshot.facility)}, which this engine doesn't know`);
 	const state = cloneJson(snapshot);
 	if (options.layout) state.layout = cloneJson(options.layout);
 	const scheduled = checkReplay(options.replay ?? [], state.commands.length, state.clock.tick);
@@ -274,7 +288,7 @@ function build(
 	function runTick(): void {
 		if (state.layout) {
 			const allocator = options.allocator ?? (ALLOCATORS[state.settings.allocator] as TaskAllocator);
-			runSystems({ state, events, layout: state.layout, now: state.clock.tick, planner, allocator });
+			runSystems({ state, events, facility: facilityOf(state), layout: state.layout, now: state.clock.tick, planner, allocator });
 		}
 		state.clock.tick++;
 	}

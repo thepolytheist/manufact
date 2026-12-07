@@ -53,6 +53,15 @@ describe('parseScenario', () => {
 		expect(parseScenario(scenarioSearch(scenario))).toEqual({ scenario, notices: [] });
 	});
 
+	it('reads the facility, keeping a tote scenario unnamed so older links read the same', () => {
+		expect(parseScenario('?facility=toteG2P&robots=6')).toEqual(parseScenario('?robots=6'));
+		expect(parseScenario('?facility=toteG2P').scenario.facility).toBeUndefined();
+		const { scenario, notices } = parseScenario('?facility=moonBase&robots=6');
+		expect(notices).toEqual(['Ignored facility=moonBase: use toteG2P.']);
+		expect(scenario.settings.robots).toBe(6);
+		expect(scenarioSearch(scenario)).not.toMatch(/facility/);
+	});
+
 	it('refuses an order rate above one order per tick', () => {
 		expect(parseScenario('?ordersPerHour=36000').notices).toEqual([]);
 		expect(parseScenario('?ordersPerHour=36001').notices).toEqual([expect.stringContaining('at most 36000')]);

@@ -1,6 +1,7 @@
 /**
  * The scenario in the page URL, so a reload or a shared link reproduces the run:
- * `?preset=large&width=120&robots=200&ordersPerHour=1000&seed=7`. `preset` picks the starting
+ * `?preset=large&width=120&robots=200&ordersPerHour=1000&seed=7`. `facility` picks the kind of
+ * facility (tote goods-to-person when left out, so older links still work), `preset` the starting
  * floor; floor fields, `seed`, `speed`, `tickMs` and any setting override it. Anything missing
  * uses the default; anything the scenario schema refuses is ignored with a notice, so a typo
  * never leaves a blank page. Parameters are checked together, so whatever `scenarioSearch`
@@ -13,9 +14,10 @@ import {
 	floorFieldProblem,
 	presetScenario,
 	runFieldProblem,
-	type Scenario
+	type Scenario,
+	scenarioFacility
 } from '@manufact/protocol';
-import { SETTING_KEYS, type SimSettings, settingProblem } from '@manufact/sim-core';
+import { DEFAULT_FACILITY, FACILITY_KINDS, type FacilityKind, SETTING_KEYS, type SimSettings, settingProblem } from '@manufact/sim-core';
 
 export const DEFAULT_SCENARIO: Scenario = presetScenario('small');
 
@@ -48,12 +50,21 @@ interface Param {
 export function parseScenario(search: string): ParsedScenario {
 	const params = new URLSearchParams(search);
 	const notices: string[] = [];
+	// The facility comes first: the preset and every other parameter are read as that facility's.
+	let facility: FacilityKind = DEFAULT_FACILITY;
+	const named = params.get('facility');
+	if (named !== null) {
+		if ((FACILITY_KINDS as readonly string[]).includes(named)) facility = named as FacilityKind;
+		else notices.push(`Ignored facility=${named}: use ${FACILITY_KINDS.join(', ')}.`);
+	}
 	const preset = params.get('preset');
 	let base = DEFAULT_SCENARIO;
 	if (preset !== null) {
 		if ((LAYOUT_PRESETS as readonly string[]).includes(preset)) base = presetScenario(preset as LayoutPreset);
 		else notices.push(`Ignored preset=${preset}: use ${LAYOUT_PRESETS.join(', ')}.`);
 	}
+	// Tote is what a scenario without a facility runs, so it stays unnamed.
+	if (facility !== DEFAULT_FACILITY) base = { ...base, facility };
 	const ignore = (name: string, problems: string) => notices.push(`Ignored ${name}=${params.get(name)}: ${problems}.`);
 
 	// Pass 1: each parameter on its own (type and range), without building a floor.
@@ -116,6 +127,8 @@ export function parseScenario(search: string): ParsedScenario {
 /** The query string for a scenario: only what differs from its preset and the defaults. */
 export function scenarioSearch(scenario: Scenario): string {
 	const params = new URLSearchParams();
+	const facility = scenarioFacility(scenario);
+	if (facility !== DEFAULT_FACILITY) params.set('facility', facility);
 	const preset = scenario.floor.preset ?? DEFAULT_SCENARIO.floor.preset ?? 'small';
 	if (preset !== DEFAULT_SCENARIO.floor.preset) params.set('preset', preset);
 	const base = presetOptions(preset);
