@@ -2,8 +2,11 @@
  * The page's end of the sidecar: a `WorkerLike` over a WebSocket, so the bridge talks to a sim in
  * another process exactly as it talks to its Web Worker. Messages travel in the wire format, which
  * rebuilds the typed arrays a worker would have sent.
+ *
+ * Nothing is sent until the sidecar has greeted the page with a matching `hello` (same engine and
+ * protocol) and the page has greeted it back, so a sidecar from another build never starts a run.
  */
-import { decodeWire, encodeWire } from '@manufact/protocol';
+import { decodeWire, encodeWire, hello, helloProblem } from '@manufact/protocol';
 import type { WorkerLike } from './bridge';
 
 /** What the page needs of a WebSocket, so tests can stand in for one. */
@@ -19,34 +22,58 @@ export interface SocketLike {
 }
 
 const OPEN = 1;
+/** How long an open sidecar has to greet the page. One from before the handshake never does. */
+export const HELLO_TIMEOUT_MS = 5000;
+
+/** Runs `f` after `ms`; returns what cancels it. Tests pass their own. */
+export type Wait = (f: () => void, ms: number) => () => void;
+const wait: Wait = (f, ms) => {
+	const id = setTimeout(f, ms);
+	return () => clearTimeout(id);
+};
 
 export class SocketWorker implements WorkerLike {
 	onmessage: ((event: MessageEvent) => void) | null = null;
 	onerror: ((event: ErrorEvent) => void) | null = null;
 	onmessageerror: ((event: MessageEvent) => void) | null = null;
 	private readonly socket: SocketLike;
-	/** Sent before the socket opened: they go out, in order, once it does. */
+	/** Sent before the handshake finished: they go out, in order, once it does. */
 	private queue: Uint8Array[] = [];
 	private opened = false;
+	private greeted = false;
 	private ended = false;
+	private cancelWait: (() => void) | null = null;
 
 	constructor(
 		readonly url: string,
-		make: (url: string) => SocketLike = (u) => new WebSocket(u) as unknown as SocketLike
+		make: (url: string) => SocketLike = (u) => new WebSocket(u) as unknown as SocketLike,
+		after: Wait = wait
 	) {
+		const peer = `the simulation sidecar at ${url}`;
 		this.socket = make(url);
 		this.socket.binaryType = 'arraybuffer';
 		this.socket.onopen = () => {
 			this.opened = true;
-			for (const bytes of this.queue) this.socket.send(bytes);
-			this.queue = [];
+			this.cancelWait = after(() => this.fail(helloProblem(undefined, peer) as string), HELLO_TIMEOUT_MS);
 		};
 		this.socket.onmessage = (event) => {
+			if (this.ended) return;
 			let data: unknown;
 			try {
 				data = decodeWire(new Uint8Array(event.data as ArrayBuffer));
 			} catch {
-				this.onmessageerror?.(event);
+				if (this.greeted) this.onmessageerror?.(event);
+				else this.fail(helloProblem(undefined, peer) as string);
+				return;
+			}
+			if (!this.greeted) {
+				const problem = helloProblem(data, peer);
+				if (problem) return this.fail(problem);
+				this.greeted = true;
+				this.cancelWait?.();
+				this.socket.send(encodeWire(hello()));
+				for (const bytes of this.queue) this.socket.send(bytes);
+				this.queue = [];
 				return;
 			}
 			this.onmessage?.({ data } as MessageEvent);
@@ -55,6 +82,7 @@ export class SocketWorker implements WorkerLike {
 		this.socket.onclose = () => {
 			if (this.ended) return;
 			this.ended = true;
+			this.cancelWait?.();
 			const message = this.opened
 				? `the connection to the simulation sidecar at ${url} closed`
 				: `can't reach the simulation sidecar at ${url}; is it running (pnpm sidecar)?`;
@@ -65,12 +93,23 @@ export class SocketWorker implements WorkerLike {
 	postMessage(message: unknown): void {
 		if (this.ended) return;
 		const bytes = encodeWire(message);
-		if (this.socket.readyState === OPEN) this.socket.send(bytes);
+		if (this.greeted && this.socket.readyState === OPEN) this.socket.send(bytes);
 		else this.queue.push(bytes);
+	}
+
+	/** Gives up on a sidecar this page can't use: reported once, and the socket closed. */
+	private fail(message: string): void {
+		if (this.ended) return;
+		this.ended = true;
+		this.cancelWait?.();
+		this.queue = [];
+		this.onerror?.({ message } as ErrorEvent);
+		this.socket.close();
 	}
 
 	terminate(): void {
 		this.ended = true;
+		this.cancelWait?.();
 		this.socket.close();
 	}
 }

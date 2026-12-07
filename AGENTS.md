@@ -89,6 +89,8 @@ Runs must be reproducible: the same seed and command log must give the same stat
 ## Conventions
 
 - TypeScript strict mode, ES modules, Biome formatting (tabs, single quotes, 140 columns).
+- When a message between the page and the sim changes shape, raise `PROTOCOL_VERSION`
+  (`packages/protocol/src/handshake.ts`), so a page and a sidecar from different builds refuse each other.
 - Put tests next to the code as `*.test.ts`. Every workspace package needs at least one test
   (`test/workspace.test.ts` checks this). Fix the code, not the test, when a test fails.
 - A new workspace package goes under `packages/`, `apps/` or `tools/`, is named

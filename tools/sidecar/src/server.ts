@@ -6,10 +6,13 @@
  *
  * It only listens on 127.0.0.1, and only accepts pages from a loopback or Tauri origin (plus any
  * given with `allowOrigins`): a site open in another tab can't drive it.
+ *
+ * Each connection starts with a handshake (`hello`, see the protocol's handshake.ts): the sidecar
+ * greets first, and serves a page only once the page's greeting shows the same engine and protocol.
  */
 import type { IncomingMessage } from 'node:http';
 import { performance } from 'node:perf_hooks';
-import { decodeWire, encodeWire, type WorkerMessage } from '@manufact/protocol';
+import { decodeWire, encodeWire, hello, helloProblem, type WorkerMessage } from '@manufact/protocol';
 import { gzipCodec, Runner, type RunnerOptions } from '@manufact/runner';
 import { type RawData, type WebSocket, WebSocketServer } from 'ws';
 
@@ -124,6 +127,9 @@ function serve(socket: WebSocket, options: RunnerOptions | undefined, log: (line
 		socket.send(encodeWire(message));
 	};
 	const runner = new Runner({ post: send, now: () => performance.now(), codec: gzipCodec }, options);
+	// Greet first; nothing the page sends reaches the runner until its own greeting matches.
+	socket.send(encodeWire(hello()));
+	let greeted = false;
 	socket.on('message', (data: RawData, isBinary: boolean) => {
 		let message: unknown;
 		try {
@@ -134,6 +140,17 @@ function serve(socket: WebSocket, options: RunnerOptions | undefined, log: (line
 				type: 'error',
 				message: `a message from the page could not be read: ${error instanceof Error ? error.message : String(error)}`
 			});
+			return;
+		}
+		if (!greeted) {
+			const problem = helloProblem(message, 'the page');
+			if (problem) {
+				log(`refused a page: ${problem}`);
+				send({ type: 'error', message: problem, fatal: true });
+				socket.close();
+				return;
+			}
+			greeted = true;
 			return;
 		}
 		guard(() => runner.handle(message));

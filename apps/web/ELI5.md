@@ -87,12 +87,11 @@ The worker answers:
   A load that fails to build leaves the current run going and is reported as a plain error.
 
 Both sides run `isCommand` / `isWorkerMessage` on what arrives. Robot positions in a frame are
-computed by sim-core's `robotPose` at a fractional tick, so motion between whole ticks is
-smooth.
+computed by sim-core's `robotPose` at a fractional tick, so motion between ticks is smooth.
 
 With a sidecar the same messages travel over a WebSocket in the wire format (`encodeWire`),
-which rebuilds the typed arrays on arrival. A sidecar that can't be reached or goes away shows
-as the same error as a crashed worker.
+which rebuilds the typed arrays on arrival, after a `hello` handshake that refuses a sidecar from
+another build. A sidecar that can't be reached, goes away or is refused shows as a crashed worker.
 
 ## Gotchas
 
