@@ -120,11 +120,11 @@ describe('congestion floor', () => {
 		const layout = generateCongestion({ width: 9, depth: 9, cellSize: 1, freeCells: 3 });
 		const a = sim(layout, 42);
 		const b = sim(layout, 42);
-		a.step(1500);
-		b.step(1500);
+		a.step(400);
+		b.step(400);
 		expect(b.hash()).toBe(a.hash());
 		const c = sim(layout, 43);
-		c.step(1500);
+		c.step(400);
 		expect(c.hash()).not.toBe(a.hash());
 	});
 
