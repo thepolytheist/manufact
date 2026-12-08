@@ -47,6 +47,8 @@ export interface FacilityModule {
 	createMetrics(world: World): Metrics;
 	/** The systems, in the order they run each tick. */
 	readonly systems: readonly System[];
+	/** False when the facility doesn't run the faults system: fault commands are then refused. */
+	readonly faults?: false;
 	/** Updates the metrics at the end of a tick, from the state and that tick's events. */
 	recordMetrics(ctx: SystemContext, tickEvents: readonly SimEvent[]): void;
 	/** Applies a settings change the facility reflects in its entities (beyond robot kinematics). */

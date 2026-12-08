@@ -54,6 +54,8 @@ export function applyCommand(state: SimState, events: EventLog, command: SimComm
 		case 'injectFault': {
 			// Checked now, so a fault that can't happen is refused and never recorded. The faults
 			// system checks again when it takes effect, in case its target changed meanwhile.
+			const host = facilityOf(state);
+			if (host.faults === false) throw new RangeError(`can't inject ${command.fault}: ${host.name} has no faults`);
 			const at = command.atTick ?? clock.tick;
 			if (at < clock.tick) throw new RangeError(`can't schedule a fault in the past: tick ${at} is before ${clock.tick}`);
 			const problem = faultProblem(state, command.fault, command.target);
@@ -62,6 +64,8 @@ export function applyCommand(state: SimState, events: EventLog, command: SimComm
 			break;
 		}
 		case 'resolveFault': {
+			const host = facilityOf(state);
+			if (host.faults === false) throw new RangeError(`no fault ${command.faultId} to resolve: ${host.name} has no faults`);
 			const fault = get(world.fault, command.faultId);
 			if (!fault || fault.phase === 'resolved') throw new RangeError(`no fault ${command.faultId} to resolve`);
 			// The faults system resolves it this tick, as if its repair had just finished.

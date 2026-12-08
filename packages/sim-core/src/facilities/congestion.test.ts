@@ -128,6 +128,17 @@ describe('congestion floor', () => {
 		expect(c.hash()).not.toBe(a.hash());
 	});
 
+	it('refuses fault commands, recording nothing: the floor runs no faults system', () => {
+		const s = sim(generateCongestion({ width: 9, depth: 9, cellSize: 1, freeCells: 2 }));
+		s.step(1);
+		s.enqueue({ type: 'injectFault', fault: 'robotStall', target: { kind: 'robot', id: 2 } });
+		expect(() => s.step(1)).toThrow(/has no faults/);
+		s.enqueue({ type: 'resolveFault', faultId: 1 });
+		expect(() => s.step(1)).toThrow(/has no faults/);
+		expect(rows(s.state.world.fault)).toEqual([]);
+		expect(s.state.commands).toEqual([]);
+	});
+
 	it('refuses a floor that is not a congestion floor', () => {
 		expect(() => createSim({ facility: 'congestion', layout: presetLayout('small') })).toThrow(/not a congestion floor/);
 	});

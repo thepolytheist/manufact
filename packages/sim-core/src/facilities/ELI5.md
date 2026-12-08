@@ -81,8 +81,11 @@ battery drain.
   there is loaded, not sent off again.
 - `updateSettings` refuses a key the run's facility doesn't list in `settingKeys`, so a tote run
   never holds pallet settings and a pallet run never holds tote-only ones.
-- On a congestion floor deadlock recovery finds stuck robots and cycles but can't help: there
-  are no parking spots, and it only moves robots with no task. The packed preset gridlocks
-  within a minute or two, which is what the demo is there to show.
+- On a congestion floor deadlock recovery finds stuck robots and cycles but can't help. It
+  moves a blocker only if it has no task, and breaks a cycle by taking a robot's task away, but
+  both send that robot to a free parking spot and this floor has none. The packed preset
+  gridlocks within a minute or two, which is what the demo is there to show.
+- A congestion floor runs no faults system, so it refuses fault commands instead of recording
+  faults that would never happen.
 - Planning metrics live only on congestion runs (`metrics.planning` is absent elsewhere), so
   counting planner work leaves tote and pallet hashes alone.

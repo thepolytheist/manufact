@@ -9,6 +9,7 @@ import {
 	type MetricSample,
 	type PathPlanner,
 	type PlanContext,
+	type PlanningSample,
 	type PlanRequest,
 	primaryRobot,
 	rows,
@@ -71,17 +72,32 @@ export const PLANNING_HEADER = [
 	'primary_trips'
 ] as const;
 
+const ZERO: PlanningSample = {
+	planCalls: 0,
+	plansFound: 0,
+	expansions: 0,
+	waitingTicks: 0,
+	robotTicks: 0,
+	trips: 0,
+	tripTicks: 0,
+	freeFlowTicks: 0,
+	primaryTrips: 0
+};
+
 /**
  * One row per simulated minute of a congestion floor's planning totals. Counts are cumulative; the
- * rates and shares are over that minute alone (empty when nothing happened in it).
+ * rates and shares are over that minute alone: empty when nothing happened in it, or when the
+ * minute before it was dropped from the series.
  */
 export function planningCsv(series: readonly MetricSample[], tickMs: number): string {
 	const body = series.flatMap((s, i) => {
 		const p = s.planning;
 		if (!p) return [];
-		const prev = series[i - 1]?.planning;
-		const d = (key: keyof typeof p) => p[key] - (prev?.[key] ?? 0);
-		const ratio = (n: number, of: number) => (of > 0 ? n / of : null);
+		// Minute 1 counts from zero. A later sample with none before it (the oldest were dropped past
+		// MAX_SERIES) has no minute to compare with, so its per-minute cells are left empty.
+		const prev = i > 0 ? series[i - 1]?.planning : s.minute === 1 ? ZERO : undefined;
+		const d = (key: keyof typeof p) => (prev ? p[key] - prev[key] : 0);
+		const ratio = (n: number, of: number) => (prev && of > 0 ? n / of : null);
 		return [
 			[
 				s.minute,
@@ -92,7 +108,7 @@ export function planningCsv(series: readonly MetricSample[], tickMs: number): st
 				p.expansions,
 				ratio(d('waitingTicks'), d('robotTicks')),
 				p.trips,
-				d('trips') > 0 ? (d('tripTicks') * tickMs) / 1000 / d('trips') : null,
+				prev && d('trips') > 0 ? (d('tripTicks') * tickMs) / 1000 / d('trips') : null,
 				ratio(d('tripTicks'), d('freeFlowTicks')),
 				p.primaryTrips
 			]

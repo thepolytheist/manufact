@@ -80,7 +80,7 @@ export function parseScenario(search: string): ParsedScenario {
 		found.push({
 			name: key,
 			path: `floor.${key}`,
-			problem: floorFieldProblem(key, value),
+			problem: floorFieldProblem(key, value, facility),
 			apply: (s) => ({ ...s, floor: { ...s.floor, [key]: value } })
 		});
 	}

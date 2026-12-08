@@ -28,6 +28,22 @@ describe('congestion views', () => {
 		expect(views.rowsCsv(sim.state).csv).toBe('');
 		expect(planningCsv([], 100).trim()).toBe(PLANNING_HEADER.join(','));
 	});
+
+	it('leaves the per-minute cells empty for a first sample whose minute before was dropped', () => {
+		const sim = createSim(simOptions(scenario));
+		sim.step(1800);
+		const series = sim.state.metrics.series;
+		const cells = (csv: string) => (csv.trim().split(/\r?\n/)[1] as string).split(',');
+		const first = cells(planningCsv(series, 100));
+		// Minute 1 counts from zero, so its rates are there.
+		expect(first[PLANNING_HEADER.indexOf('success_rate')]).not.toBe('');
+		const cut = cells(planningCsv(series.slice(1), 100));
+		for (const col of ['success_rate', 'waiting_share', 'mean_trip_s', 'congestion_factor'] as const) {
+			expect(cut[PLANNING_HEADER.indexOf(col)]).toBe('');
+		}
+		// The running totals are still there.
+		expect(cut[PLANNING_HEADER.indexOf('plan_calls')]).toBe(String(series[1]?.planning?.planCalls));
+	});
 });
 
 describe('timedPlanner', () => {

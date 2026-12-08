@@ -4,7 +4,8 @@
  * lowest ID) shuttles west and east along the middle row between the chargers at its ends; every
  * other robot shuttles north and south, each time to a random charger on the far side. On arrival
  * a robot pauses for `dwellMs`, then sets off again. There are no orders, pods or batteries to
- * look after: chargers are only the ends of trips.
+ * look after: chargers are only the ends of trips. Faults are not part of the demo: fault commands
+ * are refused.
  *
  * The planner, motion and deadlock recovery are the shared ones, unchanged. The facility keeps
  * planning metrics (`Metrics.planning`): what the planner did, how long robots waited and how much
@@ -207,5 +208,7 @@ export const congestion: FacilityModule = {
 	seed,
 	createMetrics: () => ({ ...createMetrics([]), planning: createPlanningMetrics() }),
 	systems: [shuttle, planPaths, resolveDeadlocks, move],
+	// No faults system runs here, so fault commands are refused rather than recorded and never acted on.
+	faults: false,
 	recordMetrics: recordCongestion
 };

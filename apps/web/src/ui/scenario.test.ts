@@ -62,6 +62,15 @@ describe('parseScenario', () => {
 		expect(scenarioSearch(scenario)).not.toMatch(/facility/);
 	});
 
+	it('checks a congestion floor against its own size limits, so a small custom floor reloads as it was', () => {
+		// 7 is under a tote floor's minimum but a fine congestion floor.
+		const { scenario, notices } = parseScenario('?facility=congestion&width=7&depth=7');
+		expect(notices).toEqual([]);
+		expect(scenario.floor).toMatchObject({ width: 7, depth: 7 });
+		expect(parseScenario(scenarioSearch(scenario)).scenario).toEqual(scenario);
+		expect(parseScenario('?facility=congestion&width=41').notices).toEqual(['Ignored width=41: floor.width: must be in [5, 40].']);
+	});
+
 	it('reads a pallet scenario: its presets, floor fields and settings, and writes it back', () => {
 		const { scenario, notices } = parseScenario('?facility=palletShip&preset=medium&palletizers=4&inboundTrucksPerHour=9&robots=10');
 		expect(notices).toEqual([]);
