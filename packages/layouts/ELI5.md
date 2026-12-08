@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=151e9dc -->
+<!-- eli5:generated commit=5b54226 -->
 # layouts
 
 Draws the warehouse floor: which grid cells hold pods, where robots may drive, and where the
@@ -30,6 +30,12 @@ stations and chargers are.
   chargers, and the case buffer in the middle. Its stations use the same U-shaped pockets as
   pick stations, and the floor is checked by the same `validateLayout`. The pallet-only parts
   of the layout (`layout.pallet`) are absent from a tote floor.
+- `congestion.ts`: the congestion demo floor (`generateCongestion`, presets `packed` and
+  `small`, `congestionProblem`, `congestionRobots`): an open square of storage cells with no
+  pods, a charger row on the north and south edges and a charger at each end of the middle row.
+  Every drivable cell may move to any drivable neighbour. `layout.congestion` names the middle
+  row, which chargers are on which side, and how many open cells start empty (`freeCells`).
+  Sides run from 5 to 40 cells.
 
 ## `layout.ts`
 

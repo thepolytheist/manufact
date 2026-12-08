@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=52ee9fe -->
+<!-- eli5:generated commit=5b54226 -->
 # nav
 
 How robots find their way across the floor without ever bumping into each other: a map of
@@ -34,6 +34,10 @@ through that timetable.
   will be resting in the way by the time this one could get there; if not, it skips the
   search. On a crowded floor most of the planning time used to go on searches that were bound
   to fail.
+- `planner.ts` also counts its work when the caller passes `stats` in the `PlanContext`
+  (`PlanStats`): calls, plans found, searches, each failed search's reason (start cell taken,
+  goal held, walled off by the prune, expansion limit, nothing left to search) and nodes
+  expanded. Counting never changes a plan. Only congestion floors pass it.
 - `heap.ts`: a priority queue whose ties break by insertion order, so searches give the
   same answer on every engine.
 

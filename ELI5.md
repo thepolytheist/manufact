@@ -1,9 +1,9 @@
-<!-- eli5:generated commit=151e9dc -->
+<!-- eli5:generated commit=5b54226 -->
 # Manufact
 
-Manufact is a 3D emulator of an automated warehouse: robots carry shelf pods to pick stations
-so orders can be filled (or, on a pallet shipping floor, forklifts move pallets between docks,
-depalletizers and palletizers), and you can watch, inspect and break things on purpose.
+Manufact emulates an automated warehouse in 3D: robots carry pods to pick stations (or forklifts
+move pallets on a shipping floor, or robots crowd a congestion demo to test the path planner),
+and you can watch, inspect and break things on purpose.
 
 ## Where it fits
 
