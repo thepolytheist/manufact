@@ -27,6 +27,7 @@ pnpm headless --preset small --hours 1 --seed 42   # run the sim without a brows
 pnpm headless --preset large --robots 200 --orders-per-hour 1000 --hours 0.5   # the large-floor benchmark
 pnpm headless --scenario my-scenario.json --hours 1   # run a scenario file exported from the app
 pnpm headless --facility palletShip --preset small --hours 1   # choose the kind of facility (tote goods-to-person, toteG2P, is the default)
+pnpm headless --facility congestion --preset packed --hours 0.25   # the congestion pathfinding demo, with planning metrics
 pnpm headless --replay my-replay.json                # play a replay file from the app; exits 1 if its hashes don't match
 pnpm verify           # everything CI runs: typecheck, lint, test, build, ELI5 check, agent-ready grade
 pnpm e2e              # build, then the Playwright smoke test in Chromium (CI runs it as its own job)

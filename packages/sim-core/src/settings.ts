@@ -166,7 +166,32 @@ export function palletSettings(s: SimSettings): PalletSettings {
 	return { ...DEFAULT_PALLET_SETTINGS, ...Object.fromEntries(PALLET_SETTING_KEYS.flatMap((k) => (s[k] === undefined ? [] : [[k, s[k]]]))) };
 }
 
-export interface SimSettings extends RuntimeSettings, Partial<PalletSettings> {
+/**
+ * Settings only congestion demo floors read (see facilities/congestion.ts). Left out of other
+ * runs' settings, like the pallet ones.
+ */
+export interface CongestionSettings {
+	/** How long a robot pauses on the charger it drove to before setting off for the far side, ms. */
+	dwellMs: number;
+}
+
+export const DEFAULT_CONGESTION_SETTINGS: CongestionSettings = { dwellMs: 1000 };
+
+export const CONGESTION_SETTING_KEYS = Object.keys(DEFAULT_CONGESTION_SETTINGS) as (keyof CongestionSettings)[];
+
+/** Allowed range of each congestion setting, all inclusive. */
+export const CONGESTION_RANGES: Record<keyof CongestionSettings, { min: number; max: number; whole: boolean }> = {
+	dwellMs: { min: 0, max: 600_000, whole: false }
+};
+
+const isCongestionKey = (key: string): key is keyof CongestionSettings => Object.hasOwn(CONGESTION_RANGES, key);
+
+/** The congestion settings of `s`, with defaults for any it leaves out. */
+export function congestionSettings(s: SimSettings): CongestionSettings {
+	return { dwellMs: s.dwellMs ?? DEFAULT_CONGESTION_SETTINGS.dwellMs };
+}
+
+export interface SimSettings extends RuntimeSettings, Partial<PalletSettings>, Partial<CongestionSettings> {
 	/** Robots in the fleet. They start on chargers, then on highway cells. */
 	robots: number;
 	/** Distinct SKUs in the catalog. */
@@ -304,8 +329,8 @@ export function runtimeSettingProblem(key: string, value: unknown): string | nul
 	if (key === 'allocator')
 		return typeof value === 'string' && ALLOCATOR_NAMES.includes(value) ? null : `must be one of ${ALLOCATOR_NAMES.join(', ')}`;
 	if (key === 'skuSkew') return isSkew(value) ? null : `must be a multiple of 0.5 in [0, ${MAX_SKU_SKEW}]`;
-	if (isPalletKey(key)) {
-		const { min, max, whole } = PALLET_RANGES[key];
+	if (isPalletKey(key) || isCongestionKey(key)) {
+		const { min, max, whole } = isPalletKey(key) ? PALLET_RANGES[key] : CONGESTION_RANGES[key];
 		const ok = typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max && (!whole || Number.isInteger(value));
 		return ok ? null : `must be a ${whole ? 'whole number' : 'number'} in [${min}, ${max}]`;
 	}
@@ -381,8 +406,9 @@ export function crossSettingProblem(s: SimSettings, tickMs?: number): { key: key
  * it has a floor; without one, no orders are generated.
  */
 export function validateSettings(s: SimSettings, tickMs?: number): void {
-	// Pallet settings are checked only when present: a tote run's settings leave them out.
-	for (const key of [...SETTING_KEYS, ...PALLET_SETTING_KEYS.filter((k) => s[k] !== undefined)]) {
+	// Pallet and congestion settings are checked only when present: a tote run's settings leave them out.
+	const extra = [...PALLET_SETTING_KEYS, ...CONGESTION_SETTING_KEYS].filter((k) => s[k] !== undefined);
+	for (const key of [...SETTING_KEYS, ...extra]) {
 		const problem = settingProblem(key, s[key]);
 		if (problem) throw new RangeError(`${key} ${problem}, got ${JSON.stringify(s[key])}`);
 	}

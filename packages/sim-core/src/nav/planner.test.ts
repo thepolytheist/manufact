@@ -4,7 +4,7 @@ import type { Heading, Robot } from '../model';
 import { runTicks, turnTicks } from '../robots/kinematics';
 import { EMPTY } from './graph';
 import { occupancy, type Plan, poseAt } from './plan';
-import { CooperativeAStar, DEFAULT_LIMITS } from './planner';
+import { CooperativeAStar, createPlanStats, DEFAULT_LIMITS } from './planner';
 import { Reservations } from './reservations';
 
 const kin = { maxSpeed: 1.5, accel: 1, turnMs: 1500, liftMs: 1500, lowerMs: 1500 };
@@ -218,5 +218,68 @@ describe('CooperativeAStar', () => {
 			plans.push(p as Plan);
 		}
 		expectNoConflicts(plans);
+	});
+});
+
+describe('CooperativeAStar stats', () => {
+	const layout = open(6, 3);
+	const request = (goals: Cell[], from: Cell = { x: 0, z: 1 }) => ({
+		robotId: 1,
+		from,
+		heading: 1 as Heading,
+		now: 0,
+		goals,
+		mode: EMPTY,
+		kin
+	});
+
+	it('counts a found plan and the nodes it expanded', () => {
+		const stats = createPlanStats();
+		const p = planner.plan(request([{ x: 5, z: 1 }]), { layout, reservations: new Reservations(layout), tickMs, stats });
+		expect(p).not.toBeNull();
+		expect(stats).toMatchObject({ calls: 1, found: 1, failed: 0, searches: 1 });
+		expect(stats.expansions).toBeGreaterThan(0);
+		expect(stats.maxExpansions).toBe(stats.expansions);
+	});
+
+	it('counts each failed search by its reason, one search per goal tried', () => {
+		const stats = createPlanStats();
+		// Robot 2 rests on the first goal; robots 3–5 wall off the second.
+		const res = resting(layout, [{ x: 0, z: 0 }]);
+		res.removeRobot(1);
+		res.addRobot({ id: 2, cell: { x: 5, z: 1 } } as Robot, null, 0);
+		for (const [id, z] of [
+			[3, 0],
+			[4, 1],
+			[5, 2]
+		] as const)
+			res.addRobot({ id, cell: { x: 3, z } } as Robot, null, 0);
+		const p = planner.plan(
+			request([
+				{ x: 5, z: 1 },
+				{ x: 4, z: 0 }
+			]),
+			{ layout, reservations: res, tickMs, stats }
+		);
+		expect(p).toBeNull();
+		expect(stats).toMatchObject({ calls: 1, found: 0, failed: 1, searches: 2, failGoalHeld: 1, failWalledOff: 1 });
+	});
+
+	it('counts a search that hits the expansion limit', () => {
+		const stats = createPlanStats();
+		const tight = new CooperativeAStar({ ...DEFAULT_LIMITS, maxExpansions: 1 });
+		expect(tight.plan(request([{ x: 5, z: 2 }]), { layout, reservations: new Reservations(layout), tickMs, stats })).toBeNull();
+		expect(stats).toMatchObject({ failed: 1, failLimit: 1, expansions: 1 });
+	});
+
+	it('plans the same with stats as without', () => {
+		const res = resting(layout, [
+			{ x: 0, z: 1 },
+			{ x: 2, z: 1 }
+		]);
+		const goals = [{ x: 5, z: 1 }];
+		const without = planner.plan(request(goals), { layout, reservations: res, tickMs });
+		const withStats = planner.plan(request(goals), { layout, reservations: res, tickMs, stats: createPlanStats() });
+		expect(withStats).toEqual(without);
 	});
 });

@@ -8,6 +8,7 @@
 import type { SimEvent } from './events';
 import { stationDown } from './faults/physical';
 import type { SimState } from './index';
+import { createPlanStats, type PlanStats } from './nav/planner';
 import { remove, rows } from './store';
 import type { SystemContext } from './systems/context';
 
@@ -47,6 +48,68 @@ export interface MetricSample {
 	faultsActive: number;
 	/** Faults resolved so far, not counting cancelled ones. */
 	faultsResolved: number;
+	/** Congestion floors only: the planning totals as they stood. */
+	planning?: PlanningSample;
+}
+
+/** The planning totals in a minute's sample: cumulative, like the rest of it. */
+export interface PlanningSample {
+	planCalls: number;
+	plansFound: number;
+	expansions: number;
+	waitingTicks: number;
+	robotTicks: number;
+	trips: number;
+	tripTicks: number;
+	freeFlowTicks: number;
+	primaryTrips: number;
+}
+
+/**
+ * Running totals of how the planner copes, kept only on congestion demo floors (absent elsewhere,
+ * so other floors' states and hashes are as before). Ticks are sim ticks.
+ */
+export interface PlanningMetrics {
+	/** What the planner did: calls, searches, failures by reason and nodes expanded. */
+	planner: PlanStats;
+	/** Robot-ticks spent waiting after a failed plan (robot state `waiting`), and robot-ticks in all. */
+	waitingTicks: number;
+	robotTicks: number;
+	/** Times a robot counted as stuck, deadlock cycles found, and robots sent out of someone's way. */
+	stuck: number;
+	deadlocks: number;
+	yields: number;
+	/** Trips (charger to charger) finished, their total time, the time they'd take alone on an empty floor, and the longest. */
+	trips: number;
+	tripTicks: number;
+	freeFlowTicks: number;
+	tripMax: number;
+	/** The same for the primary robot alone, plus its ticks spent waiting. */
+	primaryTrips: number;
+	primaryTripTicks: number;
+	primaryFreeFlowTicks: number;
+	primaryTripMax: number;
+	primaryWaitingTicks: number;
+}
+
+export function createPlanningMetrics(): PlanningMetrics {
+	return {
+		planner: createPlanStats(),
+		waitingTicks: 0,
+		robotTicks: 0,
+		stuck: 0,
+		deadlocks: 0,
+		yields: 0,
+		trips: 0,
+		tripTicks: 0,
+		freeFlowTicks: 0,
+		tripMax: 0,
+		primaryTrips: 0,
+		primaryTripTicks: 0,
+		primaryFreeFlowTicks: 0,
+		primaryTripMax: 0,
+		primaryWaitingTicks: 0
+	};
 }
 
 /** Running totals only pallet floors keep (absent on tote floors). */
@@ -104,6 +167,8 @@ export interface Metrics {
 	series: MetricSample[];
 	/** Pallet floors only. */
 	pallet?: PalletMetrics;
+	/** Congestion demo floors only. */
+	planning?: PlanningMetrics;
 }
 
 export function createPalletMetrics(): PalletMetrics {
@@ -276,7 +341,22 @@ function sample(state: SimState, minute: number): void {
 		stationIdle: stations.reduce((a, b) => a + b, 0),
 		stationTicks: stations.length * m.ticks,
 		faultsActive,
-		faultsResolved
+		faultsResolved,
+		...(m.planning
+			? {
+					planning: {
+						planCalls: m.planning.planner.calls,
+						plansFound: m.planning.planner.found,
+						expansions: m.planning.planner.expansions,
+						waitingTicks: m.planning.waitingTicks,
+						robotTicks: m.planning.robotTicks,
+						trips: m.planning.trips,
+						tripTicks: m.planning.tripTicks,
+						freeFlowTicks: m.planning.freeFlowTicks,
+						primaryTrips: m.planning.primaryTrips
+					}
+				}
+			: {})
 	});
 	m.minuteCycleMax = 0;
 	if (m.series.length > MAX_SERIES) m.series.shift();
@@ -314,6 +394,65 @@ export interface MetricsSummary {
 	faults: { active: number; resolved: number };
 	/** A pallet floor's own totals (absent on tote floors). */
 	pallet?: PalletMetrics;
+	/** A congestion floor's planning figures (absent elsewhere). */
+	planning?: PlanningSummary;
+}
+
+/** How the planner copes, as people read it. Times are in seconds. */
+export interface PlanningSummary {
+	/** The running totals as kept. */
+	totals: PlanningMetrics;
+	/** Share of plan calls that found a plan; 0 before the first call. */
+	successRate: number;
+	/** Mean nodes expanded per plan call. */
+	expansionsPerCall: number;
+	/** Plan calls per simulated second. */
+	callsPerSecond: number;
+	/** Share of robot time spent waiting after a failed plan. */
+	waitingShare: number;
+	/** Share of failed searches by reason (each 0 to 1); all 0 before the first failure. */
+	failShares: { noStart: number; goalHeld: number; walledOff: number; limit: number; exhausted: number };
+	/** Mean and longest trip time, and the congestion factor: total trip time over what the trips would take alone. Null before a trip ends. */
+	trip: { meanSeconds: number; maxSeconds: number; congestionFactor: number } | null;
+	/** The same for the primary robot, plus the share of its time it spent waiting. */
+	primary: { trips: number; meanSeconds: number | null; maxSeconds: number | null; congestionFactor: number | null; waitingShare: number };
+}
+
+/** The planning figures of a congestion floor's metrics. */
+export function planningSummary(p: PlanningMetrics, ticks: number, tickMs: number): PlanningSummary {
+	const s = p.planner;
+	const seconds = (t: number) => round((t * tickMs) / 1000, 1);
+	const share = (n: number, of: number) => (of === 0 ? 0 : round(n / of, 3));
+	const fails = s.failNoStart + s.failGoalHeld + s.failWalledOff + s.failLimit + s.failExhausted;
+	return {
+		totals: { ...p, planner: { ...s } },
+		successRate: share(s.found, s.calls),
+		expansionsPerCall: s.calls === 0 ? 0 : round(s.expansions / s.calls),
+		callsPerSecond: ticks === 0 ? 0 : round(s.calls / ((ticks * tickMs) / 1000), 2),
+		waitingShare: share(p.waitingTicks, p.robotTicks),
+		failShares: {
+			noStart: share(s.failNoStart, fails),
+			goalHeld: share(s.failGoalHeld, fails),
+			walledOff: share(s.failWalledOff, fails),
+			limit: share(s.failLimit, fails),
+			exhausted: share(s.failExhausted, fails)
+		},
+		trip:
+			p.trips === 0
+				? null
+				: {
+						meanSeconds: seconds(p.tripTicks / p.trips),
+						maxSeconds: seconds(p.tripMax),
+						congestionFactor: p.freeFlowTicks === 0 ? 0 : round(p.tripTicks / p.freeFlowTicks, 2)
+					},
+		primary: {
+			trips: p.primaryTrips,
+			meanSeconds: p.primaryTrips === 0 ? null : seconds(p.primaryTripTicks / p.primaryTrips),
+			maxSeconds: p.primaryTrips === 0 ? null : seconds(p.primaryTripMax),
+			congestionFactor: p.primaryTrips === 0 || p.primaryFreeFlowTicks === 0 ? null : round(p.primaryTripTicks / p.primaryFreeFlowTicks, 2),
+			waitingShare: share(p.primaryWaitingTicks, ticks)
+		}
+	};
 }
 
 const round = (x: number, places = 2) => Math.round(x * 10 ** places) / 10 ** places;
@@ -382,6 +521,7 @@ export function metricsSummary(state: SimState): MetricsSummary {
 				: round(resolved.reduce((n, f) => n + toMinutes((f.resolvedTick as number) - f.startTick), 0) / resolved.length, 1),
 		faults: { active, resolved: resolved.length },
 		// Left out on tote floors, so their summaries are as before.
-		...(m.pallet ? { pallet: { ...m.pallet } } : {})
+		...(m.pallet ? { pallet: { ...m.pallet } } : {}),
+		...(m.planning ? { planning: planningSummary(m.planning, m.ticks, tickMs) } : {})
 	};
 }

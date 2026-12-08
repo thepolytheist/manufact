@@ -39,7 +39,55 @@ export interface PlanContext {
 	layout: Layout;
 	reservations: Reservations;
 	tickMs: number;
+	/** When given, the planner counts its work here. Counting never changes a plan. */
+	stats?: PlanStats | undefined;
 }
+
+/**
+ * What a planner did, as running totals. A call (`plan`) tries each goal in turn with one search;
+ * a search ends with a plan or one failure reason. A planner other than cooperative A* may count
+ * only `calls`, `found` and `failed`.
+ */
+export interface PlanStats {
+	/** `plan` calls, and how many returned a plan or none. */
+	calls: number;
+	found: number;
+	failed: number;
+	/** Searches, one per goal tried. */
+	searches: number;
+	/** Searches that failed because the robot's own cell is held by someone else right now. */
+	failNoStart: number;
+	/** Searches skipped because another robot rests on the goal with no end planned. */
+	failGoalHeld: number;
+	/** Searches skipped because robots resting in the way wall the goal off (the BFS prune). */
+	failWalledOff: number;
+	/** Searches that hit the expansion limit. */
+	failLimit: number;
+	/** Searches that ran out of nodes (or past the horizon) without reaching the goal. */
+	failExhausted: number;
+	/** Nodes expanded over all searches, and the most in one call. */
+	expansions: number;
+	maxExpansions: number;
+}
+
+export function createPlanStats(): PlanStats {
+	return {
+		calls: 0,
+		found: 0,
+		failed: 0,
+		searches: 0,
+		failNoStart: 0,
+		failGoalHeld: 0,
+		failWalledOff: 0,
+		failLimit: 0,
+		failExhausted: 0,
+		expansions: 0,
+		maxExpansions: 0
+	};
+}
+
+/** The reasons a search fails, as the `PlanStats` field each counts in. */
+type FailReason = 'failNoStart' | 'failGoalHeld' | 'failWalledOff' | 'failLimit' | 'failExhausted';
 
 export interface PathPlanner {
 	readonly name: string;
@@ -79,20 +127,39 @@ export class CooperativeAStar implements PathPlanner {
 	constructor(private readonly limits: SearchLimits = DEFAULT_LIMITS) {}
 
 	plan(request: PlanRequest, ctx: PlanContext): Plan | null {
+		const stats = ctx.stats;
+		if (stats) stats.calls++;
+		let expanded = 0;
+		let plan: Plan | null = null;
 		for (const goal of request.goals) {
-			const plan = this.search(request, ctx, goal);
-			if (plan) return plan;
+			const result = this.search(request, ctx, goal);
+			expanded += result.expanded;
+			if (stats) {
+				stats.searches++;
+				if (result.fail) stats[result.fail]++;
+			}
+			if (result.plan) {
+				plan = result.plan;
+				break;
+			}
 		}
-		return null;
+		if (stats) {
+			if (plan) stats.found++;
+			else stats.failed++;
+			stats.expansions += expanded;
+			stats.maxExpansions = Math.max(stats.maxExpansions, expanded);
+		}
+		return plan;
 	}
 
-	private search(req: PlanRequest, ctx: PlanContext, goal: Cell): Plan | null {
+	private search(req: PlanRequest, ctx: PlanContext, goal: Cell): { plan: Plan | null; fail: FailReason | null; expanded: number } {
+		const fail = (reason: FailReason, expanded = 0) => ({ plan: null, fail: reason, expanded });
 		const { layout, reservations, tickMs } = ctx;
 		const { robotId, kin, mode } = req;
 		const startIv = reservations.safeInterval(req.from, req.now, robotId);
-		if (!startIv) return null;
+		if (!startIv) return fail('failNoStart');
 		// Someone rests on the goal with no end planned: it can never be ours to stop on.
-		if (reservations.at(goal).some((r) => r.robotId !== robotId && r.to === null)) return null;
+		if (reservations.at(goal).some((r) => r.robotId !== robotId && r.to === null)) return fail('failGoalHeld');
 		const turnT = turnTicks(1, kin, tickMs);
 		const msPerCell = ((layout.cellSize / kin.maxSpeed) * 1000) / tickMs;
 		const h = (c: Cell) => Math.floor(manhattan(c, goal) * msPerCell);
@@ -106,7 +173,7 @@ export class CooperativeAStar implements PathPlanner {
 			const reach = req.now + Math.floor(manhattan(req.from, c) * msPerCell);
 			return reservations.at(c).some((r) => r.robotId !== robotId && r.to === null && r.from <= reach);
 		};
-		if (!route(layout, req.from, goal, mode, (c) => !walled(c))) return null;
+		if (!route(layout, req.from, goal, mode, (c) => !walled(c))) return fail('failWalledOff');
 		const runs = new Map<number, number[]>();
 		const offsets = (k: number) => {
 			let o = runs.get(k);
@@ -131,13 +198,14 @@ export class CooperativeAStar implements PathPlanner {
 		push({ cell: req.from, heading: req.heading, t: req.now, ivStart: startIv.start, ivEnd: startIv.end, parent: -1, segment: null });
 
 		const deadline = req.now + this.limits.horizon;
-		for (let expanded = 0; open.size > 0; expanded++) {
-			if (expanded >= this.limits.maxExpansions) return null;
+		let expanded = 0;
+		for (; open.size > 0; expanded++) {
+			if (expanded >= this.limits.maxExpansions) return fail('failLimit', expanded);
 			const id = open.pop() as number;
 			const n = nodes[id] as Node;
 			if (best.get(`${cellIndex(layout, n.cell)}:${n.heading}:${n.ivStart}`) !== n.t) continue;
 			if (n.t > deadline) continue;
-			if (sameCell(n.cell, goal) && n.ivEnd === null) return this.build(req, goal, nodes, id);
+			if (sameCell(n.cell, goal) && n.ivEnd === null) return { plan: this.build(req, goal, nodes, id), fail: null, expanded };
 
 			for (const dh of [1, 3] as const) {
 				const t = n.t + turnT;
@@ -183,7 +251,7 @@ export class CooperativeAStar implements PathPlanner {
 				if (blocked) break;
 			}
 		}
-		return null;
+		return fail('failExhausted', expanded);
 	}
 
 	/**

@@ -134,6 +134,9 @@ importers:
       '@manufact/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@manufact/runner':
+        specifier: workspace:*
+        version: link:../../packages/runner
       '@manufact/sim-core':
         specifier: workspace:*
         version: link:../../packages/sim-core

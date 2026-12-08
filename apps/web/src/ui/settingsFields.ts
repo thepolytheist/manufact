@@ -99,6 +99,7 @@ export const FIELDS: readonly Field[] = [
 	floor('outboundDocks', 'Outbound docks', { step: 1 }),
 	floor('depalletizers', 'Depalletizers', { step: 1 }),
 	floor('palletizers', 'Palletizers', { step: 1 }),
+	floor('freeCells', 'Free cells', { step: 1, help: 'Open cells left without a robot at the start; every other one holds a robot.' }),
 	floor('cellSize', 'Cell size', { unit: 'm', step: 0.1 }),
 	set('robots', 'Fleet and robots', 'Robots', { step: 1 }),
 	set('maxSpeed', 'Fleet and robots', 'Top speed', { unit: 'm/s', step: 0.1 }),
@@ -153,6 +154,11 @@ export const FIELDS: readonly Field[] = [
 	set('trailerDepartMs', 'Docks and pallets', 'Trailer leaves every', { ...MS_MIN, step: 5 }),
 	set('trailerPallets', 'Docks and pallets', 'Pallets per trailer', { step: 1, help: 'Applies to trailers that dock after a change.' }),
 	set('dockTurnMs', 'Docks and pallets', 'Dock turnaround', { ...MS_MIN, step: 1 }),
+	set('dwellMs', 'Fleet and robots', 'Pause at a charger', {
+		...MS_S,
+		step: 0.5,
+		help: 'How long a robot waits on the charger it reached before setting off again.'
+	}),
 	set('technicians', 'Faults', 'Technicians', { step: 1 }),
 	set('faultDetectMs', 'Faults', 'Detection delay', { ...MS_S, step: 1 }),
 	set('robotFaultsPerHour', 'Faults', 'Robot faults', { unit: '/h', step: 1 }),
@@ -202,9 +208,9 @@ export function writeField(scenario: Scenario, ref: FieldRef, value: unknown): S
 }
 
 /** Why a value is invalid for the field on its own, or null. Checks across fields come from the schema. */
-export function fieldProblem(ref: FieldRef, value: unknown): string | null {
+export function fieldProblem(ref: FieldRef, value: unknown, facility?: FacilityKind): string | null {
 	if (ref.at === 'run') return runFieldProblem(ref.key, value);
-	if (ref.at === 'floor') return floorFieldProblem(ref.key, value);
+	if (ref.at === 'floor') return floorFieldProblem(ref.key, value, facility);
 	return settingProblem(ref.key, value);
 }
 

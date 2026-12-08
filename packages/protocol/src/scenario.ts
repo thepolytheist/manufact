@@ -2,16 +2,24 @@
  * Scenarios: everything needed to start a run, as plain JSON. The URL, the settings panel,
  * scenario files and the headless CLI all go through `parseScenario`, so one schema decides
  * what a valid run is. Field ranges come from sim-core (`settingProblem`) and the layout
- * generators (`toteG2PProblem`, `palletShipProblem`), so the schema can't drift from what the
+ * generators (`toteG2PProblem`, `palletShipProblem`, `congestionProblem`), so the schema can't drift from what the
  * sim accepts. What a floor holds, and which settings a scenario may set, depend on its facility.
  */
 import {
+	CONGESTION_PRESETS,
+	type CongestionOptions,
+	type CongestionPreset,
+	congestionPresetOptions,
+	congestionProblem,
 	FLOOR_LIMITS,
+	generateCongestion,
 	generatePalletShip,
 	generateToteG2P,
 	LAYOUT_PRESETS,
 	type Layout,
 	type LayoutPreset,
+	MAX_CONGESTION_CELLS,
+	MIN_CONGESTION_CELLS,
 	PALLET_PRESETS,
 	type PalletPreset,
 	type PalletShipOptions,
@@ -49,11 +57,22 @@ export interface PalletFloor extends PalletShipOptions {
 	preset?: PalletPreset;
 }
 
-/** The floor: its facility's generator options. Which one a scenario has follows its `facility`. */
-export type Floor = ToteFloor | PalletFloor;
+/** A congestion demo floor: the generator's options, and the preset they started from, if any. */
+export interface CongestionDemoFloor extends CongestionOptions {
+	preset?: CongestionPreset;
+}
 
-/** True for a pallet floor's options (it has palletizers; a tote floor never does). */
+/** The floor: its facility's generator options. Which one a scenario has follows its `facility`. */
+export type Floor = ToteFloor | PalletFloor | CongestionDemoFloor;
+
+/** True for a pallet floor's options (it has palletizers; no other floor does). */
 export const isPalletFloor = (floor: Floor): floor is PalletFloor => 'palletizers' in floor;
+
+/** True for a congestion floor's options (it has free cells; no other floor does). */
+export const isCongestionFloor = (floor: Floor): floor is CongestionDemoFloor => 'freeCells' in floor;
+
+/** True for a tote floor's options. */
+export const isToteFloor = (floor: Floor): floor is ToteFloor => !isPalletFloor(floor) && !isCongestionFloor(floor);
 
 /** What to run. Plain JSON: this is also the scenario file format. */
 export interface Scenario {
@@ -99,25 +118,33 @@ export const PALLET_FLOOR_KEYS = [
 	'cellSize'
 ] as const satisfies readonly (keyof PalletShipOptions)[];
 
-export type FloorKey = (typeof FLOOR_KEYS)[number] | (typeof PALLET_FLOOR_KEYS)[number];
+/** Congestion floor fields in the order forms and URLs list them. */
+export const CONGESTION_FLOOR_KEYS = ['width', 'depth', 'freeCells', 'cellSize'] as const satisfies readonly (keyof CongestionOptions)[];
+
+export type FloorKey = (typeof FLOOR_KEYS)[number] | (typeof PALLET_FLOOR_KEYS)[number] | (typeof CONGESTION_FLOOR_KEYS)[number];
 
 /** The floor fields of a facility, in the order forms and URLs list them. */
 export function floorKeys(facility: FacilityKind): readonly FloorKey[] {
-	return facility === 'palletShip' ? PALLET_FLOOR_KEYS : FLOOR_KEYS;
+	return facility === 'palletShip' ? PALLET_FLOOR_KEYS : facility === 'congestion' ? CONGESTION_FLOOR_KEYS : FLOOR_KEYS;
 }
 
 /** The floor presets of a facility. */
 export function floorPresets(facility: FacilityKind): readonly string[] {
-	return facility === 'palletShip' ? PALLET_PRESETS : LAYOUT_PRESETS;
+	return facility === 'palletShip' ? PALLET_PRESETS : facility === 'congestion' ? CONGESTION_PRESETS : LAYOUT_PRESETS;
 }
 
-/** Why `value` is not valid for floor field `key` on its own, or null. Limits that depend on the width are checked with the whole floor. */
-export function floorFieldProblem(key: FloorKey, value: unknown): string | null {
+/**
+ * Why `value` is not valid for floor field `key` on its own, or null. Limits that depend on the width
+ * are checked with the whole floor. Congestion floors have their own size limits.
+ */
+export function floorFieldProblem(key: FloorKey, value: unknown, facility: FacilityKind = DEFAULT_FACILITY): string | null {
 	const whole = key !== 'podDensity' && key !== 'cellSize';
 	if (typeof value !== 'number' || !Number.isFinite(value) || (whole && !Number.isInteger(value))) {
 		return `must be a ${whole ? 'whole number' : 'number'}`;
 	}
-	const { minCells, maxCells, maxCellSize } = FLOOR_LIMITS;
+	const { maxCellSize } = FLOOR_LIMITS;
+	const [minCells, maxCells] =
+		facility === 'congestion' ? [MIN_CONGESTION_CELLS, MAX_CONGESTION_CELLS] : [FLOOR_LIMITS.minCells, FLOOR_LIMITS.maxCells];
 	if (key === 'width' || key === 'depth') return value >= minCells && value <= maxCells ? null : `must be in [${minCells}, ${maxCells}]`;
 	if (key === 'podDensity') return value > 0 && value <= 1 ? null : 'must be in (0, 1]';
 	if (key === 'cellSize') return value > 0 && value <= maxCellSize ? null : `must be in (0, ${maxCellSize}]`;
@@ -141,11 +168,14 @@ const checked = <T>(problem: (value: unknown) => string | null) =>
 		if (p) ctx.addIssue({ code: 'custom', message: p });
 	});
 
-const floorSchema = (keys: readonly FloorKey[], presets: readonly string[]) =>
+const floorSchema = (kind: FacilityKind) =>
 	z
 		.object({
-			preset: z.enum(presets as [string, ...string[]]).optional(),
-			...(Object.fromEntries(keys.map((k) => [k, checked<number>((v) => floorFieldProblem(k, v))])) as Record<string, z.ZodType<number>>)
+			preset: z.enum(floorPresets(kind) as [string, ...string[]]).optional(),
+			...(Object.fromEntries(floorKeys(kind).map((k) => [k, checked<number>((v) => floorFieldProblem(k, v, kind))])) as Record<
+				string,
+				z.ZodType<number>
+			>)
 		})
 		.strict();
 
@@ -162,10 +192,7 @@ const settingsSchema = (keys: readonly (keyof SimSettings)[]) =>
 
 /** Each facility's floor and settings schemas: a scenario may only set the settings its facility reads. */
 const FACILITY_SCHEMAS = Object.fromEntries(
-	FACILITY_KINDS.map((kind) => [
-		kind,
-		{ floor: floorSchema(floorKeys(kind), floorPresets(kind)), settings: settingsSchema(FACILITIES[kind].settingKeys) }
-	])
+	FACILITY_KINDS.map((kind) => [kind, { floor: floorSchema(kind), settings: settingsSchema(FACILITIES[kind].settingKeys) }])
 ) as unknown as Record<FacilityKind, { floor: z.ZodType; settings: z.ZodType }>;
 
 /** The shape of a scenario, field by field. `ScenarioSchema` adds the checks across fields. */
@@ -206,7 +233,11 @@ export interface ScenarioIssue {
  */
 export function crossProblems(scenario: Scenario): ScenarioIssue[] {
 	const kind = scenarioFacility(scenario);
-	const floor = isPalletFloor(scenario.floor) ? palletShipProblem(scenario.floor) : toteG2PProblem(scenario.floor);
+	const floor = isPalletFloor(scenario.floor)
+		? palletShipProblem(scenario.floor)
+		: isCongestionFloor(scenario.floor)
+			? congestionProblem(scenario.floor)
+			: toteG2PProblem(scenario.floor);
 	if (floor) return [{ path: ['floor', floor.key], message: floor.problem }];
 	const settings = effectiveSettings(scenario);
 	const cross = crossSettingProblem(settings, scenario.tickMs);
@@ -280,14 +311,32 @@ export function palletPresetScenario(preset: PalletPreset): Scenario {
 	};
 }
 
+/** A congestion floor preset's default scenario: seed 42, the congestion floor's default settings, real time. */
+export function congestionPresetScenario(preset: CongestionPreset): Scenario {
+	return {
+		format: SCENARIO_FORMAT,
+		version: SCENARIO_VERSION,
+		facility: 'congestion',
+		seed: 42,
+		tickMs: DEFAULT_TICK_MS,
+		speed: 1,
+		floor: { preset, ...congestionPresetOptions(preset) },
+		settings: {}
+	};
+}
+
 /** The default scenario of a facility on one of its floor presets. */
 export function facilityPresetScenario(facility: FacilityKind, preset: string): Scenario {
-	return facility === 'palletShip' ? palletPresetScenario(preset as PalletPreset) : presetScenario(preset as LayoutPreset);
+	if (facility === 'palletShip') return palletPresetScenario(preset as PalletPreset);
+	if (facility === 'congestion') return congestionPresetScenario(preset as CongestionPreset);
+	return presetScenario(preset as LayoutPreset);
 }
 
 /** The floor options of a facility's preset. */
 export function floorPresetOptions(facility: FacilityKind, preset: string): Floor {
-	return facility === 'palletShip' ? palletPresetOptions(preset as PalletPreset) : presetOptions(preset as LayoutPreset);
+	if (facility === 'palletShip') return palletPresetOptions(preset as PalletPreset);
+	if (facility === 'congestion') return congestionPresetOptions(preset as CongestionPreset);
+	return presetOptions(preset as LayoutPreset);
 }
 
 /** The settings a run of this scenario starts with: the engine's defaults, its facility's, then the scenario's own. */
@@ -305,6 +354,11 @@ export function floorLayout(floor: Floor): Layout {
 		const { width, depth, cellSize, inboundDocks, outboundDocks, depalletizers, palletizers, chargers } = floor;
 		const options = { width, depth, cellSize, inboundDocks, outboundDocks, depalletizers, palletizers, chargers };
 		return cached(JSON.stringify(['palletShip', options]), () => generatePalletShip(options));
+	}
+	if (isCongestionFloor(floor)) {
+		const { width, depth, cellSize, freeCells } = floor;
+		const options = { width, depth, cellSize, freeCells };
+		return cached(JSON.stringify(['congestion', options]), () => generateCongestion(options));
 	}
 	const { width, depth, cellSize, podDensity, stations, chargers } = floor;
 	return cached(JSON.stringify([width, depth, cellSize, podDensity, stations, chargers]), () =>

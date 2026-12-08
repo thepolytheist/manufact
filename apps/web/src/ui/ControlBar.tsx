@@ -120,7 +120,15 @@ export function ControlBar() {
 				</span>
 			)}
 			<span className="figures">
-				{metrics ? (
+				{metrics?.planning ? (
+					<>
+						<span title="Plan calls that found a path, over the run">{(metrics.planning.successRate * 100).toFixed(1)}% plans found</span>
+						<span title="Share of robot time spent waiting after a failed plan">
+							{Math.round(metrics.planning.waitingShare * 100)}% waiting
+						</span>
+						<span title="Charger-to-charger trips finished">{metrics.planning.totals.trips} trips</span>
+					</>
+				) : metrics ? (
 					<>
 						<span title="Orders shipped per hour, over the last hour">{metrics.ordersPerHour} orders/h</span>
 						<span title="Lines picked per hour, over the last hour">{metrics.linesPerHour} lines/h</span>

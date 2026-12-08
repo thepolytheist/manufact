@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=151e9dc -->
+<!-- eli5:generated commit=5b54226 -->
 # apps/web
 
 The browser app: it runs the simulation in a Web Worker and draws the warehouse in 3D, with
@@ -31,7 +31,8 @@ replay scrubber with replay files.
   It keeps at most 5,000 orders, dropping the oldest shipped ones.
 - `facilities/`: each kind of warehouse's label and own scene layers. Tote: stations and pods.
   Pallet: docks with their trailers, the overhead conveyor and case buffer (red while jammed),
-  and pallets standing or on a forklift's forks. The scenario picker groups built-in scenarios
+  and pallets standing or on a forklift's forks. Congestion: a beacon on the primary robot,
+  rings on its chargers, planning tiles and charts, no orders panel. The scenario picker groups built-in scenarios
   by facility, and the URL takes `facility=` (tote when left out). The settings panel, orders
   chips, dashboard tiles and inspector show what the running facility has.
 - `scene/`: the 3D view (React Three Fiber). Floor tiles, pods, robots and highlight rings are

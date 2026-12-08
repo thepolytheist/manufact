@@ -10,8 +10,10 @@ import {
 	scenarioFacility,
 	simOptions
 } from '@manufact/protocol';
+import { timedPlanner } from '@manufact/runner';
 import {
 	type CommandRecord,
+	CooperativeAStar,
 	count,
 	createSim,
 	DEFAULT_FACILITY,
@@ -64,7 +66,7 @@ export interface Summary {
 	replaySupplied: number;
 	replayRemaining: number;
 	events: number;
-	/** Pod trips (tote) or pallet moves finished. */
+	/** Pod trips (tote), pallet moves or charger-to-charger trips (congestion) finished. */
 	tasksDone: number;
 	/** Lowest battery any robot had at any tick, 0 to 1. */
 	minBattery: number;
@@ -75,7 +77,15 @@ export interface Summary {
 	stateHash: string;
 	/** For a replay: the checkpoints reached and any whose hash differs from the recording's. */
 	verified?: Verified;
+	/**
+	 * Congestion floors only: wall-clock time the planner took on this machine, in ms. It varies run
+	 * to run, unlike everything else here; the planning counts are in `metrics.planning`.
+	 */
+	planningWall?: { calls: number; ms: number; msPerCall: number; maxMs: number; runMs: number };
 }
+
+/** The kind of task that counts as work done on each facility. */
+const WORK: Record<FacilityKind, string> = { toteG2P: 'fetchPod', palletShip: 'movePallet', congestion: 'shuttle' };
 
 export interface Verified {
 	checked: number;
@@ -86,7 +96,7 @@ export interface Verified {
 	mismatches: { tick: number; expected: string; actual: string }[];
 }
 
-const USAGE = `Usage: pnpm headless [--facility ${FACILITY_KINDS.join('|')}] [--preset ${floorPresets('toteG2P').join('|')} (pallet: ${floorPresets('palletShip').join('|')})] [--seed N] [--robots N] [--orders-per-hour N] [--ticks N | --hours H] [--commands log.jsonl]
+const USAGE = `Usage: pnpm headless [--facility ${FACILITY_KINDS.join('|')}] [--preset ${floorPresets('toteG2P').join('|')} (pallet: ${floorPresets('palletShip').join('|')}; congestion: ${floorPresets('congestion').join('|')})] [--seed N] [--robots N] [--orders-per-hour N] [--ticks N | --hours H] [--commands log.jsonl]
        pnpm headless --scenario file.json [--ticks N | --hours H] [--commands log.jsonl]
        pnpm headless --replay replay.json [--ticks N | --hours H]`;
 
@@ -250,7 +260,10 @@ export function run(
 	if (!Number.isSafeInteger(ticks) || ticks < 0) {
 		throw new RangeError(`ticks must be a non-negative safe integer, got ${ticks}`);
 	}
-	const sim = createSim({ ...simOptions(scenario), replay });
+	const facility = scenarioFacility(scenario);
+	// On a congestion floor, time the planner; elsewhere leave the default one alone.
+	const planner = facility === 'congestion' ? timedPlanner(new CooperativeAStar(), () => performance.now()) : undefined;
+	const sim = createSim({ ...simOptions(scenario), replay, ...(planner ? { planner } : {}) });
 	// A scenario's speed only paces a live view; headless runs as fast as it can, so it is ignored.
 	const lowest = () => Math.min(1, ...Object.values(sim.state.world.robot.rows).map((r) => r.battery));
 	let minBattery = lowest();
@@ -267,6 +280,7 @@ export function run(
 		if (actual !== hash) verified.mismatches.push({ tick, expected: hash, actual });
 	};
 	check();
+	const started = performance.now();
 	// One tick at a time, to catch the lowest battery level along the way.
 	for (let i = 0; i < ticks; i++) {
 		sim.step();
@@ -283,20 +297,30 @@ export function run(
 		seed: scenario.seed,
 		ticks: sim.state.clock.tick,
 		simSeconds: sim.elapsedMs() / 1000,
-		entities: Object.fromEntries(FACILITIES[scenarioFacility(scenario)].entityKinds.map((kind) => [kind, count(sim.state.world[kind])])),
+		entities: Object.fromEntries(FACILITIES[facility].entityKinds.map((kind) => [kind, count(sim.state.world[kind])])),
 		commands: sim.state.commands.length,
 		replaySupplied: replay.length,
 		replayRemaining: sim.replayRemaining,
 		events: sim.events.length,
 		// Trips that carried a pod (tote) or a pallet: what the fleet got done.
-		tasksDone: sim.events
-			.ofType('TaskCompleted')
-			.filter((e) => e.kind === (scenarioFacility(scenario) === 'palletShip' ? 'movePallet' : 'fetchPod')).length,
+		tasksDone: sim.events.ofType('TaskCompleted').filter((e) => e.kind === WORK[facility]).length,
 		minBattery: Math.round(minBattery * 1000) / 1000,
 		depleted: sim.events.ofType('BatteryDepleted').length,
 		metrics: metricsSummary(sim.state),
 		stateHash: sim.hash(),
-		...(checkpoints ? { verified } : {})
+		...(checkpoints ? { verified } : {}),
+		...(planner
+			? {
+					planningWall: {
+						calls: planner.timing.calls,
+						ms: Math.round(planner.timing.ms),
+						msPerCall: planner.timing.calls === 0 ? 0 : Math.round((planner.timing.ms / planner.timing.calls) * 1000) / 1000,
+						maxMs: Math.round(planner.timing.maxMs * 100) / 100,
+						// The whole run's stepping, for comparison: the rest is motion, deadlock checks and metrics.
+						runMs: Math.round(performance.now() - started)
+					}
+				}
+			: {})
 	};
 }
 

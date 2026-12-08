@@ -1,3 +1,4 @@
+import { congestionRobots } from '@manufact/layouts';
 import type { ReadyMessage } from '@manufact/protocol';
 import { DEFAULT_SETTINGS } from '@manufact/sim-core';
 import { facilityUI } from '../facilities';
@@ -16,7 +17,8 @@ const E2E = new URLSearchParams(window.location.search).get('e2e') === '1';
 /** The warehouse as loaded: lights, the floor, the facility's own layers (for tote, fixtures and pods), and robots. */
 export function Scene({ ready, bridge }: { ready: ReadyMessage; bridge: Bridge }) {
 	const { world, scenario } = ready;
-	const robots = scenario.settings.robots ?? DEFAULT_SETTINGS.robots;
+	// A congestion floor's fleet follows from the floor, not the robots setting.
+	const robots = world.facility === 'congestion' ? congestionRobots(world.layout) : (scenario.settings.robots ?? DEFAULT_SETTINGS.robots);
 	const { Layers } = facilityUI(world.facility);
 	return (
 		<>

@@ -3,6 +3,7 @@
  * the sim, paces it, records it for seek and replay, and posts the messages the page draws from.
  * A host gives it `post` and `now` (and a snapshot codec), and feeds it what the page sends.
  */
+export { congestionWorld, PLANNING_HEADER, type PlanTiming, planningCsv, timedPlanner } from './congestion';
 export { formatClock } from './format';
 export {
 	type Checkpoint,

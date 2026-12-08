@@ -74,7 +74,7 @@ export function metricsCsv(series: readonly MetricSample[], tickMs: number): str
 		const hourAgo = series[i - 60];
 		// Rates are over the 60 samples before this one. A series that starts at minute 1 starts from
 		// zero at minute 0; one capped mid-run starts from its oldest sample.
-		const base = (key: keyof MetricSample, at: MetricSample | undefined) => (at ? at[key] : 0);
+		const base = (key: Exclude<keyof MetricSample, 'planning'>, at: MetricSample | undefined) => (at ? at[key] : 0);
 		const from = i >= 60 ? hourAgo : series[0]?.minute === 1 ? undefined : series[0];
 		const spanHours = (s.minute - (from?.minute ?? 0)) / 60;
 		const rate = (key: 'ordersShipped' | 'picks') => (spanHours > 0 ? (s[key] - base(key, from)) / spanHours : null);

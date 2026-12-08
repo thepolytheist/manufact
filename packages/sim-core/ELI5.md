@@ -1,4 +1,4 @@
-<!-- eli5:generated commit=151e9dc -->
+<!-- eli5:generated commit=5b54226 -->
 # sim-core
 
 The simulation engine: it holds everything that exists in the warehouse and moves it forward
@@ -30,7 +30,7 @@ on from a saved state. Then the only ways in are commands (`enqueue`) and time (
   whole run as plain JSON (seed, settings, clock, random streams, world, commands, metrics).
   A saved state leaves out the floor; `restoreSim` takes it back, and refuses another engine's or a facility it doesn't know.
 - `facility.ts`, [`facilities/`](src/facilities/ELI5.md): a `FacilityModule` is one kind of warehouse: tote goods-to-person
-  (the default) or pallet shipping. It owns its entity tables, the settings it reads, seeding, its systems and their order,
+  (the default), pallet shipping, or the congestion demo. It owns its entity tables, the settings it reads, seeding, its systems and their order,
   and its metrics; the engine is shared. A state names its facility only when it isn't tote, so tote hashes are unchanged.
 - `clock.ts`: the tick counter, pause and speed. `TickPacer` turns real elapsed time into a
   whole number of ticks without losing any to rounding.

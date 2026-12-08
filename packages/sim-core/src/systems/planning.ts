@@ -46,7 +46,7 @@ export function planPaths(ctx: SystemContext): void {
 		reservations.removeRobot(robot.id);
 		const plan = ctx.planner.plan(
 			{ robotId: robot.id, from: robot.cell, heading: robot.heading, now: ctx.now, goals, mode, kin: effectiveKin(ctx.state, robot) },
-			{ layout: ctx.layout, reservations, tickMs: clock.tickMs }
+			{ layout: ctx.layout, reservations, tickMs: clock.tickMs, stats: ctx.state.metrics.planning?.planner }
 		);
 		if (plan && plan.segments.length > 0) {
 			robot.plan = plan;

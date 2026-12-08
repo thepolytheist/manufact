@@ -75,7 +75,20 @@ const STATION_LABELS: Partial<Record<string, string>> = {
 const FAULTY_STATIONS = new Set(['pick', 'depal', 'pal', 'conveyor']);
 
 /** The fields for one entity view; orders have their own detail component. */
-function Fields({ view, tick, tickMs, order }: { view: EntityView; tick: number; tickMs: number; order: ReactNode }) {
+function Fields({
+	view,
+	tick,
+	tickMs,
+	order,
+	faults
+}: {
+	view: EntityView;
+	tick: number;
+	tickMs: number;
+	order: ReactNode;
+	/** Whether the running facility takes faults (a congestion demo floor doesn't). */
+	faults: boolean;
+}) {
 	switch (view.entity) {
 		case 'robot':
 			return (
@@ -101,7 +114,7 @@ function Fields({ view, tick, tickMs, order }: { view: EntityView; tick: number;
 						)}
 						<Field label="Driven">{Math.round(view.odometer)} m</Field>
 					</dl>
-					<FaultControls target={{ kind: 'robot', id: view.id }} fields={view} />
+					{faults && <FaultControls target={{ kind: 'robot', id: view.id }} fields={view} />}
 				</>
 			);
 		case 'pod': {
@@ -288,6 +301,7 @@ export function Inspector({ order }: { order?: (view: Extract<EntityView, { enti
 	const inspect = useApp((s) => s.inspect);
 	const tick = useApp((s) => s.clock.tick);
 	const tickMs = useApp((s) => s.ready?.tickMs ?? 100);
+	const faults = useApp((s) => s.ready?.world.facility !== 'congestion');
 	const camera = useApp((s) => s.camera);
 	const settingsOpen = useApp((s) => s.settingsOpen);
 	if (!selection || settingsOpen) return null;
@@ -316,7 +330,7 @@ export function Inspector({ order }: { order?: (view: Extract<EntityView, { enti
 			) : !view ? (
 				<p className="muted">No longer exists.</p>
 			) : (
-				<Fields view={view} tick={tick} tickMs={tickMs} order={view.entity === 'order' ? order?.(view) : null} />
+				<Fields view={view} tick={tick} tickMs={tickMs} order={view.entity === 'order' ? order?.(view) : null} faults={faults} />
 			)}
 			{inspect && inspect.timeline.length > 0 && (
 				<>
