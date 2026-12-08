@@ -23,6 +23,7 @@ export * from './clock';
 export * from './commands';
 export * from './events';
 export { FACILITIES, facilityOf } from './facilities';
+export { CONGESTION_DEFAULTS, primaryRobot } from './facilities/congestion';
 export {
 	BUFFER_TARGET,
 	conveyorOf,

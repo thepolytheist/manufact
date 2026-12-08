@@ -13,7 +13,7 @@ import { ENGINE_VERSION } from '@manufact/sim-core';
  * shape, so a page and a sidecar that would misread each other refuse to talk. `ENGINE_VERSION`
  * covers the sim's own results.
  */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** How long either side waits for the other's greeting. A build from before the handshake never sends one. */
 export const HELLO_TIMEOUT_MS = 5000;

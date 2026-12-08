@@ -126,6 +126,34 @@ test('a pallet floor runs: its scenarios are grouped, a forklift opens in the in
 	expect(errors).toEqual([]);
 });
 
+test('the congestion demo runs, with its primary robot and planning metrics', async ({ page }) => {
+	const errors: string[] = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	page.on('console', (m) => {
+		if (m.type() === 'error') errors.push(m.text());
+	});
+	await page.goto('/?e2e=1&facility=congestion&speed=8');
+	const clock = page.getByTestId('clock');
+	await expect(clock).toBeVisible();
+	const before = (await clock.textContent()) ?? '';
+	await expect(clock).not.toHaveText(before, { timeout: 15_000 });
+	const picker = page.getByLabel('Scenario');
+	await expect(picker.locator('optgroup[label="Congestion demo"] option')).toHaveCount(2);
+	await expect(picker.locator('option:checked')).toHaveText('Congestion demo (small)');
+	// 7 × 7 open cells, 2 left free, plus the primary robot.
+	await page.waitForFunction(() => (window.__manufact?.robotIds().length ?? 0) === 48);
+	await page.getByRole('button', { name: 'Metrics' }).click();
+	const tiles = page.getByTestId('planning-tiles');
+	await expect(tiles).toBeVisible();
+	await expect(tiles.getByText('Plan calls')).toBeVisible();
+	await expect
+		.poll(async () => Number((await tiles.locator('.tile').first().locator('.tile-value').textContent()) ?? '0'), { timeout: 15_000 })
+		.toBeGreaterThan(0);
+	// No orders on this floor, so no orders export.
+	await expect(page.getByRole('button', { name: 'Orders CSV' })).toHaveCount(0);
+	expect(errors).toEqual([]);
+});
+
 test('a setting applied from the settings panel changes the running scenario and the URL', async ({ page }) => {
 	const errors: string[] = [];
 	page.on('pageerror', (e) => errors.push(e.message));

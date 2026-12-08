@@ -19,9 +19,9 @@ import type { RuntimeSettings, SimSettings } from './settings';
 import type { SystemContext } from './systems/context';
 
 /** The kinds of facility the engine can run. */
-export type FacilityKind = 'toteG2P' | 'palletShip';
+export type FacilityKind = 'toteG2P' | 'palletShip' | 'congestion';
 
-export const FACILITY_KINDS: readonly FacilityKind[] = ['toteG2P', 'palletShip'];
+export const FACILITY_KINDS: readonly FacilityKind[] = ['toteG2P', 'palletShip', 'congestion'];
 
 /** The facility a run is when its state doesn't say. */
 export const DEFAULT_FACILITY: FacilityKind = 'toteG2P';

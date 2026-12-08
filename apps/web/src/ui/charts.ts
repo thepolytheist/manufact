@@ -209,3 +209,31 @@ export function robotShares(
 export function level(shown: readonly MetricSample[], key: 'faultsActive' | 'openOrders'): Point[] {
 	return shown.map((s) => [s.minute, s[key]]);
 }
+
+/**
+ * A congestion floor's planning charts, one point per minute shown, each over that minute alone:
+ * plan calls, the share of them that found a plan, the share of robot time spent waiting, and trips
+ * finished. Minutes with no planning sample (or no earlier one to subtract) are gaps.
+ */
+export function planningCharts(
+	all: readonly MetricSample[],
+	shown: readonly MetricSample[]
+): { calls: Point[]; success: Point[]; waiting: Point[]; trips: Point[] } {
+	const at = new Map(all.map((s, i) => [s.minute, i]));
+	const out = { calls: [] as Point[], success: [] as Point[], waiting: [] as Point[], trips: [] as Point[] };
+	for (const s of shown) {
+		const p = s.planning;
+		const i = at.get(s.minute) ?? -1;
+		const prev = i > 0 ? all[i - 1]?.planning : s.minute === 1 ? undefined : null;
+		if (!p || prev === null) {
+			for (const k of ['calls', 'success', 'waiting', 'trips'] as const) out[k].push([s.minute, null]);
+			continue;
+		}
+		const d = (key: keyof typeof p) => p[key] - (prev?.[key] ?? 0);
+		out.calls.push([s.minute, d('planCalls')]);
+		out.success.push([s.minute, d('planCalls') > 0 ? (100 * d('plansFound')) / d('planCalls') : null]);
+		out.waiting.push([s.minute, d('robotTicks') > 0 ? (100 * d('waitingTicks')) / d('robotTicks') : null]);
+		out.trips.push([s.minute, d('trips')]);
+	}
+	return out;
+}

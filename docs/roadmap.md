@@ -218,3 +218,11 @@ Second facility type.
   - [ ] Code for this milestone is committed before the run
   - [ ] `/eli5 refresh` run; new subsystems from this milestone considered for new guides
   - [ ] eli5 `scripts/check.sh --eli5-only .` passes
+
+## Spin-off: congestion pathfinding demo
+
+A third facility, `congestion`, for watching the planner in extreme congestion (see docs/architecture.md, "Congestion demo").
+
+- [x] A floor packed with robots and one or two free cells; a primary robot crossing west–east, the rest north–south between chargers
+- [x] Planning metrics: plan calls, success, failure reasons, nodes expanded, waiting, stuck robots and deadlocks, trip time against free-flow time, the primary robot's trips; wall-clock planner time in headless
+- [ ] Planner work to make the packed floor flow (recovery that can move busy robots, goals held by robots about to leave): not started; the demo measures the planner as it is

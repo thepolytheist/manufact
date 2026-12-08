@@ -7,6 +7,8 @@
  * options always give the same layout, so it needs no random numbers.
  */
 
+import type { CongestionFloor } from './congestion';
+
 /**
  * What a cell is. `dock` (a dock door, where trailers load and unload) and `buffer` (the case
  * buffer, which forklifts can't enter) only appear on pallet floors (see pallet.ts).
@@ -64,6 +66,8 @@ export interface Layout {
 	chargers: Cell[];
 	/** Pallet floors only: which of `stations` are docks and cell stations, and where the case buffer is. */
 	pallet?: PalletFloor;
+	/** Congestion demo floors only: the primary robot's row, the empty cells and which chargers are on which side. */
+	congestion?: CongestionFloor;
 }
 
 /**

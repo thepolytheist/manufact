@@ -220,8 +220,19 @@ export interface PalletWorld {
 	chargers: { id: number; cell: Cell }[];
 }
 
+/** What never moves during a run on a congestion demo floor, sent once with `ready`. */
+export interface CongestionWorld {
+	facility: 'congestion';
+	layout: Layout;
+	/** Always empty: a congestion floor has no stations. Kept so every world has the same fixture lists. */
+	stations: { id: number; kind: StationKind; cell: Cell }[];
+	chargers: { id: number; cell: Cell }[];
+	/** The robot that shuttles west and east along the middle row. */
+	primaryRobotId: number | null;
+}
+
 /** What never moves during a run, sent once with `ready`: the floor, and the fixtures its facility has. */
-export type StaticWorld = ToteWorld | PalletWorld;
+export type StaticWorld = ToteWorld | PalletWorld | CongestionWorld;
 
 /** Order statuses in lifecycle order, for counts: every facility's. */
 export const ORDER_STATUSES: readonly OrderStatus[] = [
@@ -239,7 +250,8 @@ export const ORDER_STATUSES: readonly OrderStatus[] = [
 /** The order statuses a facility's orders go through, in lifecycle order, for its filters. */
 export const FACILITY_ORDER_STATUSES: Readonly<Record<FacilityKind, readonly OrderStatus[]>> = {
 	toteG2P: ['pending', 'allocated', 'picking', 'packing', 'shipped', 'exception'],
-	palletShip: ['pending', 'allocated', 'building', 'staged', 'loaded', 'shipped', 'exception']
+	palletShip: ['pending', 'allocated', 'building', 'staged', 'loaded', 'shipped', 'exception'],
+	congestion: []
 };
 
 /** A row of the orders table. */
@@ -519,8 +531,20 @@ export interface PalletDiff extends DiffCommon {
 	droppedPods: { id: number; cell: Cell }[];
 }
 
+/**
+ * A diff from a congestion demo floor. Its planning figures are in `metrics.planning`. It has no
+ * orders, stations or pods, so those rows are always empty; they are kept so every diff has them.
+ */
+export interface CongestionDiff extends DiffCommon {
+	facility: 'congestion';
+	orders: OrderView[];
+	orderCounts: Record<OrderStatus, number>;
+	stations: StationView[];
+	droppedPods: { id: number; cell: Cell }[];
+}
+
 /** What changed since the last diff, sent a few times a second. Its facility says which rows it has. */
-export type DiffMessage = ToteDiff | PalletDiff;
+export type DiffMessage = ToteDiff | PalletDiff | CongestionDiff;
 
 export interface InspectMessage {
 	type: 'inspect';
@@ -647,6 +671,8 @@ function isFacilityDiff(v: Record<string, unknown>): boolean {
 				isObject(v.buffer) &&
 				Array.isArray(v.droppedPods)
 			);
+		case 'congestion':
+			return Array.isArray(v.orders) && isObject(v.orderCounts) && Array.isArray(v.stations) && Array.isArray(v.droppedPods);
 		default:
 			return false;
 	}

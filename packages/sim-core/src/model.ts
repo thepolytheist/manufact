@@ -287,7 +287,9 @@ export type TaskKind =
 	/** Reserved: rescue is done by technicians (see Technician), not robots. */
 	| 'rescue'
 	/** Pallet floors: carry a pallet (a pod) from where it stands to a station or dock, and set it down there. */
-	| 'movePallet';
+	| 'movePallet'
+	/** Congestion demo: drive to a charger on the far side of the floor (`chargerId`), pause, and go again. */
+	| 'shuttle';
 
 export type TaskPhase =
 	| 'toPod'
@@ -335,6 +337,8 @@ export interface Task {
 	/** fetchPod at the station: failed grasp attempts on the current pick. */
 	graspFails: number;
 	createdTick: number;
+	/** Shuttle tasks: ticks the trip would take alone on an empty floor, from where and when it started. */
+	freeFlowTicks?: number;
 }
 
 /**
@@ -432,6 +436,18 @@ export const PALLET_ENTITY_KINDS: readonly EntityKind[] = [
 	'trailer',
 	'case',
 	'buffer'
+];
+
+/** The tables of a congestion demo floor: robots and chargers, plus the tables the shared systems look in. */
+export const CONGESTION_ENTITY_KINDS: readonly EntityKind[] = [
+	'robot',
+	'pod',
+	'order',
+	'station',
+	'charger',
+	'fault',
+	'task',
+	'technician'
 ];
 
 /** A typed pointer to an entity, used by events and faults. */

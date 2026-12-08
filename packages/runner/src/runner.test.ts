@@ -9,6 +9,8 @@ import {
 	robotCount,
 	type Scenario,
 	simOptions,
+	type ToteDiff,
+	type ToteWorld,
 	type WorkerMessage
 } from '@manufact/protocol';
 import { createSim, ENGINE_VERSION } from '@manufact/sim-core';
@@ -19,6 +21,13 @@ import { orderCounts } from './views';
 
 /** Set to make the next `staticWorld` call throw, as a broken floor would. */
 const broken = vi.hoisted(() => ({ world: false }));
+/** A message of `type` from a run on a tote floor. */
+type ToteMessage<T extends WorkerMessage['type']> = T extends 'diff'
+	? ToteDiff
+	: T extends 'ready'
+		? Extract<WorkerMessage, { type: 'ready' }> & { world: ToteWorld }
+		: Extract<WorkerMessage, { type: T }>;
+
 vi.mock('./views', async (importOriginal) => {
 	const views = await importOriginal<typeof import('./views')>();
 	return {
@@ -56,7 +65,8 @@ function setup(opts: { tickClock?: number; runner?: RunnerOptions; codec?: Codec
 		},
 		opts.runner
 	);
-	const of = <T extends WorkerMessage['type']>(type: T) => posts.filter((m): m is Extract<WorkerMessage, { type: T }> => m.type === type);
+	// These runs are all on tote floors, so their ready and diff messages are tote ones.
+	const of = <T extends WorkerMessage['type']>(type: T) => posts.filter((m) => m.type === type) as ToteMessage<T>[];
 	/** Runs loops every `stepMs` of wall time for `ms`. */
 	const run = (ms: number, stepMs = 20) => {
 		for (let t = 0; t < ms; t += stepMs) {
@@ -279,8 +289,8 @@ describe('Runner', () => {
 
 	it('keeps order counts from events that match a full count, through faults and re-picks', () => {
 		let wall = 1000;
-		const diffs: Extract<WorkerMessage, { type: 'diff' }>[] = [];
-		const runner = new Runner({ post: (m) => m.type === 'diff' && diffs.push(m), now: () => wall });
+		const diffs: ToteDiff[] = [];
+		const runner = new Runner({ post: (m) => m.type === 'diff' && m.facility === 'toteG2P' && diffs.push(m), now: () => wall });
 		const settings = { ...SCENARIO.settings, mislabelRate: 0.05, robotFaultsPerHour: 6, stationFaultsPerHour: 2, humanErrorRate: 0.02 };
 		send(runner, { type: 'load', scenario: { ...SCENARIO, speed: 1000, settings } });
 		let checked = 0;

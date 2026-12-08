@@ -58,6 +58,19 @@ describe('parseArgs', () => {
 		expect(() => parseArgs(['--preset', 'huge'])).toThrow(/Unknown preset "huge"/);
 	});
 
+	it("runs a congestion floor, with its planning figures and the planner's wall-clock time", () => {
+		const summary = run(parseArgs(['--facility', 'congestion', '--ticks', '300']));
+		expect(summary.preset).toBe('small');
+		expect(summary.entities.robot).toBe(48);
+		expect(summary.metrics.planning?.totals.planner.calls).toBeGreaterThan(0);
+		expect(summary.planningWall?.calls).toBe(summary.metrics.planning?.totals.planner.calls);
+		expect(summary.planningWall?.runMs).toBeGreaterThanOrEqual(summary.planningWall?.ms ?? 0);
+		// Timing the planner leaves the run as it would be without.
+		const again = run(parseArgs(['--facility', 'congestion', '--ticks', '300']));
+		expect(again.stateHash).toBe(summary.stateHash);
+		expect(run(parseArgs(['--ticks', '50'])).planningWall).toBeUndefined();
+	});
+
 	it('runs a pallet floor and counts its own tables and pallet moves', () => {
 		const summary = run(parseArgs(['--facility', 'palletShip', '--ticks', '6000']));
 		expect(Object.keys(summary.entities)).toContain('trailer');

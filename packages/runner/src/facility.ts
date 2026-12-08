@@ -6,6 +6,7 @@
  */
 import type { DiffCommon, DiffMessage, EntityView, StaticWorld } from '@manufact/protocol';
 import { type EntityRef, type FacilityKind, get, rows, type SimEvent, type SimState } from '@manufact/sim-core';
+import { congestionWorld, planningCsv } from './congestion';
 import { metricsCsv, ordersCsv } from './csv';
 import { bufferView, palletEntityView, palletStationViews, palletWorld, standingPallets, trailerViews } from './pallet';
 import {
@@ -124,7 +125,19 @@ const palletViews: FacilityViews = {
 	rowsCsv
 };
 
-const VIEWS: Readonly<Record<FacilityKind, FacilityViews>> = { toteG2P: toteViews, palletShip: palletViews };
+const congestionViews: FacilityViews = {
+	staticWorld: congestionWorld,
+	robotFrames,
+	entityView,
+	differ: (state) => ({
+		next: () => ({ facility: 'congestion', orders: [], orderCounts: orderCounts(state), stations: [], droppedPods: [] })
+	}),
+	metricsCsv: (state) => planningCsv(state.metrics.series, state.clock.tickMs),
+	// A congestion floor has no orders.
+	rowsCsv: () => ({ csv: '', notice: 'A congestion demo floor has no orders.' })
+};
+
+const VIEWS: Readonly<Record<FacilityKind, FacilityViews>> = { toteG2P: toteViews, palletShip: palletViews, congestion: congestionViews };
 
 /** The views for a run of `kind`. */
 export function facilityViews(kind: FacilityKind): FacilityViews {

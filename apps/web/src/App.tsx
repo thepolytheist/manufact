@@ -52,7 +52,8 @@ export function App() {
 					<CameraRig layout={ready?.world.layout ?? null} bridge={bridge} />
 				</Canvas>
 				<Messages />
-				<OrdersPanel />
+				{/* A congestion demo floor has no orders. */}
+				{ready?.world.facility !== 'congestion' && <OrdersPanel />}
 				<FaultsPanel />
 				<Dashboard />
 				<SettingsPanel />

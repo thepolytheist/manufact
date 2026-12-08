@@ -47,6 +47,12 @@ function scripted() {
 	return sim;
 }
 
+/** The congestion demo's scenarios, over five minutes (the packed one, which is slow to step, over one and a half). */
+const CONGESTION_GOLDEN: Record<string, { ticks: number; hash: string; events: number }> = {
+	'congestion-packed': { ticks: 900, hash: '05fde8c534448f', events: 718 },
+	'congestion-small': { ticks: 3_000, hash: '13ac84ab0283f3', events: 752 }
+};
+
 const SCRIPTED = { hash: '040e679a62f7d6', events: 1212 };
 
 describe(`golden tote runs (engine ${ENGINE_VERSION})`, { timeout: 60_000 }, () => {
@@ -67,7 +73,7 @@ describe(`golden tote runs (engine ${ENGINE_VERSION})`, { timeout: 60_000 }, () 
 
 describe(`golden pallet runs (engine ${ENGINE_VERSION})`, { timeout: 60_000 }, () => {
 	it('every built-in scenario is pinned', () => {
-		expect(Object.keys({ ...GOLDEN, ...PALLET_GOLDEN }).sort()).toEqual(SCENARIO_PRESETS.map((p) => p.id).sort());
+		expect(Object.keys({ ...GOLDEN, ...PALLET_GOLDEN, ...CONGESTION_GOLDEN }).sort()).toEqual(SCENARIO_PRESETS.map((p) => p.id).sort());
 	});
 
 	for (const { id, scenario } of SCENARIO_PRESETS.filter((p) => scenarioFacility(p.scenario) === 'palletShip')) {
@@ -75,6 +81,17 @@ describe(`golden pallet runs (engine ${ENGINE_VERSION})`, { timeout: 60_000 }, (
 			const sim = createSim(simOptions(scenario));
 			sim.step(PALLET_TICKS);
 			expect({ ticks: PALLET_TICKS, hash: sim.hash(), events: sim.events.toJSON().length }).toEqual(PALLET_GOLDEN[id]);
+		});
+	}
+});
+
+describe(`golden congestion runs (engine ${ENGINE_VERSION})`, { timeout: 60_000 }, () => {
+	for (const { id, scenario } of SCENARIO_PRESETS.filter((p) => scenarioFacility(p.scenario) === 'congestion')) {
+		it(`"${id}" reaches its pinned state`, () => {
+			const sim = createSim(simOptions(scenario));
+			const ticks = CONGESTION_GOLDEN[id]?.ticks ?? 0;
+			sim.step(ticks);
+			expect({ ticks, hash: sim.hash(), events: sim.events.toJSON().length }).toEqual(CONGESTION_GOLDEN[id]);
 		});
 	}
 });

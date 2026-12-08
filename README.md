@@ -15,6 +15,10 @@ Manufact simulates a tote-based goods-to-person fulfillment center in 3D:
 - A second kind of facility, a pallet shipping center, runs on the same engine: trucks bring
   pallets to inbound docks, forklifts take them to depalletizers, cases ride a conveyor to a case
   buffer and on to palletizers, and finished pallets are loaded onto outbound trailers.
+- A congestion demo packs a floor with robots, leaves one or two cells free, and has one robot
+  cross west to east while the rest cross north to south, to show how the path planner copes.
+  It reports planning metrics: plan calls and failures by reason, waiting time, and trip time
+  against an empty floor (`?facility=congestion`, or `pnpm headless --facility congestion`).
 - You can change settings while it runs or restart with new ones. Scenarios save and load as JSON,
   and a dashboard charts throughput, cycle time, robot time and faults, with CSV export.
 - Every run is recorded. You can scrub back in time, branch the run from any point, and export a

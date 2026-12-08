@@ -10,6 +10,7 @@
 	"dependencies": {
 		"@manufact/layouts": "workspace:*",
 		"@manufact/protocol": "workspace:*",
+		"@manufact/runner": "workspace:*",
 		"@manufact/sim-core": "workspace:*"
 	},
 	"devDependencies": {

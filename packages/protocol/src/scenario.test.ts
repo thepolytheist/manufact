@@ -3,6 +3,7 @@ import { createSim, DEFAULT_SETTINGS, PALLET_DEFAULTS, parkingSpots } from '@man
 import { describe, expect, it } from 'vitest';
 import { SCENARIO_PRESETS, scenarioPreset } from './presets';
 import {
+	congestionPresetScenario,
 	effectiveSettings,
 	floorLayout,
 	palletPresetScenario,
@@ -168,5 +169,38 @@ describe('pallet scenarios', () => {
 		const pallets = SCENARIO_PRESETS.filter((p) => scenarioFacility(p.scenario) === 'palletShip').map((p) => p.id);
 		expect(pallets).toEqual(['pallet-small', 'pallet-busy', 'pallet-faults']);
 		for (const id of pallets) expect(parseScenario(scenarioPreset(id)?.scenario).ok).toBe(true);
+	});
+});
+
+describe('congestion scenarios', () => {
+	const packed = congestionPresetScenario('packed');
+	const congestionProblems = (patch: Partial<Scenario>) => problems({ ...packed, ...patch });
+
+	it('accepts each congestion preset floor, and runs it on a congestion floor', () => {
+		for (const preset of ['packed', 'small'] as const) {
+			const scenario = congestionPresetScenario(preset);
+			expect(parseScenario(JSON.stringify(scenario))).toEqual({ ok: true, scenario });
+			const options = simOptions(scenario);
+			expect(options.facility).toBe('congestion');
+			expect(options.layout.congestion?.freeCells).toBe((scenario.floor as { freeCells: number }).freeCells);
+		}
+	});
+
+	it('checks the floor with its own limits', () => {
+		// Smaller than a tote floor may be, which is fine here.
+		expect(congestionProblems({ floor: { ...packed.floor, width: 7, depth: 7, freeCells: 3 } as Scenario['floor'] })).toEqual([]);
+		expect(congestionProblems({ floor: { ...packed.floor, width: 41 } as Scenario['floor'] })).toEqual(['floor.width: must be in [5, 40]']);
+		expect(congestionProblems({ floor: { ...packed.floor, freeCells: 144 } as Scenario['floor'] })).toEqual([
+			'floor.freeCells: must be a whole number in [1, 143] for this floor, got 144'
+		]);
+		expect(problems({ ...packed, facility: undefined })).not.toEqual([]);
+	});
+
+	it('takes only the settings the floor reads', () => {
+		expect(congestionProblems({ settings: { dwellMs: 2500, maxSpeed: 2 } })).toEqual([]);
+		expect(congestionProblems({ settings: { dwellMs: -1 } })).toEqual(['settings.dwellMs: must be a number in [0, 600000]']);
+		expect(congestionProblems({ settings: { ordersPerHour: 10 } })).toEqual([expect.stringMatching(/^settings: Unrecognized key/)]);
+		// Batteries don't drain on this floor.
+		expect(effectiveSettings(packed).drainPerMeter).toBe(0);
 	});
 });

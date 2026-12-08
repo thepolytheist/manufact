@@ -1,4 +1,4 @@
-import { isPalletFloor, parseScenario, type Scenario, scenarioFacility } from '@manufact/protocol';
+import { isToteFloor, parseScenario, type Scenario, scenarioFacility } from '@manufact/protocol';
 import { DEFAULT_SETTINGS, type Picker } from '@manufact/sim-core';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { bridge } from '../state/bridge';
@@ -164,7 +164,7 @@ function FieldRow(props: {
 	const id = `field-${fieldId(field.ref)}`;
 	const value = readField(draft, field.ref);
 	// A problem the field has on its own, checked as the user types; the schema's checks across fields come in `error`.
-	const own = text === undefined ? fieldProblem(field.ref, value) : null;
+	const own = text === undefined ? fieldProblem(field.ref, value, scenarioFacility(draft)) : null;
 	const message = error ?? own;
 	let input: ReactNode;
 	if (field.kind === 'choice') {
@@ -180,7 +180,7 @@ function FieldRow(props: {
 	} else if (field.kind === 'pickers') {
 		const picker = (draft.settings.picker ?? DEFAULT_SETTINGS.picker) as Picker;
 		// Only tote floors have pick stations, and only their fields include this one.
-		const slots = isPalletFloor(draft.floor) ? [] : pickerSlots(value as Picker[], draft.floor.stations, stationLimit(draft.floor.width));
+		const slots = !isToteFloor(draft.floor) ? [] : pickerSlots(value as Picker[], draft.floor.stations, stationLimit(draft.floor.width));
 		input = (
 			<span className="pickers" id={id}>
 				{slots.length === 0 && <span className="muted">Set a valid number of pick stations first.</span>}

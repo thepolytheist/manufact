@@ -3,7 +3,7 @@
  * scenario, so it can be exported, edited and imported like any other.
  */
 import { hashValue } from '@manufact/sim-core';
-import { effectiveSettings, palletPresetScenario, presetScenario, type Scenario } from './scenario';
+import { congestionPresetScenario, effectiveSettings, palletPresetScenario, presetScenario, type Scenario } from './scenario';
 
 export interface ScenarioPreset {
 	/** Stable id, for menus and tests. */
@@ -74,6 +74,16 @@ export const SCENARIO_PRESETS: readonly ScenarioPreset[] = [
 			stationFaultsPerHour: 1
 		}),
 		description: 'The small pallet floor with background forklift, pallet-drop and depalletizer or palletizer faults.'
+	},
+	{
+		id: 'congestion-packed',
+		scenario: named('Congestion demo (packed)', congestionPresetScenario('packed'), {}),
+		description: '14 × 14 cells packed with 143 robots and 2 free cells; one robot crosses west–east, the rest north–south.'
+	},
+	{
+		id: 'congestion-small',
+		scenario: named('Congestion demo (small)', congestionPresetScenario('small'), {}),
+		description: '9 × 9 cells packed with 48 robots and 2 free cells, for watching each move.'
 	}
 ];
 
