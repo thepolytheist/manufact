@@ -11,7 +11,7 @@
 		"desktop:build": "pnpm --filter @manufact/web build && pnpm sidecar:build && tauri build"
 	},
 	"devDependencies": {
-		"@tauri-apps/cli": "2.13.0",
-		"tsx": "4.23.15"
+		"@tauri-apps/cli": "2.13.1",
+		"tsx": "4.23.16"
 	}
 }
